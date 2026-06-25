@@ -63,6 +63,7 @@ const YearlyTargetInput: React.FC<YearlyTargetInputProps> = ({
       <span className="absolute right-3 top-2.5 text-gray-500">
         {unitType === "PERCENT" ? "%" : 
          unitType === "CURRENCY" ? "Million/ETB" :
+         unitType === "HOUR" ? "hrs" :
          unitType === "RATIO" ? "ratio" :
          unitType === "COUNT" ? "count" :
          ""}
@@ -123,22 +124,13 @@ export default function UpdateKPIForm({
     }
   }, [handleSubmit]);
 
-  // Derive allocation info for validations
-  const remainingAllocation = useMemo(() => {
-    if (!kpi || !annualTarget) return null;
-    return {
-      available: parseFloat(annualTarget) || 0,
-      used: 0, // In update mode, used is handled by validation against assigned
-      remaining: parseFloat(annualTarget) || 0,
-      unit: kpi.unitType || "NUMBER",
-    };
-  }, [kpi, annualTarget]);
-
   // Wrapper function to match KPIInformationCard's expected signature
+  // Must be declared before early returns to satisfy Rules of Hooks
   const handleInputChange = useCallback((field: string, value: string) => {
     updateField(field as keyof typeof formData, value);
   }, [updateField, formData]);
 
+  // Early return checks - MUST come after all hooks
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -183,6 +175,18 @@ export default function UpdateKPIForm({
   // Otherwise, fallback to editable mode so the user can set their own target (standalone behavior).
   const isAnnualTargetLocked = !isCorporate && hasParent && (assignedAnnualTarget !== null && assignedAnnualTarget > 0);
   const targetLabel = isAnnualTargetLocked ? 'Target Value (Assigned)' : 'Target Value';
+
+  // Derive allocation info for validations (regular variable, not useMemo to avoid hooks order issues)
+  const targetToUse = isAnnualTargetLocked 
+    ? (assignedAnnualTarget ?? 0) 
+    : (parseFloat(annualTarget || "0") || 0);
+  
+  const remainingAllocation = kpi ? {
+    available: targetToUse,
+    used: 0, // In update mode, used is handled by validation against assigned
+    remaining: targetToUse,
+    unit: kpi.unitType || "NUMBER",
+  } : null;
 
   // Create compatible formData
   const compatibleFormData = {
@@ -288,6 +292,23 @@ export default function UpdateKPIForm({
                       <p className="font-medium">{parentKpi.unitType}</p>
                     </div>
                   </div>
+                  {/* Show assigned target to make it clear what this KPI should plan against */}
+                  {kpi.assignedTargetValue && kpi.assignedTargetValue > 0 && (
+                    <div className="mt-3 pt-3 border-t border-blue-200">
+                      <p className="text-gray-600 text-sm">Your Assigned Target</p>
+                      <p className="font-bold text-blue-900 text-lg">
+                        {kpi.assignedTargetValue.toLocaleString()}{" "}
+                        {formData.unitType === "PERCENT" ? "%" : 
+                         formData.unitType === "CURRENCY" ? "Million/ETB" :
+                         formData.unitType === "RATIO" ? "ratio" :
+                         formData.unitType === "COUNT" ? "count" :
+                         ""}
+                      </p>
+                      <p className="text-xs text-blue-600 mt-1">
+                        This is the target assigned to you from the parent KPI. Plan your quarterly breakdown based on this value.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -339,7 +360,7 @@ export default function UpdateKPIForm({
                   remainingAllocation={remainingAllocation}
                   strategicTargetsById={{
                     [kpi.kpiId]: {
-                      [strategicTimeline]: (isAnnualTargetLocked ? assignedAnnualTarget : parseFloat(annualTarget || "0"))
+                      [strategicTimeline]: (isAnnualTargetLocked ? (assignedAnnualTarget ?? 0) : parseFloat(annualTarget || "0"))
                     }
                   }}
                   onYearlyQuartersChange={setYearlyQuarters}

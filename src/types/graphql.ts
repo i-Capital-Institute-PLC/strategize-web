@@ -425,7 +425,13 @@ export interface PaginatedObjectives {
 
 // KPI Types
 export type KpiWeightType = "NUMBER" | "PERCENT";
-export type KpiUnitType = "NUMBER" | "PERCENT" | "CURRENCY" | "RATIO" | "COUNT";
+export type KpiUnitType =
+  | "NUMBER"
+  | "PERCENT"
+  | "CURRENCY"
+  | "HOUR"
+  | "RATIO"
+  | "COUNT";
 export type KpiStatus = "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
 export type KpiTargetStatus =
   | "NOT_SUBMITTED"
@@ -453,6 +459,8 @@ export interface Kpi {
   status: KpiStatus;
   targetStatus?: KpiTargetStatus;
   targets: KpiTarget[];
+  targetValue?: number; // Base target value of the KPI
+  assignedTargetValue?: number; // Target value assigned to current user (from assignment)
   parent?: { kpiId: string; name?: string } | null;
   objective: Objective | null;
   createdAt: string;
