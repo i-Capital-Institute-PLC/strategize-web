@@ -11,6 +11,8 @@ import { useState, useEffect } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useAuthStore } from "@/stores";
 import { usePendingApprovalsCount } from "@/hooks/submissions/usePendingApprovalsCount";
+import { useFlaggedKpiCount } from "@/hooks/kpis/useFlaggedKpiCount";
+import { usePendingTaskCollaborationCount } from "@/hooks/tasks/usePendingTaskCollaborationCount";
 
 interface NavLink {
   label: string;
@@ -209,6 +211,7 @@ const navCategories: NavCategory[] = [
         label: "Positions",
         href: "/dashboard/positions",
         permission: "nav:dashboard",
+        rolesOnly: ["HR", "SUPER_ADMIN"],
         icon: (
           <svg
             width="16"
@@ -274,6 +277,7 @@ const navCategories: NavCategory[] = [
         label: "Teams",
         href: "/dashboard/teams",
         permission: "nav:employees",
+        rolesOnly: ["HR", "SUPER_ADMIN"],
         icon: (
           <svg
             width="16"
@@ -328,6 +332,55 @@ const navCategories: NavCategory[] = [
               d="M10 2C5.58172 2 2 5.58172 2 10C2 14.4183 5.58172 18 10 18C14.4183 18 18 14.4183 18 10C18 5.58172 14.4183 2 10 2Z"
               stroke="currentColor"
               strokeWidth="1.5"
+            />
+          </svg>
+        ),
+      },
+      {
+        label: "Task Requests",
+        href: "/dashboard/task-requests",
+        permission: "nav:checkin",
+        icon: (
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            className="text-current"
+          >
+            <path
+              d="M4 5H16M4 10H12M4 15H9"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <path
+              d="M14 13L16 15L19 11"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ),
+      },
+      {
+        label: "Task Completion",
+        href: "/dashboard/task-completion",
+        permission: "nav:checkin",
+        icon: (
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            className="text-current"
+          >
+            <path
+              d="M3 17V11M10 17V7M17 17V3"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
             />
           </svg>
         ),
@@ -440,6 +493,28 @@ const navCategories: NavCategory[] = [
           </svg>
         ),
       },
+      {
+        label: "Flagged KPIs",
+        href: "/dashboard/flagged-kpis",
+        permission: "nav:dashboard",
+        icon: (
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            className="text-current"
+          >
+            <path
+              d="M10 2L12.5 7.5L18 8.5L14 12.5L15 18L10 15.5L5 18L6 12.5L2 8.5L7.5 7.5L10 2Z"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <circle cx="10" cy="10" r="2" fill="currentColor" />
+          </svg>
+        ),
+      },
     ],
   },
   {
@@ -467,6 +542,20 @@ const navCategories: NavCategory[] = [
     ),
     permission: "nav:reports",
     links: [
+      {
+        label: "Quarterly Performance",
+        href: "/dashboard/reports?tab=quarterly",
+        permission: "nav:reports",
+        icon: (
+          <Image
+            src="/images/dashboard/sidebar/reports.png"
+            alt="quarterly performance"
+            width={16}
+            height={16}
+            className="sidebar-icon-filter"
+          />
+        ),
+      },
       {
         label: "Performance Reports",
         href: "/dashboard/reports?tab=performance",
@@ -563,6 +652,23 @@ const navCategories: NavCategory[] = [
             height={16}
             className="sidebar-icon-filter"
           />
+        ),
+      },
+      {
+        label: "KPI Formulas",
+        href: "/dashboard/admin/kpi-formulas",
+        permission: "nav:admin",
+        icon: (
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            className="text-current"
+          >
+            <rect x="3" y="2.5" width="14" height="15" rx="2" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M6 6H14M6 10H8M10 10H12M14 10H14.01M6 14H8M10 14H12M14 14H14.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
         ),
       },
       {
@@ -764,10 +870,14 @@ export default function Sidebar({ onLinkClick }: { onLinkClick?: () => void }) {
   const { can } = usePermissions();
   const user = useAuthStore((state) => state.user);
   const { count: pendingApprovalsCount } = usePendingApprovalsCount();
+  const { count: flaggedKpiCount } = useFlaggedKpiCount();
+  const { pendingCount: pendingTaskRequestCount } =
+    usePendingTaskCollaborationCount();
 
-  // Badge map: route → count (only "Approve Requests" for now)
   const badgeCounts: Record<string, number> = {
     "/dashboard/approvals": pendingApprovalsCount,
+    "/dashboard/flagged-kpis": flaggedKpiCount,
+    "/dashboard/task-requests": pendingTaskRequestCount,
   };
 
   const isLinkActive = (href: string) => {

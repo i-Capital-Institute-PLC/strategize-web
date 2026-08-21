@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from "@apollo/client";
 
 /**
  * Objective Queries
@@ -8,8 +8,8 @@ import { gql } from '@apollo/client';
 // Get paginated objectives
 export const GET_OBJECTIVES = gql`
   query GetObjectives(
-    $page: Int
-    $limit: Int
+    $page: Int!
+    $limit: Int!
     $assigneeId: ID
     $organizationId: ID
     $search: String
@@ -29,6 +29,7 @@ export const GET_OBJECTIVES = gql`
         level
         status
         cascadeStatus
+        cascadeType
         assigneeType
         assigneeId
         assignerId
@@ -70,15 +71,43 @@ export const GET_OBJECTIVES = gql`
           baseline
           weight
           unitType
+          quarterlyAggregationMethod
           status
           targetValue
-          assignedTargetValue
+          calculationBasisSource
+          actualBasisSource
+          directBasisValue
+          directBasisTargets {
+            timeline
+            value
+          }
+          numeratorLabel
+          denominatorLabel
+          basisUnitType
+          aggregationMethod
+          weightingBasisKpiId
+          aggregationWeightSource
+          carryPolicy
+          kpiMode
+          managerRetentionPercent
+          measurementUnit
           parent {
             kpiId
           }
           targets {
             target
             timeline
+          }
+          quarterPlans {
+            kpiQuarterPlanId
+            quarterNumber
+            timeline
+            originalTarget
+            carryIn
+            effectiveTarget
+          directBasisTarget
+            status
+            version
           }
         }
       }
@@ -107,6 +136,7 @@ export const GET_OBJECTIVE = gql`
       level
       status
       cascadeStatus
+      cascadeType
       assigneeType
       assigneeId
       assignerId
@@ -145,11 +175,30 @@ export const GET_OBJECTIVE = gql`
         type
         assigneeType
       }
+      supportSources {
+        objectiveSupportSourceId
+        instruction
+        expectedImpact
+        sourceCorporateKpi {
+          kpiId
+          name
+          description
+          targetValue
+          weight
+          measurementUnit
+          unitType
+          targets {
+            timeline
+            target
+          }
+        }
+      }
       kpis {
         kpiId
         name
         description
         unitType
+        quarterlyAggregationMethod
         baseline
         weight
         status
@@ -157,7 +206,22 @@ export const GET_OBJECTIVE = gql`
         frequency
         measurementUnit
         targetValue
-        assignedTargetValue
+        calculationBasisSource
+        actualBasisSource
+        directBasisValue
+        directBasisTargets {
+          timeline
+          value
+        }
+        numeratorLabel
+        denominatorLabel
+        basisUnitType
+        aggregationMethod
+        weightingBasisKpiId
+        aggregationWeightSource
+        carryPolicy
+        kpiMode
+        managerRetentionPercent
         createdAt
         updatedAt
         parent {
@@ -167,6 +231,33 @@ export const GET_OBJECTIVE = gql`
         targets {
           target
           timeline
+        }
+        quarterPlans {
+          kpiQuarterPlanId
+          quarterNumber
+          timeline
+          originalTarget
+          carryIn
+          effectiveTarget
+          directBasisTarget
+          status
+          version
+        }
+        quarterResults {
+          kpiQuarterResultId
+          quarterPlanId
+          calculationMode
+          calculationStatus
+          finalActual
+          finalAchievementRate
+          rollupNumeratorExact
+          rollupDenominatorExact
+          carryOut
+          managerCarryOut
+          teamCarryOut
+          status
+          calculatedAt
+          finalizedAt
         }
       }
     }
@@ -222,8 +313,18 @@ export const GET_OBJECTIVES_FOR_APPROVAL = gql`
           kpiId
           name
           targetValue
-          assignedTargetValue
           measurementUnit
+          quarterPlans {
+            kpiQuarterPlanId
+            quarterNumber
+            timeline
+            originalTarget
+            carryIn
+            effectiveTarget
+          directBasisTarget
+            status
+            version
+          }
         }
       }
       meta {
@@ -276,11 +377,20 @@ export const GET_MY_OBJECTIVES = gql`
           kpiId
           name
           targetValue
-          assignedTargetValue
-          baselineValue
           measurementUnit
           status
           weight
+          quarterPlans {
+            kpiQuarterPlanId
+            quarterNumber
+            timeline
+            originalTarget
+            carryIn
+            effectiveTarget
+          directBasisTarget
+            status
+            version
+          }
         }
       }
       meta {
@@ -300,10 +410,7 @@ export const GET_OBJECTIVES_HIERARCHY = gql`
     $strategicPeriodId: ID!
     $level: ObjectiveLevel
   ) {
-    objectivesHierarchy(
-      strategicPeriodId: $strategicPeriodId
-      level: $level
-    ) {
+    objectivesHierarchy(strategicPeriodId: $strategicPeriodId, level: $level) {
       objectiveId
       title
       description
@@ -323,7 +430,6 @@ export const GET_OBJECTIVES_HIERARCHY = gql`
         kpiId
         name
         targetValue
-        assignedTargetValue
         measurementUnit
       }
       children {

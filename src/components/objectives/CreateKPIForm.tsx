@@ -4,20 +4,32 @@ import React, { useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { useCreateKPIForm } from "@/hooks/objectives/useCreateKPIForm"; // Ensure this matches path
+import {
+  useCreateKPIForm,
+  type CreateKPIFormData,
+} from "@/hooks/objectives/useCreateKPIForm";
 import {
   KPIFormHeader,
   KPIInformationCard,
   QuarterlyBreakdown,
 } from "./kpi-form";
-// import QuarterlyBreakdown logic/types if needed
+import { KpiModeSelector } from "./KpiModeSelector";
+import { KpiAggregationSelector } from "./KpiAggregationSelector";
+import { BasisCalculationCard } from "./BasisCalculationCard";
 import { buildYearRanges } from "@/components/objectives/YearSelector";
-import type { Objective, Kpi } from "@/types/graphql";
+import type {
+  KpiCalculationBasisSource,
+  Objective,
+  Kpi,
+} from "@/types/graphql";
+import { FormattedNumberInput } from "@/components/ui/formatted-number-input";
 import {
   getKpisForObjectiveWeight,
   sumKpiWeights,
   usesAnnualOnlyKpiTargets,
 } from "@/lib/objectives/kpiWeightScope";
+import { basisQuartersEqualAnnual } from "@/utils/basisCalculation";
+import { isAggregationMethodAllowed } from "@/lib/objectives/kpiAggregationOptions";
 
 interface CreateKPIFormProps {
   objectiveId: string;
@@ -40,24 +52,40 @@ export default function CreateKPIForm({
     setAnnualTargets,
     yearlyQuarters,
     setYearlyQuarters,
+    basisQuarters,
+    setBasisQuarters,
     isSubmitting,
     updateField,
+    selectedSupportSourceIds,
+    setSelectedSupportSourceIds,
     handleSubmit,
   } = useCreateKPIForm({
     objectiveId,
-    onSuccess: useCallback(() => {
-      toast.success("KPI Created Successfully");
-      onSuccess?.();
-    }, [onSuccess]),
+    organizationId: (objective as any)?.organizationId || (objective as any)?.organization?.organizationId,
     isCorporate: usesAnnualOnlyKpiTargets(objective),
+    isSupport: objective.cascadeType === "SUPPORT",
+    supportSourceIds: (objective.supportSources ?? []).map(
+      (source) => source.sourceCorporateKpi.kpiId,
+    ),
   });
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       await handleSubmit();
-    } catch (e) {
-      toast.error("Failed to create KPI");
+      // Only show success toast and trigger callback if mutation succeeded
+      toast.success("KPI Created Successfully");
+      onSuccess?.();
+    } catch (error: any) {
+      // Apollo GraphQL errors carry the message in graphQLErrors
+      const graphQLMessage = error?.graphQLErrors?.[0]?.message;
+      const networkMessage = error?.networkError?.result?.errors?.[0]?.message;
+      const description =
+        graphQLMessage ||
+        networkMessage ||
+        (error instanceof Error ? error.message : "An unexpected error occurred");
+      console.error("❌ KPI creation failed:", error);
+      toast.error("Failed to create KPI", { description });
     }
   };
 
@@ -67,10 +95,17 @@ export default function CreateKPIForm({
     weight: formData.weight,
     weightType: formData.weightType,
     unitType: formData.unitType,
+    quarterlyAggregationMethod: formData.quarterlyAggregationMethod,
   };
 
   const handleInputChange = (field: string, value: string) => {
-    updateField(field as any, value);
+    updateField(field as keyof CreateKPIFormData, value);
+    if (field === "unitType") {
+      updateField(
+        "quarterlyAggregationMethod",
+        value === "PERCENT" || value === "RATIO" ? "AVERAGE" : "SUM",
+      );
+    }
   };
 
   // Calculate available years from strategic period
@@ -80,6 +115,9 @@ export default function CreateKPIForm({
   }, [objective.strategicPeriod]);
 
   const isCorporate = usesAnnualOnlyKpiTargets(objective);
+  const isSupport = objective.cascadeType === "SUPPORT";
+  const supportSources = objective.supportSources ?? [];
+  const effectiveObjectiveType = objective?.assigneeType || objective?.type;
 
   const strategicYear = availableYears[0];
 
@@ -88,7 +126,7 @@ export default function CreateKPIForm({
       case "PERCENT":
         return "%";
       case "CURRENCY":
-        return "Million/ETB";
+        return "ETB";
       case "HOUR":
         return "hrs";
       case "RATIO":
@@ -122,31 +160,41 @@ export default function CreateKPIForm({
     const q2 = parseFloat(q.q2) || 0;
     const q3 = parseFloat(q.q3) || 0;
     const q4 = parseFloat(q.q4) || 0;
+    const values = [q1, q2, q3, q4];
+    
+    const isRateLike =
+      formData.unitType === "PERCENT" || formData.unitType === "RATIO";
+    if (isRateLike) {
+      if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
+        return false;
+      }
+    } else {
+      if (values.some((value) => !Number.isFinite(value) || value < 0)) {
+        return false;
+      }
+    }
     const sum = q1 + q2 + q3 + q4;
-
-    // Must be positive overall
-    if (sum <= 0) return false;
 
     const annual = parseFloat(annualTargets[strategicYear] || "0") || 0;
     if (annual <= 0) return false;
 
     const TOLERANCE = 0.01;
-    if (formData.unitType === "PERCENT") {
-      const avg = sum / 4;
-      return Math.abs(avg - annual) <= TOLERANCE;
-    }
-
-    return Math.abs(sum - annual) <= TOLERANCE;
+    const plannedAnnual =
+      formData.quarterlyAggregationMethod === "AVERAGE"
+        ? sum / values.length
+        : sum;
+    return Math.abs(plannedAnnual - annual) <= TOLERANCE;
   }, [
     isCorporate,
     strategicYear,
     yearlyQuarters,
     annualTargets,
     formData.unitType,
+    formData.quarterlyAggregationMethod,
   ]);
 
   // 100% weight budget applies to KPIs on this objective only
-  const { existingWeight, remainingWeight } = useMemo(() => {
+  const { existingWeight } = useMemo(() => {
     const scoped = getKpisForObjectiveWeight(
       objectiveId,
       existingKPIs.length > 0 ? existingKPIs : (objective.kpis as Kpi[]) || [],
@@ -172,25 +220,120 @@ export default function CreateKPIForm({
     return true;
   }, [formData.name, formData.baseline, formData.weight]);
 
+  const hasValidBasis = useMemo(() => {
+    if (formData.unitType !== "PERCENT" && formData.unitType !== "RATIO") {
+      return true;
+    }
+    if (formData.calculationBasisSource === "NONE") return true;
+    if (!formData.numeratorLabel.trim() || !formData.denominatorLabel.trim()) {
+      return false;
+    }
+    if (formData.calculationBasisSource === "LINKED_KPI") {
+      return !!formData.weightingBasisKpiId;
+    }
+    if (formData.actualBasisSource === "LINKED_KPI_ACTUAL") return false;
+    const annualBasis = Number(formData.directBasisValue);
+    return (
+      Number.isFinite(annualBasis) &&
+      annualBasis > 0 &&
+      (isCorporate ||
+        basisQuartersEqualAnnual(formData.directBasisValue, basisQuarters))
+    );
+  }, [formData, isCorporate, basisQuarters]);
+
   const canSubmit = useMemo(() => {
     const totalWeight = existingWeight + (parseFloat(formData.weight) || 0);
     if (isSubmitting) return false;
     if (totalWeight > 100) return false;
-    if (!hasValidBasicFields) return false;
+    if (!hasValidBasicFields || !hasValidBasis) return false;
     if (!strategicYear) return false;
-    if (!hasAnnualTarget) return false;
-    if (!isCorporate && !hasQuarterlyData) return false;
+    
+    // For corporate objectives, annual target is required
+    // For non-corporate, either annual target OR valid quarterly data is acceptable
+    if (isCorporate) {
+      if (!hasAnnualTarget) return false;
+    } else {
+      // Non-corporate: accept if either annual target OR quarterly data is valid
+      if (!hasAnnualTarget && !hasQuarterlyData) return false;
+    }
+    
+    if (isSupport && supportSources.length === 0) return false;
+    if (isSupport && selectedSupportSourceIds.length === 0) return false;
+    if (
+      !isSupport &&
+      formData.kpiMode !== "DIRECT" &&
+      !isAggregationMethodAllowed({
+        method: formData.aggregationMethod,
+        unitType: formData.unitType,
+        calculationBasisSource: formData.calculationBasisSource,
+      })
+    ) return false;
+    if (
+      !isSupport &&
+      formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
+      formData.calculationBasisSource !== "DIRECT_VALUE" &&
+      !formData.weightingBasisKpiId
+    ) return false;
     return true;
   }, [
     existingWeight,
     formData.weight,
     isSubmitting,
     hasValidBasicFields,
+    hasValidBasis,
     strategicYear,
     hasAnnualTarget,
     isCorporate,
     hasQuarterlyData,
+    isSupport,
+    supportSources.length,
+    selectedSupportSourceIds.length,
+    formData.aggregationMethod,
+    formData.weightingBasisKpiId,
+    formData.calculationBasisSource,
+    formData.kpiMode,
+    formData.unitType,
   ]);
+
+  const handleBasisSourceChange = (source: KpiCalculationBasisSource) => {
+    updateField("calculationBasisSource", source);
+    if (
+      source !== "LINKED_KPI" &&
+      formData.actualBasisSource === "LINKED_KPI_ACTUAL"
+    ) {
+      updateField("actualBasisSource", "USE_APPROVED_BASIS");
+    }
+    if (source === "DIRECT_VALUE" || source === "LINKED_KPI") {
+      updateField("aggregationMethod", "DENOMINATOR_WEIGHTED_AVERAGE");
+      updateField("carryPolicy", "NONE");
+    }
+    if (source === "DIRECT_VALUE") updateField("weightingBasisKpiId", "");
+  };
+
+  const handleAnnualTargetChange = (value: string) => {
+    if (!strategicYear) return;
+    setAnnualTargets((prev) => ({ ...prev, [strategicYear]: value }));
+    if (
+      !isCorporate &&
+      (formData.unitType === "PERCENT" || formData.unitType === "RATIO")
+    ) {
+      const numericValue = Number(value);
+      const quarterValue =
+        formData.quarterlyAggregationMethod === "SUM" &&
+        Number.isFinite(numericValue)
+          ? String(numericValue / 4)
+          : value;
+      setYearlyQuarters((prev) => ({
+        ...prev,
+        [strategicYear]: {
+          q1: quarterValue,
+          q2: quarterValue,
+          q3: quarterValue,
+          q4: quarterValue,
+        },
+      }));
+    }
+  };
 
   // Sync yearlyQuarters with strategic period year only (not all years)
   React.useEffect(() => {
@@ -213,6 +356,77 @@ export default function CreateKPIForm({
 
       <form onSubmit={handleFormSubmit}>
         <div className="space-y-6">
+          {isSupport && (
+            <section className="rounded-lg border border-amber-200 bg-amber-50/70 p-4">
+              <h3 className="font-semibold text-amber-950">
+                Corporate KPI support source <span className="text-red-600">*</span>
+              </h3>
+              <p className="mt-1 text-sm text-amber-900">
+                Select the Corporate KPI this local KPI will help deliver. Source
+                targets and weights are shown for context only and are not allocated
+                to this objective.
+              </p>
+
+              {supportSources.length === 0 ? (
+                <p className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-700">
+                  No Corporate KPI support sources are configured for this objective.
+                  KPI creation is unavailable until a source is assigned.
+                </p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {supportSources.map((source) => {
+                    const sourceKpi = source.sourceCorporateKpi;
+                    const checked = selectedSupportSourceIds.includes(sourceKpi.kpiId);
+                    return (
+                      <label
+                        key={source.objectiveSupportSourceId}
+                        className="flex cursor-pointer gap-3 rounded-md border border-amber-200 bg-white p-3"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={supportSources.length === 1}
+                          onChange={(event) =>
+                            setSelectedSupportSourceIds((current) =>
+                              event.target.checked
+                                ? [...new Set([...current, sourceKpi.kpiId])]
+                                : current.filter((id) => id !== sourceKpi.kpiId),
+                            )
+                          }
+                          className="mt-1 h-4 w-4 accent-amber-700"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium text-slate-900">
+                            {sourceKpi.name}
+                          </span>
+                          <span className="mt-1 flex flex-wrap gap-x-4 text-xs text-slate-600">
+                            <span>Source target: {sourceKpi.targetValue ?? "—"}</span>
+                            <span>Source weight: {sourceKpi.weight ?? "—"}%</span>
+                          </span>
+                          {source.instruction && (
+                            <span className="mt-2 block text-sm text-slate-700">
+                              <strong>Instruction:</strong> {source.instruction}
+                            </span>
+                          )}
+                          {source.expectedImpact && (
+                            <span className="mt-1 block text-sm text-slate-700">
+                              <strong>Expected impact:</strong> {source.expectedImpact}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              <p className="mt-4 text-xs text-amber-800">
+                The local KPI below remains independent: set its own target, weight,
+                measurement unit, mode, and Q1–Q4 plan.
+              </p>
+            </section>
+          )}
+
           <KPIInformationCard
             formData={compatibleFormData}
             parentId={""} // No parent reference for creation
@@ -225,6 +439,77 @@ export default function CreateKPIForm({
             mode="create"
             hideParentSelector={true} // Always hide for creation
           />
+
+          {/* KPI Mode Selector - Only for Division/Department managers */}
+          {(effectiveObjectiveType?.toUpperCase() === "DIVISION" ||
+            effectiveObjectiveType?.toUpperCase() === "DEPARTMENT") && (
+            <KpiModeSelector
+              mode={formData.kpiMode || (isSupport ? "DIRECT" : "AGGREGATED")}
+              onModeChange={(mode) => updateField("kpiMode", mode)}
+              retentionPercent={formData.managerRetentionPercent || "30"}
+              onRetentionChange={(percent) =>
+                updateField("managerRetentionPercent", percent)
+              }
+              targetValue={annualTargets[strategicYear || ""] || "0"}
+            />
+          )}
+
+          {!isSupport && (
+            <BasisCalculationCard
+              unitType={formData.unitType}
+              targetValue={annualTargets[strategicYear || ""] || ""}
+              source={formData.calculationBasisSource}
+              onSourceChange={handleBasisSourceChange}
+              actualBasisSource={formData.actualBasisSource}
+              onActualBasisSourceChange={(value) =>
+                updateField("actualBasisSource", value)
+              }
+              zeroDenominatorPolicy={formData.zeroDenominatorPolicy}
+              onZeroDenominatorPolicyChange={(value) =>
+                updateField("zeroDenominatorPolicy", value)
+              }
+              numeratorLabel={formData.numeratorLabel}
+              onNumeratorLabelChange={(value) => updateField("numeratorLabel", value)}
+              denominatorLabel={formData.denominatorLabel}
+              onDenominatorLabelChange={(value) => updateField("denominatorLabel", value)}
+              basisUnitType={formData.basisUnitType}
+              onBasisUnitTypeChange={(value) => updateField("basisUnitType", value)}
+              directBasisValue={formData.directBasisValue}
+              onDirectBasisValueChange={(value) => updateField("directBasisValue", value)}
+              basisQuarters={basisQuarters}
+              onBasisQuartersChange={setBasisQuarters}
+              basisKpiId={formData.weightingBasisKpiId}
+              onBasisKpiChange={(value) => updateField("weightingBasisKpiId", value)}
+              candidateKpis={
+                existingKPIs.length > 0
+                  ? existingKPIs
+                  : ((objective.kpis as Kpi[] | undefined) ?? [])
+              }
+              isCorporate={isCorporate}
+            />
+          )}
+
+          {!isSupport && (
+            <KpiAggregationSelector
+              method={formData.aggregationMethod}
+              onMethodChange={(value) => updateField("aggregationMethod", value)}
+              basisKpiId={formData.weightingBasisKpiId}
+              onBasisChange={(value) => updateField("weightingBasisKpiId", value)}
+              weightSource={formData.aggregationWeightSource}
+              onWeightSourceChange={(value) =>
+                updateField("aggregationWeightSource", value)
+              }
+              carryPolicy={formData.carryPolicy}
+              onCarryPolicyChange={(value) => updateField("carryPolicy", value)}
+              unitType={formData.unitType}
+              calculationBasisSource={formData.calculationBasisSource}
+              candidateKpis={
+                existingKPIs.length > 0
+                  ? existingKPIs
+                  : ((objective.kpis as Kpi[] | undefined) ?? [])
+              }
+            />
+          )}
 
           {/* Weight Allocation Display */}
           <div
@@ -274,18 +559,15 @@ export default function CreateKPIForm({
                   Annual Target ({strategicYear})
                 </label>
                 <div className="relative">
-                  <input
-                    type="number"
+                  <FormattedNumberInput
                     value={annualTargets[strategicYear] || ""}
-                    onChange={(e) =>
-                      setAnnualTargets((prev) => ({
-                        ...prev,
-                        [strategicYear]: e.target.value,
-                      }))
-                    }
+                    onValueChange={handleAnnualTargetChange}
+                    currency={formData.unitType === "CURRENCY"}
                     className="w-full pl-3 pr-12 py-2 border rounded-md text-sm focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                    placeholder="0.00"
-                    step="0.01"
+                    placeholder={
+                      formData.unitType === "CURRENCY" ? "283,654,789" : "0.00"
+                    }
+                    step="any"
                     min="0"
                   />
                   <span className="absolute right-3 top-2 text-gray-400 text-xs font-medium pointer-events-none">
@@ -319,7 +601,9 @@ export default function CreateKPIForm({
                     kpiId: "new",
                     name: formData.name,
                     unitType: formData.unitType,
-                  } as any
+                    quarterlyAggregationMethod:
+                      formData.quarterlyAggregationMethod,
+                  } as Kpi
                 }
                 canEditTargets={true}
                 isEditing={false}

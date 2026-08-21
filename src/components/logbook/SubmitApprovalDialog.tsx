@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "@apollo/client";
+import { useMutation, useQuery } from "@apollo/client";
 import { UPDATE_LOGBOOK_ENTRY } from "@/lib/graphql/mutations/logbook";
+import { GET_LOGBOOK_FORMULA_FOR_CONTEXT } from "@/lib/graphql/queries/logbook";
+import { getAccessToken } from "@/lib/auth-utils";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -15,14 +17,47 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { XIcon, PlusIcon, TrashIcon, UploadIcon } from "lucide-react";
+import {
+  getOrderedLogbookFormulaSources,
+  isLogbookFormulaCalculationType,
+  logbookFormulaSourceName,
+  type FrontendLogbookItem,
+  type LogbookFormulaForContextQueryData,
+  type LogbookFormulaForContextQueryVariables,
+} from "@/types/logbook";
+import { useUser } from "@/stores";
 
-interface LogbookItem {
-  id: string;
-  activity?: string;
-  description?: string;
-  outcome?: string;
-  attachmentUrl?: string | null;
-}
+const getApiBaseUrl = () => {
+  const graphqlUrl =
+    process.env.NEXT_PUBLIC_GRAPHQL_URL || "http://localhost:3000/graphql";
+  return graphqlUrl.replace(/\/graphql\/?$/, "");
+};
+
+const uploadEvidenceFile = async (file: File): Promise<string> => {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const token = getAccessToken();
+  const response = await fetch(`${getApiBaseUrl()}/upload`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.message || `File upload failed (${response.status})`);
+  }
+
+  const result = await response.json();
+  if (typeof result.url === "string" && /^https?:\/\//i.test(result.url)) {
+    return result.url;
+  }
+  if (typeof result.url === "string" && result.url.startsWith("/")) {
+    return `${getApiBaseUrl()}${result.url}`;
+  }
+  return `${getApiBaseUrl()}/storage/${result.filename}`;
+};
 
 interface EvidenceItem {
   id: string;
@@ -34,7 +69,7 @@ interface EvidenceItem {
 interface SubmitApprovalDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  item: LogbookItem;
+  item: FrontendLogbookItem;
   onSuccess: () => void;
 }
 
@@ -44,12 +79,35 @@ export function SubmitApprovalDialog({
   item,
   onSuccess,
 }: SubmitApprovalDialogProps) {
+  const currentUser = useUser();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [description, setDescription] = useState(
     item.description || item.activity || "",
   );
   const [remark, setRemark] = useState(item.outcome || "");
-  const [quantity, setQuantity] = useState("");
+  const isFormulaKpi = isLogbookFormulaCalculationType(
+    item.linkedKpi?.calculationType,
+  );
+  const contextKpiId = item.linkedKpiId ?? item.linkedKpi?.kpiId ?? "";
+  const { data: formulaData, loading: formulaLoading } = useQuery<
+    LogbookFormulaForContextQueryData,
+    LogbookFormulaForContextQueryVariables
+  >(GET_LOGBOOK_FORMULA_FOR_CONTEXT, {
+    variables: {
+      organizationId: currentUser?.organizationId ?? "",
+      kpiId: contextKpiId,
+      entryDate: item.entryDate.slice(0, 10),
+    },
+    skip:
+      !open || !isFormulaKpi || !contextKpiId || !currentUser?.organizationId,
+  });
+  const formulaSources = getOrderedLogbookFormulaSources(
+    formulaData?.logbookFormulaForContext,
+  );
+  const hasMetricSources = formulaSources.some(
+    (source) => source.sourceType === "METRIC",
+  );
+
   const [evidenceItems, setEvidenceItems] = useState<EvidenceItem[]>([
     { id: "1", type: "email", value: "Enter email date and subject" },
   ]);
@@ -67,13 +125,13 @@ export function SubmitApprovalDialog({
     setEvidenceItems(evidenceItems.filter((item) => item.id !== id));
   };
 
-  const updateEvidenceItem = (
+  const updateEvidenceItem = <Field extends keyof EvidenceItem>(
     id: string,
-    field: keyof EvidenceItem,
-    value: any,
+    field: Field,
+    value: EvidenceItem[Field],
   ) => {
-    setEvidenceItems(
-      evidenceItems.map((item) =>
+    setEvidenceItems((items) =>
+      items.map((item) =>
         item.id === id ? { ...item, [field]: value } : item,
       ),
     );
@@ -87,34 +145,59 @@ export function SubmitApprovalDialog({
     setIsSubmitting(true);
 
     try {
-      const evidenceDescription = evidenceItems
+      const uploadedEvidence = await Promise.all(
+        evidenceItems.map(async (evidence) => {
+          if (
+            (evidence.type === "file" || evidence.type === "certificate") &&
+            evidence.file
+          ) {
+            const url = await uploadEvidenceFile(evidence.file);
+            return { ...evidence, value: url };
+          }
+          return evidence;
+        }),
+      );
+
+      const evidenceDescription = uploadedEvidence
+        .filter((evidence) => evidence.value?.trim())
         .map((evidence) => `${evidence.type}: ${evidence.value}`)
-        .filter(Boolean)
         .join("\n");
 
-      const parsedQuantity = quantity ? Number(quantity) : null;
+      const input: Record<string, unknown> = {
+        logbookEntryId: item.id,
+        entryStatus: "SUBMITTED",
+        evidenceDescription:
+          [description.trim(), evidenceDescription]
+            .filter(Boolean)
+            .join("\n") || null,
+        decisionsMade: remark || null,
+      };
+
+
+
+      const firstEvidenceUrl = uploadedEvidence.find(
+        (evidence) =>
+          ["file", "certificate", "drive_link"].includes(evidence.type) &&
+          /^https?:\/\//i.test(evidence.value?.trim() || ""),
+      )?.value;
+
+      if (firstEvidenceUrl) {
+        input.evidenceUrl = firstEvidenceUrl.trim();
+      }
 
       await updateLogbookEntry({
-        variables: {
-          input: {
-            logbookEntryId: item.id,
-            entryStatus: "SUBMITTED",
-            submittedAt: new Date().toISOString(),
-            evidenceDescription: description || evidenceDescription || null,
-            decisionsMade: remark || null,
-            kpiAchievedValue:
-              parsedQuantity !== null && Number.isFinite(parsedQuantity)
-                ? parsedQuantity
-                : null,
-          },
-        },
+        variables: { input },
       });
 
       toast.success("Logbook entry submitted for approval");
       onSuccess();
       onOpenChange(false);
-    } catch (error: any) {
-      toast.error(error.message || "Failed to submit for approval");
+    } catch (error: unknown) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to submit for approval",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -133,6 +216,7 @@ export function SubmitApprovalDialog({
               <p className="text-xs text-gray-500">Upload</p>
               <input
                 type="file"
+                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -189,7 +273,7 @@ export function SubmitApprovalDialog({
           <div className="space-y-2">
             <Input
               type="file"
-              accept=".pdf,.jpg,.jpeg,.png"
+              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) {
@@ -277,7 +361,7 @@ export function SubmitApprovalDialog({
 
               {/* Evidence Items */}
               <div className="space-y-4">
-                {evidenceItems.map((evidence, index) => (
+                {evidenceItems.map((evidence) => (
                   <div
                     key={evidence.id}
                     className="space-y-3 p-4 border border-gray-200 dark:border-gray-700 rounded-lg"
@@ -311,7 +395,7 @@ export function SubmitApprovalDialog({
                             updateEvidenceItem(
                               evidence.id,
                               "type",
-                              e.target.value as any,
+                              e.target.value as EvidenceItem["type"],
                             )
                           }
                           className="w-4 h-4 text-[#3838EC] border-gray-300 focus:ring-[#3838EC]"
@@ -331,7 +415,7 @@ export function SubmitApprovalDialog({
                             updateEvidenceItem(
                               evidence.id,
                               "type",
-                              e.target.value as any,
+                              e.target.value as EvidenceItem["type"],
                             )
                           }
                           className="w-4 h-4 text-[#3838EC] border-gray-300 focus:ring-[#3838EC]"
@@ -351,7 +435,7 @@ export function SubmitApprovalDialog({
                             updateEvidenceItem(
                               evidence.id,
                               "type",
-                              e.target.value as any,
+                              e.target.value as EvidenceItem["type"],
                             )
                           }
                           className="w-4 h-4 text-[#3838EC] border-gray-300 focus:ring-[#3838EC]"
@@ -371,7 +455,7 @@ export function SubmitApprovalDialog({
                             updateEvidenceItem(
                               evidence.id,
                               "type",
-                              e.target.value as any,
+                              e.target.value as EvidenceItem["type"],
                             )
                           }
                           className="w-4 h-4 text-[#3838EC] border-gray-300 focus:ring-[#3838EC]"
@@ -390,21 +474,163 @@ export function SubmitApprovalDialog({
             </div>
 
             {/* KPI Achievement Value */}
-            <div className="space-y-2">
-              <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                KPI Achievement Value
-              </Label>
-              <Input
-                type="number"
-                step="0.01"
-                placeholder="Enter achievement value (e.g., 50, 75.5, 100)"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-              />
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                Enter the actual value you achieved for this KPI (not a percentage)
-              </p>
-            </div>
+            {isFormulaKpi ? (
+              <div className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
+                <div>
+                  <Label className="text-sm font-medium text-indigo-950">
+                    {item.linkedKpi?.calculationType === "WEIGHTED_INDEX"
+                      ? "Weighted-index sources"
+                      : "Formula sources"}
+                  </Label>
+                  <p className="mt-1 text-xs text-indigo-700">
+                    Metric observations remain exact decimal strings. KPI-backed
+                    values are automatically resolved after approval and are
+                    read-only.
+                  </p>
+                </div>
+
+                {formulaLoading ? (
+                  <p className="text-sm text-gray-500">
+                    Loading formula sources…
+                  </p>
+                ) : formulaSources.length > 0 ? (
+                  <div className="space-y-2">
+                    {formulaSources.map((source) => {
+                      const observation =
+                        source.sourceType === "METRIC"
+                          ? (item.metricObservations || []).find(
+                              (candidate) =>
+                                candidate.metricDefinitionId ===
+                                source.metricDefinitionId,
+                            )
+                          : undefined;
+
+                      return (
+                        <div
+                          key={source.key}
+                          className="rounded border bg-white px-3 py-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-medium text-indigo-700">
+                                {source.label}
+                              </p>
+                              <p className="text-sm font-medium text-gray-900">
+                                {logbookFormulaSourceName(source)}
+                              </p>
+                              {source.sourceType === "METRIC" ? (
+                                <p className="text-xs text-gray-500">
+                                  {source.metricDefinition?.code}
+                                  {source.metricDefinition?.unitType
+                                    ? ` · ${source.metricDefinition.unitType}`
+                                    : ""}
+                                </p>
+                              ) : source.sourceType === "KPI" ? (
+                                <p className="mt-1 text-xs text-gray-500">
+                                  Automatically resolved from the approved
+                                  source KPI result · Read-only
+                                </p>
+                              ) : (
+                                <p className="mt-1 text-xs text-gray-500">
+                                  Preview-only exact constant · No observation required
+                                </p>
+                              )}
+                            </div>
+                            <div className="text-right">
+                              {source.factorExact !== undefined && (
+                                <p className="font-mono text-xs text-indigo-900">
+                                  Factor: {source.factorExact}
+                                </p>
+                              )}
+                              {source.weight !== undefined && (
+                                <p className="font-mono text-xs text-indigo-900">
+                                  Weight: {source.weight}%
+                                </p>
+                              )}
+                              {source.sourceType === "METRIC" && (
+                                <p
+                                  className={`mt-1 font-mono text-sm ${
+                                    observation
+                                      ? "text-gray-900"
+                                      : "text-red-600"
+                                  }`}
+                                >
+                                  {observation?.value ?? "Missing observation"}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {(item.metricObservations || []).map((observation) => (
+                      <div
+                        key={observation.id}
+                        className="flex items-center justify-between gap-4 rounded border bg-white px-3 py-2"
+                      >
+                        <span className="text-sm font-medium">
+                          {observation.metricDefinition.name}
+                        </span>
+                        <span className="font-mono text-sm">
+                          {observation.value}
+                        </span>
+                      </div>
+                    ))}
+                    <p className="text-sm text-gray-600">
+                      Approved formula metadata is unavailable.
+                    </p>
+                  </div>
+                )}
+
+                {!formulaLoading &&
+                  formulaSources.length > 0 &&
+                  !hasMetricSources && (
+                    <p className="text-sm text-indigo-800">
+                      All sources are KPI-backed; no metric observation is
+                      required for submission.
+                    </p>
+                  )}
+              </div>
+            ) : (
+              <div className="space-y-3 rounded-lg border bg-gray-50 p-4">
+                <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  KPI result submitted with this entry
+                </Label>
+                {item.kpiActualNumeratorExact || item.kpiActualBasisExact ? (
+                  <div className="grid gap-3 text-sm sm:grid-cols-3">
+                    <div>
+                      <p className="text-xs text-gray-500">Numerator</p>
+                      <p className="font-mono font-medium">
+                        {item.kpiActualNumeratorExact ?? "Derived by server"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Denominator</p>
+                      <p className="font-mono font-medium">
+                        {item.kpiActualBasisExact ?? "Resolved by server"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Result</p>
+                      <p className="font-mono font-medium">
+                        {item.kpiActualRateExact ?? "Derived by server"}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="font-medium text-gray-900">
+                    {item.kpiAchievedValue ?? "No KPI value recorded"}
+                  </p>
+                )}
+                <p className="text-xs text-gray-500">
+                  To change the KPI result or denominator, close this dialog and edit
+                  the logbook entry. Submission does not overwrite result components.
+                </p>
+              </div>
+            )}
           </div>
         </div>
 

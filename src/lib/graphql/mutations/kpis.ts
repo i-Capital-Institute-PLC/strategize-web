@@ -15,6 +15,7 @@ export const CREATE_KPI = gql`
       kpiType
       measurementUnit
       unitType
+      quarterlyAggregationMethod
       customUnitLabel
       targetValue
       baselineValue
@@ -25,6 +26,30 @@ export const CREATE_KPI = gql`
       targetStatus
       isActive
       order
+      kpiMode
+      managerRetentionPercent
+      aggregationMethod
+      weightingBasisKpiId
+      aggregationWeightSource
+      carryPolicy
+      calculationType
+      zeroDenominatorPolicy
+      calculationBasisSource
+      actualBasisSource
+      directBasisValue
+      directBasisTargets {
+        timeline
+        value
+      }
+      numeratorLabel
+      denominatorLabel
+      basisUnitType
+      weightingBasisKpi {
+        kpiId
+        name
+        unitType
+        targetValue
+      }
       createdAt
       objective {
         objectiveId
@@ -52,6 +77,7 @@ export const UPDATE_KPI = gql`
       kpiType
       measurementUnit
       unitType
+      quarterlyAggregationMethod
       customUnitLabel
       targetValue
       baselineValue
@@ -62,6 +88,30 @@ export const UPDATE_KPI = gql`
       targetStatus
       isActive
       order
+      kpiMode
+      managerRetentionPercent
+      aggregationMethod
+      weightingBasisKpiId
+      aggregationWeightSource
+      carryPolicy
+      calculationType
+      zeroDenominatorPolicy
+      calculationBasisSource
+      actualBasisSource
+      directBasisValue
+      directBasisTargets {
+        timeline
+        value
+      }
+      numeratorLabel
+      denominatorLabel
+      basisUnitType
+      weightingBasisKpi {
+        kpiId
+        name
+        unitType
+        targetValue
+      }
       updatedAt
       objective {
         objectiveId
@@ -304,7 +354,6 @@ export const BULK_ASSIGN_KPI_TO_DEPARTMENTS = gql`
   mutation BulkAssignKpiToDepartments($input: BulkAssignKpiToDepartmentsInput!) {
     bulkAssignKpiToDepartments(input: $input) {
       kpiAssignmentDepartmentId
-      departmentId
       targetValue
       weight
       parentWeightAllocation
@@ -325,7 +374,6 @@ export const BULK_ASSIGN_KPI_TO_DIVISIONS = gql`
   mutation BulkAssignKpiToDivisions($input: BulkAssignKpiToDivisionsInput!) {
     bulkAssignKpiToDivisions(input: $input) {
       kpiAssignmentDivisionId
-      divisionId
       targetValue
       weight
       parentWeightAllocation

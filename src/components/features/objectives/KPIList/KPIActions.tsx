@@ -8,9 +8,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { Edit, Trash2, MoreHorizontal, Send, Eye } from "lucide-react";
+import { Edit, Trash2, MoreHorizontal, Send, Eye, Users } from "lucide-react";
 import DeleteKpiDialog from "@/components/objectives/DeleteKpiDialog";
 import SubmitDialog from "@/components/submissions/SubmitDialog";
+import AssignKPIDialog from "@/components/objectives/AssignKPIDialog";
 import { Kpi } from "@/types/graphql";
 import usePermissions from "@/hooks/permissions/usePermissions";
 import { isTopLevelCorporateObjective } from "@/lib/objectives/kpiWeightScope";
@@ -32,14 +33,17 @@ const KPIActions: React.FC<KPIActionsProps> = ({
   currentObjectiveType,
 }) => {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showAssignDialog, setShowAssignDialog] = useState(false);
   const router = useRouter();
 
   const { role } = usePermissions();
-  const isObjectiveApproved = kpi.objective?.status === "APPROVED";
+  const isKpiApproved = kpi.status === "APPROVED";
+  const isObjectiveApproved =
+    kpi.objective?.status === "APPROVED" ||
+    (kpi.objective as any)?.cascadeStatus === "approved" ||
+    Boolean((kpi.objective as any)?.approvedAt);
 
-  const isAssigned = React.useMemo(() => {
-    return allKpis.some((other) => other.parent?.kpiId === kpi.kpiId);
-  }, [allKpis, kpi.kpiId]);
+
 
   const objectiveContext = kpi.objective
     ? {
@@ -52,9 +56,15 @@ const KPIActions: React.FC<KPIActionsProps> = ({
     ? isTopLevelCorporateObjective(objectiveContext)
     : false;
 
-  // Rule 2 & 4: Read-only and Cascaded rules
-  // Corporate objectives/KPIs are never read-only even if approved
-  const isReadOnly = isObjectiveApproved && !isCorporate;
+  // Check if this is an unassigned KPI
+  const isUnassignedKpi = !(kpi as any).assigneeId;
+
+  // SUPER_ADMIN can edit unassigned KPIs even if approved
+  const isSuperAdmin = role === "SUPER_ADMIN";
+  const canSuperAdminEdit = isSuperAdmin && isUnassignedKpi;
+
+  // Approved KPIs/objectives are locked, except for SUPER_ADMIN on unassigned KPIs
+  const isReadOnly = (isKpiApproved || isObjectiveApproved) && !canSuperAdminEdit;
 
   const isCascaded = React.useMemo(() => {
     if (!role) return false;
@@ -76,6 +86,47 @@ const KPIActions: React.FC<KPIActionsProps> = ({
     return userLevel > objectiveLevel;
   }, [role, kpi.objective?.type]);
 
+  const childKpis = React.useMemo(
+    () => allKpis.filter((other) => other.parent?.kpiId === kpi.kpiId),
+    [allKpis, kpi.kpiId],
+  );
+  const hasBeenAssigned = childKpis.length > 0;
+  const targetOwnerAvailable = React.useMemo(() => {
+    const mode = kpi.kpiMode || "AGGREGATED";
+    if (mode === "DIRECT") return false;
+
+    const sourceTarget = Number(kpi.targetValue || 0);
+    const retention = mode === "HYBRID"
+      ? Number(kpi.managerRetentionPercent || 0)
+      : 0;
+    const allocatableTarget = sourceTarget * (1 - retention / 100);
+    const allocatedTarget = childKpis.reduce(
+      (sum, child) =>
+        sum + Number(child.assignedTargetValue ?? child.targetValue ?? 0),
+      0,
+    );
+
+    return allocatableTarget - allocatedTarget > 0.01;
+  }, [childKpis, kpi.kpiMode, kpi.managerRetentionPercent, kpi.targetValue]);
+
+  // Determine if "Assign KPI" option should be shown
+  const canAssignKpi = React.useMemo(() => {
+    // Must be approved
+    if (kpi.status !== "APPROVED") return false;
+
+    const objectiveType = kpi.objective?.type;
+    if (!objectiveType) return false;
+
+    // Corporate KPIs remain assignable for SUPPORT relationships even when
+    // their target-owner allocation is exhausted or their mode is DIRECT.
+    if (isCorporate) return true;
+
+    if ((kpi.kpiMode || "AGGREGATED") === "DIRECT") return false;
+    if (!targetOwnerAvailable) return false;
+
+    return objectiveType === "DIVISION" || objectiveType === "DEPARTMENT";
+  }, [isCorporate, kpi.kpiMode, kpi.objective?.type, kpi.status, targetOwnerAvailable]);
+
   return (
     <>
       <DropdownMenu>
@@ -94,6 +145,40 @@ const KPIActions: React.FC<KPIActionsProps> = ({
             <span>View KPI</span>
           </DropdownMenuItem>
 
+          {/* Assign KPI - Show for approved, unassigned KPIs that can cascade */}
+          {canAssignKpi && (
+            <DropdownMenuItem
+              onSelect={(event) => {
+                event.preventDefault();
+                setShowAssignDialog(true);
+              }}
+              className="cursor-pointer"
+            >
+              <Users className="mr-2 h-4 w-4 text-blue-500" />
+              <span>Assign KPI</span>
+            </DropdownMenuItem>
+          )}
+
+          {/* DEBUG: Show why Assign KPI is not available */}
+          {!canAssignKpi && kpi.status === "APPROVED" && (
+            <DropdownMenuItem
+              disabled
+              className="text-xs text-gray-400 italic px-2 py-1.5"
+            >
+              <Users className="mr-2 h-4 w-4 text-gray-400" />
+              <span>
+                Assign disabled:{" "}
+                {hasBeenAssigned
+                  ? "Already assigned"
+                  : (kpi as any).kpiMode === "DIRECT"
+                    ? "DIRECT mode"
+                    : !kpi.objective?.type
+                      ? "No obj type"
+                      : `Type: ${kpi.objective?.type}`}
+              </span>
+            </DropdownMenuItem>
+          )}
+
           {!isReadOnly && !isCascaded ? (
             <DropdownMenuItem
               onClick={() => onEdit(kpi.kpiId)}
@@ -102,9 +187,17 @@ const KPIActions: React.FC<KPIActionsProps> = ({
               <Edit className="mr-2 h-4 w-4 text-blue-500" />
               <span>Edit KPI</span>
             </DropdownMenuItem>
+          ) : canSuperAdminEdit && isCascaded ? (
+            <DropdownMenuItem
+              onClick={() => onEdit(kpi.kpiId)}
+              className="cursor-pointer"
+            >
+              <Edit className="mr-2 h-4 w-4 text-blue-500" />
+              <span>Edit KPI (Super Admin)</span>
+            </DropdownMenuItem>
           ) : (
             <div className="px-2 py-1.5 text-xs text-gray-400 italic">
-              {isReadOnly ? "Read-only (Approved)" : "Edit disabled (Cascaded)"}
+              {isReadOnly && !canSuperAdminEdit ? "Read-only (Approved)" : "Edit disabled (Cascaded)"}
             </div>
           )}
 
@@ -135,7 +228,7 @@ const KPIActions: React.FC<KPIActionsProps> = ({
           )}
 
           <DropdownMenuSeparator />
-          {!isReadOnly || role === "ADMIN" || role === "SUPER_ADMIN" ? (
+          {!isReadOnly || canSuperAdminEdit ? (
             <DropdownMenuItem
               onClick={() => setShowDeleteDialog(true)}
               className="cursor-pointer text-red-600 focus:text-red-700 focus:bg-red-50"
@@ -157,6 +250,13 @@ const KPIActions: React.FC<KPIActionsProps> = ({
         kpiId={kpi.kpiId}
         kpiName={kpi.name}
         onDeleteSuccess={onRefresh}
+      />
+      <AssignKPIDialog
+        open={showAssignDialog}
+        onOpenChange={setShowAssignDialog}
+        kpi={kpi}
+        targetOwnerAvailable={targetOwnerAvailable}
+        onSuccess={onRefresh}
       />
     </>
   );

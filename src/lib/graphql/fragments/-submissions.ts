@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from "@apollo/client";
 
 /**
  * Submissions fragment
@@ -36,6 +36,20 @@ export const SubmissionsFragment = gql`
       weight
       baseline
       targetValue
+      unitType
+      quarterlyAggregationMethod
+      kpiMode
+      managerRetentionPercent
+      quarterPlans {
+        kpiQuarterPlanId
+        quarterNumber
+        timeline
+        originalTarget
+        carryIn
+        effectiveTarget
+        status
+        version
+      }
       objective {
         objectiveId
         title
@@ -59,6 +73,28 @@ export const SubmissionsFragment = gql`
       status
       assigneeType
       assigneeId
+      kpis {
+        kpiId
+        name
+        status
+        weight
+        baseline
+        targetValue
+        unitType
+        quarterlyAggregationMethod
+        kpiMode
+        managerRetentionPercent
+        quarterPlans {
+          kpiQuarterPlanId
+          quarterNumber
+          timeline
+          originalTarget
+          carryIn
+          effectiveTarget
+          status
+          version
+        }
+      }
       parent {
         objectiveId
         title

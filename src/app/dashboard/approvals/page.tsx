@@ -6,9 +6,12 @@ import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useState } from "react";
-import { useQuery } from "@apollo/client";
-import { GET_LOGBOOK_ENTRIES } from "@/lib/graphql/queries/logbook";
+import { useMemo, useState } from "react";
+import { gql, useQuery } from "@apollo/client";
+import {
+  GET_LOGBOOK_ENTRIES,
+  GET_LOGBOOK_FORMULA_FOR_CONTEXT,
+} from "@/lib/graphql/queries/logbook";
 import { LogbookApprovalActions } from "@/components/logbook";
 import {
   Table,
@@ -19,8 +22,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { format } from "date-fns";
-import { Badge } from "@/components/ui/badge";
-import { CheckCircle2, XCircle, Clock, Eye, FileText, Link as LinkIcon } from "lucide-react";
+
+import {
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Eye,
+  FileText,
+  Link as LinkIcon,
+} from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -35,22 +45,173 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import {
+  getOrderedLogbookFormulaSources,
+  isLogbookFormulaCalculationType,
+  logbookFormulaSourceName,
+  type LogbookFormulaForContextQueryData,
+  type LogbookFormulaForContextQueryVariables,
+  type LogbookKpiCalculationType,
+  type LogbookMetricObservation,
+} from "@/types/logbook";
+
+const GET_LOGBOOK_REVIEW_DEPARTMENTS = gql`
+  query GetApprovalsLogbookReviewDepartments($page: Int!, $limit: Int!) {
+    departments(page: $page, limit: $limit) {
+      items {
+        departmentId
+        head {
+          employeeId
+        }
+        division {
+          divisionId
+          head {
+            employeeId
+          }
+        }
+      }
+    }
+  }
+`;
+
+type ReviewDepartment = {
+  departmentId?: string;
+  head?: { employeeId?: string | null } | null;
+  division?: {
+    divisionId?: string;
+    head?: { employeeId?: string | null } | null;
+  } | null;
+};
+
+type ReviewUser = {
+  employeeId?: string;
+  role?: string | null;
+  departments?: ReviewDepartment[] | null;
+};
+
+type LogbookReviewEntry = {
+  logbookEntryId: string;
+  entryDate: string;
+  activityDescription?: string | null;
+  entryStatus?: string | null;
+  contributionUnit?: string | null;
+  kpiCompletionPercent?: number | null;
+  kpiResultInputMode?: string | null;
+  kpiActualNumeratorExact?: string | null;
+  kpiActualRateExact?: string | null;
+  kpiActualBasisExact?: string | null;
+  evidenceDescription?: string | null;
+  evidenceUrl?: string | null;
+  decisionsMade?: string | null;
+  lessonsLearned?: string | null;
+  risksIssues?: string | null;
+  rejectionReason?: string | null;
+  submittedAt?: string | null;
+  approvedAt?: string | null;
+  linkedKpi?: {
+    kpiId: string;
+    name?: string | null;
+    calculationType?: LogbookKpiCalculationType | null;
+    actualBasisSource?: string | null;
+    numeratorLabel?: string | null;
+    denominatorLabel?: string | null;
+  } | null;
+  quarterPlan?: {
+    quarterNumber: number;
+    timeline: string;
+    status: string;
+  } | null;
+  metricObservations?: LogbookMetricObservation[];
+  owner?:
+    (ReviewUser & { fullName?: string | null; title?: string | null }) | null;
+  approvedBy?: { employeeId?: string; fullName?: string | null } | null;
+};
+
+const MANAGEMENT_ROLES = new Set([
+  "MANAGER",
+  "DIRECTOR",
+  "ADMIN",
+  "SUPER_ADMIN",
+]);
+const normalizeStatus = (status?: string | null) =>
+  String(status || "").toUpperCase();
+
+const canReviewLogbookEntry = (
+  entry: LogbookReviewEntry,
+  currentUser: ReviewUser | null | undefined,
+  departments: ReviewDepartment[] = [],
+) => {
+  const owner = entry?.owner;
+  if (!owner || !currentUser || owner.employeeId === currentUser.employeeId) {
+    return false;
+  }
+
+  const currentUserRole = String(currentUser.role || "").toUpperCase();
+  const ownerRole = String(owner.role || "").toUpperCase();
+
+  if (["SUPER_ADMIN", "ADMIN"].includes(currentUserRole)) {
+    return ownerRole === "DIRECTOR";
+  }
+
+  if (currentUserRole === "DIRECTOR") {
+    return (
+      ownerRole === "MANAGER" &&
+      departments.some(
+        (department) =>
+          department.head?.employeeId === owner.employeeId &&
+          department.division?.head?.employeeId === currentUser.employeeId,
+      )
+    );
+  }
+
+  if (currentUserRole === "MANAGER") {
+    return (
+      !MANAGEMENT_ROLES.has(ownerRole) &&
+      owner.departments?.some(
+        (department) => department.head?.employeeId === currentUser.employeeId,
+      )
+    );
+  }
+
+  return false;
+};
 
 export default function ApprovalsPage() {
   const router = useRouter();
   const { guards, isLoading } = usePermissions();
   const user = useAuthStore((state) => state.user);
-  const [activeTab, setActiveTab] = useState("objectives");
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window === "undefined") return "objectives";
+    return new URLSearchParams(window.location.search).get("tab") === "logbook"
+      ? "logbook"
+      : "objectives";
+  });
   const [logbookStatusFilter, setLogbookStatusFilter] = useState("all");
-  const [selectedLogbookEntry, setSelectedLogbookEntry] = useState<any>(null);
+  const [selectedLogbookEntry, setSelectedLogbookEntry] =
+    useState<LogbookReviewEntry | null>(null);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
 
   // Get logbook entries for approval
   // NOTE: Backend returns ALL entries (filtered by status), frontend should filter by hierarchy
   // For now, we fetch all SUBMITTED entries and the user's role/permissions determine what they can approve
-  const { data: logbookData, loading: logbookLoading, refetch: refetchLogbook } = useQuery(GET_LOGBOOK_ENTRIES, {
+  const { data: departmentsData, loading: departmentsLoading } = useQuery(
+    GET_LOGBOOK_REVIEW_DEPARTMENTS,
+    {
+      variables: { page: 1, limit: 1000 },
+      skip: !user?.employeeId,
+    },
+  );
+
+  const {
+    data: logbookData,
+    loading: logbookLoading,
+    refetch: refetchLogbook,
+  } = useQuery(GET_LOGBOOK_ENTRIES, {
     variables: {
-      entryStatus: logbookStatusFilter !== "all" ? logbookStatusFilter.toUpperCase() : undefined,
+      entryStatus:
+        logbookStatusFilter !== "all"
+          ? logbookStatusFilter.toUpperCase()
+          : undefined,
       approverUserId: user?.employeeId,
       limit: 100,
       page: 1,
@@ -58,28 +219,94 @@ export default function ApprovalsPage() {
     skip: !user?.employeeId,
   });
 
-  const logbookEntries = logbookData?.logbookEntries?.items || [];
+  const selectedEntryIsFormula = isLogbookFormulaCalculationType(
+    selectedLogbookEntry?.linkedKpi?.calculationType,
+  );
+  const {
+    data: selectedFormulaData,
+    loading: selectedFormulaLoading,
+  } = useQuery<
+    LogbookFormulaForContextQueryData,
+    LogbookFormulaForContextQueryVariables
+  >(GET_LOGBOOK_FORMULA_FOR_CONTEXT, {
+    variables: {
+      organizationId: user?.organizationId ?? "",
+      kpiId: selectedLogbookEntry?.linkedKpi?.kpiId ?? "",
+      entryDate: selectedLogbookEntry?.entryDate?.slice(0, 10) ?? "",
+    },
+    skip:
+      !showDetailDialog ||
+      !selectedEntryIsFormula ||
+      !selectedLogbookEntry?.linkedKpi?.kpiId ||
+      !selectedLogbookEntry?.entryDate ||
+      !user?.organizationId,
+  });
+  const selectedFormulaSources = getOrderedLogbookFormulaSources(
+    selectedFormulaData?.logbookFormulaForContext,
+  );
+  const selectedFormulaHasMetricSources = selectedFormulaSources.some(
+    (source) => source.sourceType === "METRIC",
+  );
+
+  const rawLogbookEntries = useMemo<LogbookReviewEntry[]>(
+    () => logbookData?.logbookEntries?.items || [],
+    [logbookData],
+  );
+  const reviewDepartments = useMemo<ReviewDepartment[]>(
+    () => departmentsData?.departments?.items || [],
+    [departmentsData],
+  );
+  const logbookEntries = useMemo(
+    () =>
+      rawLogbookEntries.filter((entry) =>
+        canReviewLogbookEntry(entry, user, reviewDepartments),
+      ),
+    [rawLogbookEntries, user, reviewDepartments],
+  );
 
   const getStatusBadge = (status: string) => {
+    const normalizedStatus = normalizeStatus(status);
     const statusConfig = {
-      SUBMITTED: { icon: Clock, color: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300", label: "Pending" },
-      APPROVED: { icon: CheckCircle2, color: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300", label: "Approved" },
-      REJECTED: { icon: XCircle, color: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300", label: "Rejected" },
-      DRAFT: { icon: Clock, color: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400", label: "Draft" },
+      SUBMITTED: {
+        icon: Clock,
+        color:
+          "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300",
+        label: "Pending",
+      },
+      APPROVED: {
+        icon: CheckCircle2,
+        color:
+          "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300",
+        label: "Approved",
+      },
+      REJECTED: {
+        icon: XCircle,
+        color: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300",
+        label: "Rejected",
+      },
+      DRAFT: {
+        icon: Clock,
+        color: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400",
+        label: "Draft",
+      },
     };
 
-    const config = statusConfig[status as keyof typeof statusConfig] || statusConfig.DRAFT;
+    const config =
+      statusConfig[normalizedStatus as keyof typeof statusConfig] ||
+      statusConfig.DRAFT;
     const Icon = config.icon;
 
     return (
-      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${config.color}`}>
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${config.color}`}
+      >
         <Icon className="w-3.5 h-3.5" />
         {config.label}
       </span>
     );
   };
 
-  const handleViewDetails = (entry: any) => {
+  const handleViewDetails = (entry: LogbookReviewEntry) => {
     setSelectedLogbookEntry(entry);
     setShowDetailDialog(true);
   };
@@ -103,7 +330,8 @@ export default function ApprovalsPage() {
 
   // Coordinators and above can access approvals
   // NORMAL users can only view their own submissions
-  const canAccessApprovals = guards.isEmployee || guards.canApprove || guards.isCoordinator;
+  const canAccessApprovals =
+    guards.isEmployee || guards.canApprove || guards.isCoordinator;
 
   if (!canAccessApprovals) {
     return (
@@ -197,28 +425,31 @@ export default function ApprovalsPage() {
                     <div className="mt-2 text-sm text-blue-700">
                       {user?.role === "DIRECTOR" ? (
                         <p>
-                          <strong>Department Objectives:</strong> Submissions from
-                          departments in your division requesting your approval
+                          <strong>Department Objectives:</strong> Submissions
+                          from departments in your division requesting your
+                          approval
                           <br />
-                          <strong>Personnel Objectives:</strong> Submissions from
-                          employees in your departments
+                          <strong>Personnel Objectives:</strong> Submissions
+                          from employees in your departments
                         </p>
                       ) : user?.role === "MANAGER" ? (
                         <p>
-                          <strong>Personnel Objectives:</strong> Submissions from
-                          employees in your department requesting your approval
+                          <strong>Personnel Objectives:</strong> Submissions
+                          from employees in your department requesting your
+                          approval
                         </p>
                       ) : (
                         <p>
                           <strong>Division Objectives:</strong> Submissions from
                           divisions requesting corporate approval
                           <br />
-                          <strong>Department Objectives:</strong> Submissions from
-                          departments requesting approval from their division or
-                          corporate
+                          <strong>Department Objectives:</strong> Submissions
+                          from departments requesting approval from their
+                          division or corporate
                           <br />
-                          <strong>Personnel Objectives:</strong> Submissions from
-                          employees requesting approval from their department
+                          <strong>Personnel Objectives:</strong> Submissions
+                          from employees requesting approval from their
+                          department
                         </p>
                       )}
                     </div>
@@ -250,9 +481,9 @@ export default function ApprovalsPage() {
                     </h3>
                     <div className="mt-2 text-sm text-amber-700">
                       <p>
-                        As a coordinator, you can view submission status for your
-                        unit but cannot approve submissions. Contact your manager
-                        for approval actions.
+                        As a coordinator, you can view submission status for
+                        your unit but cannot approve submissions. Contact your
+                        manager for approval actions.
                       </p>
                     </div>
                   </div>
@@ -263,23 +494,31 @@ export default function ApprovalsPage() {
 
           {/* Workflow Content - Tabbed View */}
           <div className="px-6">
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            <Tabs
+              value={activeTab}
+              onValueChange={setActiveTab}
+              className="w-full"
+            >
               <TabsList className="grid w-full max-w-md grid-cols-2">
                 <TabsTrigger value="objectives">Objectives & KPIs</TabsTrigger>
                 <TabsTrigger value="logbook">Logbook Entries</TabsTrigger>
               </TabsList>
-              
+
               <TabsContent value="objectives" className="mt-6">
                 <SubmissionApprovalsTable listMode="inbound" />
               </TabsContent>
-              
+
               <TabsContent value="logbook" className="mt-6 space-y-4">
                 {/* Logbook Filter */}
                 <div className="flex items-center justify-between">
                   <p className="text-sm text-gray-600">
-                    {logbookEntries.length} logbook {logbookEntries.length === 1 ? 'entry' : 'entries'}
+                    {logbookEntries.length} logbook{" "}
+                    {logbookEntries.length === 1 ? "entry" : "entries"}
                   </p>
-                  <Select value={logbookStatusFilter} onValueChange={setLogbookStatusFilter}>
+                  <Select
+                    value={logbookStatusFilter}
+                    onValueChange={setLogbookStatusFilter}
+                  >
                     <SelectTrigger className="w-40">
                       <SelectValue placeholder="All Status" />
                     </SelectTrigger>
@@ -294,7 +533,7 @@ export default function ApprovalsPage() {
                 </div>
 
                 {/* Logbook Table */}
-                {logbookLoading ? (
+                {logbookLoading || departmentsLoading ? (
                   <div className="bg-white dark:bg-[#18181b] rounded-xl border border-gray-200 dark:border-gray-800 p-12 text-center">
                     <div className="text-gray-500">Loading...</div>
                   </div>
@@ -307,7 +546,7 @@ export default function ApprovalsPage() {
                       No logbook entries found
                     </h3>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
-                      {logbookStatusFilter === "submitted" 
+                      {logbookStatusFilter === "submitted"
                         ? "There are no pending logbook entries to review."
                         : "No logbook entries match your filter."}
                     </p>
@@ -318,19 +557,35 @@ export default function ApprovalsPage() {
                       <TableHeader>
                         <TableRow className="bg-gray-50 dark:bg-gray-900/50">
                           <TableHead className="font-semibold">Date</TableHead>
-                          <TableHead className="font-semibold">Employee</TableHead>
-                          <TableHead className="font-semibold">Activity</TableHead>
-                          <TableHead className="font-semibold">Contribution</TableHead>
-                          <TableHead className="font-semibold">Status</TableHead>
-                          <TableHead className="font-semibold">Actions</TableHead>
+                          <TableHead className="font-semibold">
+                            Employee
+                          </TableHead>
+                          <TableHead className="font-semibold">
+                            Activity
+                          </TableHead>
+                          <TableHead className="font-semibold">
+                            Contribution
+                          </TableHead>
+                          <TableHead className="font-semibold">
+                            Status
+                          </TableHead>
+                          <TableHead className="font-semibold">
+                            Actions
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {logbookEntries.map((entry: any) => (
-                          <TableRow key={entry.logbookEntryId} className="hover:bg-gray-50 dark:hover:bg-gray-900/30">
+                        {logbookEntries.map((entry) => (
+                          <TableRow
+                            key={entry.logbookEntryId}
+                            className="hover:bg-gray-50 dark:hover:bg-gray-900/30"
+                          >
                             <TableCell>
                               <div className="text-sm text-gray-900 dark:text-gray-100">
-                                {format(new Date(entry.entryDate), "MMM d, yyyy")}
+                                {format(
+                                  new Date(entry.entryDate),
+                                  "MMM d, yyyy",
+                                )}
                               </div>
                               <div className="text-xs text-gray-500">
                                 {format(new Date(entry.entryDate), "h:mm a")}
@@ -361,7 +616,9 @@ export default function ApprovalsPage() {
                                   <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2 max-w-[100px]">
                                     <div
                                       className="bg-blue-600 h-2 rounded-full"
-                                      style={{ width: `${Math.min(entry.kpiCompletionPercent, 100)}%` }}
+                                      style={{
+                                        width: `${Math.min(entry.kpiCompletionPercent, 100)}%`,
+                                      }}
                                     />
                                   </div>
                                   <span className="text-xs text-gray-600 dark:text-gray-400">
@@ -373,7 +630,7 @@ export default function ApprovalsPage() {
                               )}
                             </TableCell>
                             <TableCell>
-                              {getStatusBadge(entry.entryStatus)}
+                              {getStatusBadge(entry.entryStatus || "")}
                             </TableCell>
                             <TableCell>
                               <div className="flex items-center gap-2">
@@ -388,8 +645,10 @@ export default function ApprovalsPage() {
                                 </Button>
                                 <LogbookApprovalActions
                                   logbookEntryId={entry.logbookEntryId}
-                                  activityDescription={entry.activityDescription}
-                                  currentStatus={entry.entryStatus}
+                                  activityDescription={
+                                    entry.activityDescription || ""
+                                  }
+                                  currentStatus={entry.entryStatus || ""}
                                   onSuccess={() => refetchLogbook()}
                                 />
                               </div>
@@ -431,7 +690,10 @@ export default function ApprovalsPage() {
                 <div>
                   <Label className="text-xs text-gray-500">Date</Label>
                   <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                    {format(new Date(selectedLogbookEntry.entryDate), "MMMM d, yyyy")}
+                    {format(
+                      new Date(selectedLogbookEntry.entryDate),
+                      "MMMM d, yyyy",
+                    )}
                   </p>
                   <p className="text-xs text-gray-500">
                     {format(new Date(selectedLogbookEntry.entryDate), "h:mm a")}
@@ -440,14 +702,17 @@ export default function ApprovalsPage() {
                 <div>
                   <Label className="text-xs text-gray-500">Status</Label>
                   <div className="mt-1">
-                    {getStatusBadge(selectedLogbookEntry.entryStatus)}
+                    {getStatusBadge(selectedLogbookEntry.entryStatus || "")}
                   </div>
                 </div>
                 <div>
                   <Label className="text-xs text-gray-500">Submitted</Label>
                   <p className="text-sm text-gray-900 dark:text-gray-100">
                     {selectedLogbookEntry.submittedAt
-                      ? format(new Date(selectedLogbookEntry.submittedAt), "MMM d, yyyy h:mm a")
+                      ? format(
+                          new Date(selectedLogbookEntry.submittedAt),
+                          "MMM d, yyyy h:mm a",
+                        )
                       : "Not submitted"}
                   </p>
                 </div>
@@ -464,6 +729,191 @@ export default function ApprovalsPage() {
                   </p>
                 </div>
               </div>
+
+              {selectedEntryIsFormula && (
+                <div className="space-y-3">
+                  <Label className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                    {selectedLogbookEntry.linkedKpi?.calculationType ===
+                    "WEIGHTED_INDEX"
+                      ? "Weighted-index sources"
+                      : "Formula sources"}
+                  </Label>
+                  <div className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="font-medium text-indigo-950">
+                        {selectedLogbookEntry.linkedKpi?.name}
+                      </span>
+                      {selectedLogbookEntry.quarterPlan && (
+                        <span className="text-xs text-indigo-700">
+                          Q{selectedLogbookEntry.quarterPlan.quarterNumber} ·{" "}
+                          {selectedLogbookEntry.quarterPlan.timeline}
+                        </span>
+                      )}
+                    </div>
+
+                    {selectedFormulaLoading ? (
+                      <p className="text-sm text-gray-500">
+                        Loading formula sources…
+                      </p>
+                    ) : selectedFormulaSources.length > 0 ? (
+                      selectedFormulaSources.map((source) => {
+                        const observation =
+                          source.sourceType === "METRIC"
+                            ? (
+                                selectedLogbookEntry.metricObservations || []
+                              ).find(
+                                (candidate) =>
+                                  candidate.metricDefinitionId ===
+                                  source.metricDefinitionId,
+                              )
+                            : undefined;
+
+                        return (
+                          <div
+                            key={source.key}
+                            className="rounded-md border bg-white px-3 py-3"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-4">
+                              <div>
+                                <p className="text-xs font-medium text-indigo-700">
+                                  {source.label}
+                                </p>
+                                <p className="text-sm font-medium text-gray-900">
+                                  {logbookFormulaSourceName(source)}
+                                </p>
+                                {source.sourceType === "METRIC" ? (
+                                  <p className="text-xs text-gray-500">
+                                    {source.metricDefinition?.code}
+                                    {source.metricDefinition?.unitType
+                                      ? ` · ${source.metricDefinition.unitType}`
+                                      : ""}
+                                    {source.metricDefinition
+                                      ?.temporalRollupMethod
+                                      ? ` · ${source.metricDefinition.temporalRollupMethod.replaceAll("_", " ")}`
+                                      : ""}
+                                  </p>
+                                ) : source.sourceType === "KPI" ? (
+                                  <p className="mt-1 text-xs text-gray-500">
+                                    Automatically resolved from the approved
+                                    source KPI result · Read-only
+                                  </p>
+                                ) : (
+                                  <p className="mt-1 text-xs text-gray-500">
+                                    Preview-only exact constant · No observation required
+                                  </p>
+                                )}
+                              </div>
+                              <div className="text-right">
+                                {source.factorExact !== undefined && (
+                                  <p className="font-mono text-xs text-indigo-900">
+                                    Factor: {source.factorExact}
+                                  </p>
+                                )}
+                                {source.weight !== undefined && (
+                                  <p className="font-mono text-xs text-indigo-900">
+                                    Weight: {source.weight}%
+                                  </p>
+                                )}
+                                {source.sourceType === "METRIC" && (
+                                  <p
+                                    className={`mt-1 font-mono text-sm ${
+                                      observation
+                                        ? "text-gray-900"
+                                        : "text-red-600"
+                                    }`}
+                                  >
+                                    {observation?.value ??
+                                      "Missing observation"}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div className="space-y-2">
+                        {(selectedLogbookEntry.metricObservations || []).map(
+                          (observation) => (
+                            <div
+                              key={observation.id}
+                              className="flex items-center justify-between gap-4 rounded-md border bg-white px-3 py-2"
+                            >
+                              <span className="text-sm font-medium text-gray-900">
+                                {observation.metricDefinition.name}
+                              </span>
+                              <span className="font-mono text-sm text-gray-900">
+                                {observation.value}
+                              </span>
+                            </div>
+                          ),
+                        )}
+                        <p className="text-sm text-gray-600">
+                          Approved formula metadata is unavailable.
+                        </p>
+                      </div>
+                    )}
+
+                    {!selectedFormulaLoading &&
+                      selectedFormulaSources.length > 0 &&
+                      !selectedFormulaHasMetricSources && (
+                        <p className="text-sm text-indigo-800">
+                          All sources are KPI-backed and read-only; no metric
+                          observation is required for this entry.
+                        </p>
+                      )}
+                  </div>
+                </div>
+              )}
+
+              {(selectedLogbookEntry.kpiActualNumeratorExact ||
+                selectedLogbookEntry.kpiActualBasisExact ||
+                selectedLogbookEntry.kpiActualRateExact) && (
+                <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4">
+                  <Label className="text-sm font-semibold text-blue-950">
+                    Exact KPI result components
+                  </Label>
+                  <div className="grid gap-3 text-sm sm:grid-cols-3">
+                    <div>
+                      <p className="text-xs text-blue-700">
+                        {selectedLogbookEntry.linkedKpi?.numeratorLabel ||
+                          "Numerator"}
+                      </p>
+                      <p className="font-mono font-medium">
+                        {selectedLogbookEntry.kpiActualNumeratorExact ||
+                          "Derived by server"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-blue-700">
+                        {selectedLogbookEntry.linkedKpi?.denominatorLabel ||
+                          "Denominator"}
+                      </p>
+                      <p className="font-mono font-medium">
+                        {selectedLogbookEntry.kpiActualBasisExact ||
+                          "Resolved by server"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-blue-700">Result</p>
+                      <p className="font-mono font-medium">
+                        {selectedLogbookEntry.kpiActualRateExact ||
+                          "Derived by server"}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-blue-800">
+                    Denominator source:{" "}
+                    {selectedLogbookEntry.linkedKpi?.actualBasisSource ===
+                    "ENTER_ACTUAL_BASIS"
+                      ? "Entered actual denominator"
+                      : selectedLogbookEntry.linkedKpi?.actualBasisSource ===
+                          "LINKED_KPI_ACTUAL"
+                        ? "Linked KPI approved actual"
+                        : "Approved denominator plan"}
+                  </p>
+                </div>
+              )}
 
               {/* Evidence Description */}
               {selectedLogbookEntry.evidenceDescription && (
@@ -539,7 +989,9 @@ export default function ApprovalsPage() {
                         <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-3">
                           <div
                             className="bg-blue-600 h-3 rounded-full transition-all"
-                            style={{ width: `${Math.min(selectedLogbookEntry.kpiCompletionPercent, 100)}%` }}
+                            style={{
+                              width: `${Math.min(selectedLogbookEntry.kpiCompletionPercent, 100)}%`,
+                            }}
                           />
                         </div>
                         <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
@@ -611,7 +1063,10 @@ export default function ApprovalsPage() {
                           Approved On
                         </Label>
                         <p className="text-sm text-green-900 dark:text-green-100">
-                          {format(new Date(selectedLogbookEntry.approvedAt), "MMM d, yyyy h:mm a")}
+                          {format(
+                            new Date(selectedLogbookEntry.approvedAt),
+                            "MMM d, yyyy h:mm a",
+                          )}
                         </p>
                       </div>
                     )}
@@ -620,7 +1075,8 @@ export default function ApprovalsPage() {
               )}
 
               {/* Action Buttons */}
-              {selectedLogbookEntry.entryStatus === "SUBMITTED" && (
+              {normalizeStatus(selectedLogbookEntry.entryStatus) ===
+                "SUBMITTED" && (
                 <div className="flex items-center justify-end gap-3 pt-4 border-t">
                   <Button
                     variant="outline"
@@ -630,8 +1086,10 @@ export default function ApprovalsPage() {
                   </Button>
                   <LogbookApprovalActions
                     logbookEntryId={selectedLogbookEntry.logbookEntryId}
-                    activityDescription={selectedLogbookEntry.activityDescription}
-                    currentStatus={selectedLogbookEntry.entryStatus}
+                    activityDescription={
+                      selectedLogbookEntry.activityDescription || ""
+                    }
+                    currentStatus={selectedLogbookEntry.entryStatus || ""}
                     onSuccess={() => {
                       refetchLogbook();
                       setShowDetailDialog(false);

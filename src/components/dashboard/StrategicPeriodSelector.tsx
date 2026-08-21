@@ -6,9 +6,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useStrategicPeriods } from "@/hooks/objectives/useStrategicPeriods";
+import { useActiveStrategicPlanPeriods } from "@/hooks/strategic-periods/useActiveStrategicPlanPeriods";
 import { StrategicPeriod } from "@/types/graphql";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useStrategicPeriodStore, useAuthStore } from "@/stores";
 import { Calendar, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -31,21 +31,17 @@ interface StrategicPeriodSelectorProps {
   className?: string;
 }
 
+const ANNUAL_PERIOD_VALUE = "__annual_period__";
+
 export default function StrategicPeriodSelector({
   className = "",
 }: StrategicPeriodSelectorProps) {
   const user = useAuthStore((state) => state.user);
-  const { strategicPeriods, loading } = useStrategicPeriods({
-    limit: 1000,
-    organizationId: user?.organizationId,
-  });
+  const { strategicPeriods, loading } = useActiveStrategicPlanPeriods();
   const { selectedPeriod, selectPeriodWithTimeline } =
     useStrategicPeriodStore();
   const router = useRouter();
-  const [selectedYear, setSelectedYear] = useState<string>("");
-  const [selectedQuarter, setSelectedQuarter] = useState<string>("");
-
-  const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+  const canManagePeriods = user?.role === "SUPER_ADMIN";
 
   const availableYears = useMemo(() => {
     const annualPeriods = getAnnualPeriods(strategicPeriods);
@@ -66,6 +62,42 @@ export default function StrategicPeriodSelector({
     return Array.from(options, ([label, period]) => ({ label, period }));
   }, [strategicPeriods]);
 
+  const activePlanSelectedPeriod = useMemo(
+    () =>
+      selectedPeriod &&
+      strategicPeriods.some(
+        (period) =>
+          period.strategicPeriodId === selectedPeriod.strategicPeriodId,
+      )
+        ? selectedPeriod
+        : null,
+    [selectedPeriod, strategicPeriods],
+  );
+
+  const selectedYear = useMemo(
+    () =>
+      activePlanSelectedPeriod
+        ? getAnnualTimelineForPeriod(
+            activePlanSelectedPeriod,
+            strategicPeriods,
+          )
+        : "",
+    [activePlanSelectedPeriod, strategicPeriods],
+  );
+
+  const selectedQuarter = useMemo(() => {
+    if (!activePlanSelectedPeriod || !selectedYear) return "";
+    if (isQuarterlyPeriod(activePlanSelectedPeriod)) {
+      return activePlanSelectedPeriod.strategicPeriodId;
+    }
+
+    return (
+      findActiveOrCurrentQuarter(
+        getPeriodsForAnnualTimeline(selectedYear, strategicPeriods),
+      )?.strategicPeriodId ?? ANNUAL_PERIOD_VALUE
+    );
+  }, [activePlanSelectedPeriod, selectedYear, strategicPeriods]);
+
   const availableQuarters = useMemo(() => {
     if (!selectedYear) return [];
 
@@ -78,33 +110,11 @@ export default function StrategicPeriodSelector({
       }));
   }, [selectedYear, strategicPeriods]);
 
-  useEffect(() => {
-    if (!selectedPeriod || strategicPeriods.length === 0) return;
-
-    const yearLabel = getAnnualTimelineForPeriod(
-      selectedPeriod,
-      strategicPeriods,
-    );
-    setSelectedYear(yearLabel);
-
-    if (isQuarterlyPeriod(selectedPeriod)) {
-      setSelectedQuarter(selectedPeriod.strategicPeriodId);
-      return;
-    }
-
-    const currentQuarter = findActiveOrCurrentQuarter(
-      getPeriodsForAnnualTimeline(yearLabel, strategicPeriods),
-    );
-    setSelectedQuarter(currentQuarter?.strategicPeriodId ?? "");
-  }, [selectedPeriod, strategicPeriods]);
-
   const handleYearChange = (yearLabel: string) => {
     if (yearLabel === "manage-periods") {
       router.push("/strategy-period");
       return;
     }
-
-    setSelectedYear(yearLabel);
 
     const periodsForYear = getPeriodsForAnnualTimeline(
       yearLabel,
@@ -119,26 +129,43 @@ export default function StrategicPeriodSelector({
       (period) =>
         isAnnualPeriod(period) && getPeriodTimeStatus(period) === "current",
     );
-    const currentQuarter = findActiveOrCurrentQuarter(periodsForYear);
     const periodToSelect =
-      activeAnnualPeriod ??
       currentAnnualPeriod ??
+      activeAnnualPeriod ??
       annualPeriod ??
       findCurrentPeriod(periodsForYear) ??
       periodsForYear[0];
 
     if (periodToSelect) {
       selectPeriodWithTimeline(periodToSelect, yearLabel);
-      setSelectedQuarter(currentQuarter?.strategicPeriodId ?? "");
-
-      const quarterLabel = currentQuarter
-        ? ` (${getQuarterLabelForPeriod(currentQuarter, strategicPeriods)} active)`
-        : "";
-      toast.success(`Switched to ${yearLabel}${quarterLabel}`);
+      toast.success(`Switched to ${yearLabel}`);
     }
   };
 
   const handleQuarterChange = (periodId: string) => {
+    if (periodId === ANNUAL_PERIOD_VALUE) {
+      const periodsForYear = getPeriodsForAnnualTimeline(
+        selectedYear,
+        strategicPeriods,
+      );
+      const annualPeriod =
+        periodsForYear.find(
+          (period) =>
+            isAnnualPeriod(period) && getPeriodTimeStatus(period) === "current",
+        ) ??
+        periodsForYear.find(
+          (period) =>
+            isAnnualPeriod(period) && period.status?.toLowerCase() === "active",
+        ) ??
+        periodsForYear.find(isAnnualPeriod);
+
+      if (!annualPeriod) return;
+
+      selectPeriodWithTimeline(annualPeriod, selectedYear);
+      toast.success(`Switched to annual period ${selectedYear}`);
+      return;
+    }
+
     const period = strategicPeriods.find(
       (p) => p.strategicPeriodId === periodId,
     );
@@ -146,8 +173,6 @@ export default function StrategicPeriodSelector({
 
     const yearLabel = getAnnualTimelineForPeriod(period, strategicPeriods);
     selectPeriodWithTimeline(period, yearLabel);
-    setSelectedYear(yearLabel);
-    setSelectedQuarter(periodId);
 
     const quarter = getQuarterLabelForPeriod(period, strategicPeriods);
     toast.success(`Switched to ${quarter} ${yearLabel}`);
@@ -198,8 +223,8 @@ export default function StrategicPeriodSelector({
             className="text-primary font-medium"
           >
             <div className="flex items-center gap-2">
-              <Plus size={16} />
-              {isAdmin ? "Manage Periods" : "View All Periods"}
+              {canManagePeriods ? <Plus size={16} /> : <Calendar size={16} />}
+              {canManagePeriods ? "Manage Periods" : "View All Periods"}
             </div>
           </SelectItem>
         </SelectContent>
@@ -215,6 +240,11 @@ export default function StrategicPeriodSelector({
             <div className="px-2 py-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">
               Select Quarter
             </div>
+            <SelectItem value={ANNUAL_PERIOD_VALUE}>
+              <div className="flex items-center justify-between w-full gap-3">
+                <span>Annual period</span>
+              </div>
+            </SelectItem>
             {availableQuarters.map((quarter) => {
               const status = getPeriodTimeStatus(quarter.period);
               return (

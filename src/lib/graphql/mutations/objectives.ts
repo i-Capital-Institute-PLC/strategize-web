@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from "@apollo/client";
 
 /**
  * Objective Mutations
@@ -113,10 +113,44 @@ export const CASCADE_OBJECTIVE = gql`
       children {
         objectiveId
         title
+        type
         level
         assigneeType
         assigneeId
+        parent {
+          objectiveId
+        }
+        kpis {
+          kpiId
+          name
+          parent {
+            kpiId
+          }
+          targetValue
+          calculationBasisSource
+          actualBasisSource
+          directBasisValue
+        }
       }
+    }
+  }
+`;
+
+// Atomically cascade to recipients that may belong to different hierarchy levels.
+export const CASCADE_OBJECTIVE_V2 = gql`
+  mutation CascadeObjectiveV2($input: CascadeObjectiveV2Input!) {
+    cascadeObjectiveV2(cascadeObjectiveV2Input: $input) {
+      parentObjective {
+        objectiveId
+        cascadeStatus
+      }
+      children {
+        objectiveId
+        assigneeType
+        assigneeId
+      }
+      createdCount
+      updatedCount
     }
   }
 `;
@@ -127,8 +161,37 @@ export const ASSIGN_OBJECTIVE = gql`
     assignObjective(assignObjectiveInput: $input) {
       objectiveId
       title
+      type
+      level
       assigneeType
       assigneeId
+      kpis {
+        kpiId
+        name
+        kpiMode
+        managerRetentionPercent
+        targetValue
+        assignedTargetValue
+        unitType
+        quarterlyAggregationMethod
+        measurementUnit
+        calculationBasisSource
+        actualBasisSource
+        directBasisValue
+        directBasisTargets {
+          timeline
+          value
+        }
+        numeratorLabel
+        denominatorLabel
+        basisUnitType
+        aggregationMethod
+        weightingBasisKpiId
+        parent {
+          kpiId
+          name
+        }
+      }
       ownerUser {
         employeeId
         fullName

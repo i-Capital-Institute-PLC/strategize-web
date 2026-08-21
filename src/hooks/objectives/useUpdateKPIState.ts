@@ -11,7 +11,26 @@ import type {
   KpiUnitType,
   UpdateKpiInput,
   KpiTargetInput,
+  KpiAggregationMethod,
+  KpiAggregationWeightSource,
+  KpiCarryPolicy,
+  KpiCalculationBasisSource,
+  KpiActualBasisSource,
+  KpiZeroDenominatorPolicy,
+  KpiQuarterlyAggregationMethod,
 } from "@/types/graphql";
+import {
+  getCompatibleAggregationMethod,
+  isAggregationMethodAllowed,
+  resolveKpiUnitType,
+} from "@/lib/objectives/kpiAggregationOptions";
+import {
+  basisQuartersEqualAnnual,
+  buildDirectBasisTargets,
+  directBasisTargetsToQuarters,
+  EMPTY_BASIS_QUARTERS,
+  type BasisQuarterValues,
+} from "@/utils/basisCalculation";
 
 import { useStrategicPeriodStore } from "@/stores";
 import {
@@ -26,6 +45,20 @@ export interface UpdateKPIFormData {
   weightType: KpiWeightType;
   status?: KpiStatus;
   unitType?: KpiUnitType;
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod;
+  kpiMode?: string;
+  managerRetentionPercent?: string;
+  aggregationMethod: KpiAggregationMethod;
+  weightingBasisKpiId: string;
+  aggregationWeightSource: KpiAggregationWeightSource;
+  carryPolicy: KpiCarryPolicy;
+  calculationBasisSource: KpiCalculationBasisSource;
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy;
+  actualBasisSource: KpiActualBasisSource;
+  directBasisValue: string;
+  numeratorLabel: string;
+  denominatorLabel: string;
+  basisUnitType: KpiUnitType;
 }
 
 interface UseUpdateKPIStateProps {
@@ -39,6 +72,7 @@ interface UseUpdateKPIStateProps {
     assigneeType?: string | null;
     assigneeId?: string | null;
     parentId?: string | null;
+    cascadeType?: string | null;
   };
 }
 
@@ -64,6 +98,10 @@ export function useUpdateKPIState({
   );
 
   const isCorporate = usesAnnualOnlyKpiTargetsForKpi(kpi);
+  const isSupport =
+    objectiveOverride?.cascadeType === "SUPPORT" ||
+    (kpi?.objective as any)?.cascadeType === "SUPPORT" ||
+    (kpi as any)?.cascadeType === "SUPPORT";
 
   // Form state
   const [formData, setFormData] = useState<UpdateKPIFormData>({
@@ -72,6 +110,20 @@ export function useUpdateKPIState({
     weight: "",
     weightType: "PERCENT" as KpiWeightType,
     unitType: "NUMBER" as KpiUnitType,
+    quarterlyAggregationMethod: "SUM",
+    kpiMode: "AGGREGATED",
+    managerRetentionPercent: "30",
+    aggregationMethod: "SUM",
+    weightingBasisKpiId: "",
+    aggregationWeightSource: "PLANNED_TARGET",
+    carryPolicy: "ADDITIVE",
+    calculationBasisSource: "NONE",
+    zeroDenominatorPolicy: "NOT_CALCULABLE",
+    actualBasisSource: "USE_APPROVED_BASIS",
+    directBasisValue: "",
+    numeratorLabel: "",
+    denominatorLabel: "",
+    basisUnitType: "NUMBER",
   });
 
   // Annual target state (single value for strategic period)
@@ -102,6 +154,9 @@ export function useUpdateKPIState({
   const [yearlyQuarters, setYearlyQuarters] = useState<
     Record<string, { q1: string; q2: string; q3: string; q4: string }>
   >({});
+  const [basisQuarters, setBasisQuarters] = useState<BasisQuarterValues>({
+    ...EMPTY_BASIS_QUARTERS,
+  });
 
   // Form submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -113,17 +168,57 @@ export function useUpdateKPIState({
   useEffect(() => {
     if (kpi) {
       const { name, baseline, weight, status, unitType, targets } = kpi;
+      const resolvedUnitType = resolveKpiUnitType({
+        unitType,
+        parentUnitType: kpi.parent?.unitType,
+        measurementUnit: kpi.measurementUnit,
+      });
 
       // Initialize form data from current KPI
       setFormData((prev) => ({
         ...prev,
         name: name || "",
-        baseline: baseline?.toString() || "0",
+        baseline:
+          baseline !== null && baseline !== undefined
+            ? baseline.toString()
+            : "",
         weight: weight?.toString() || "0",
         weightType: prev.weightType || ("PERCENT" as KpiWeightType),
         status,
-        unitType: unitType || ("NUMBER" as KpiUnitType),
+        unitType: resolvedUnitType,
+        quarterlyAggregationMethod:
+          kpi.quarterlyAggregationMethod ||
+          (resolvedUnitType === "PERCENT" || resolvedUnitType === "RATIO"
+            ? "AVERAGE"
+            : "SUM"),
+        kpiMode: (kpi as any).kpiMode || "AGGREGATED",
+        managerRetentionPercent:
+          (kpi as any).managerRetentionPercent?.toString() || "30",
+        aggregationMethod: getCompatibleAggregationMethod({
+          method: kpi.aggregationMethod || "SUM",
+          unitType: resolvedUnitType,
+          calculationBasisSource: kpi.calculationBasisSource || "NONE",
+          calculationType: kpi.calculationType,
+        }),
+        weightingBasisKpiId: kpi.weightingBasisKpiId || "",
+        aggregationWeightSource:
+          kpi.aggregationWeightSource || "PLANNED_TARGET",
+        carryPolicy:
+          kpi.calculationType === "RATIO_FORMULA" ||
+          kpi.calculationBasisSource !== "NONE"
+            ? "NONE"
+            : kpi.carryPolicy || "ADDITIVE",
+        calculationBasisSource: kpi.calculationBasisSource || "NONE",
+        zeroDenominatorPolicy:
+          kpi.zeroDenominatorPolicy || "NOT_CALCULABLE",
+        actualBasisSource:
+          kpi.actualBasisSource || "USE_APPROVED_BASIS",
+        directBasisValue: kpi.directBasisValue || "",
+        numeratorLabel: kpi.numeratorLabel || "",
+        denominatorLabel: kpi.denominatorLabel || "",
+        basisUnitType: kpi.basisUnitType || "NUMBER",
       }));
+      setBasisQuarters(directBasisTargetsToQuarters(kpi.directBasisTargets));
 
       // Initialize annual target from existing targets
       if (targets && targets.length > 0 && strategicTimeline) {
@@ -161,11 +256,16 @@ export function useUpdateKPIState({
             );
 
             if (quarterlyTargets.length > 0) {
-              const sum = quarterlyTargets.reduce((acc, t) => acc + t.target, 0);
-              const derived =
-                kpi.unitType === "PERCENT" || kpi.unitType === "RATIO"
-                  ? sum / quarterlyTargets.length
-                  : sum;
+              const sum = quarterlyTargets.reduce(
+                (acc, t) => acc + t.target,
+                0,
+              );
+              const shouldAverage = kpi.quarterlyAggregationMethod
+                ? kpi.quarterlyAggregationMethod === "AVERAGE"
+                : kpi.unitType === "PERCENT" || kpi.unitType === "RATIO";
+              const derived = shouldAverage
+                ? sum / quarterlyTargets.length
+                : sum;
               setAnnualTarget(derived.toString());
             } else {
               // Fallback: use first target value if it matches strategic period year prefix
@@ -302,14 +402,25 @@ export function useUpdateKPIState({
           updateField("weight", parentKpi.weight.toString());
         }
 
-        // Auto-populate weightType and unitType if empty
+        // Inherited unit data repairs legacy cascaded KPIs that did not persist
+        // their own unit type.
+        const resolvedUnitType = resolveKpiUnitType({
+          unitType: kpi.unitType,
+          parentUnitType: parentKpi.unitType,
+          measurementUnit: kpi.measurementUnit,
+        });
         setFormData((prev) => ({
           ...prev,
           weightType:
             prev.weightType ||
             ((parentKpi.unitType || "PERCENT") as KpiWeightType),
-          unitType:
-            prev.unitType || parentKpi.unitType || ("NUMBER" as KpiUnitType),
+          unitType: resolvedUnitType,
+          aggregationMethod: getCompatibleAggregationMethod({
+            method: prev.aggregationMethod,
+            unitType: resolvedUnitType,
+            calculationBasisSource: prev.calculationBasisSource,
+            calculationType: kpi.calculationType,
+          }),
         }));
 
         // Auto-populate annual target from parent if current KPI has no target
@@ -337,9 +448,12 @@ export function useUpdateKPIState({
 
               // Initialize quarterly breakdown by distributing the assigned target
               const quarterlyValue =
-                kpi.unitType === "PERCENT" || kpi.unitType === "RATIO"
-                  ? assignedValue
-                  : (assignedValue / 4).toFixed(2);
+                (kpi.quarterlyAggregationMethod ??
+                  (resolvedUnitType === "PERCENT" || resolvedUnitType === "RATIO"
+                    ? "AVERAGE"
+                    : "SUM")) === "SUM"
+                  ? (assignedValue / 4).toFixed(2)
+                  : assignedValue;
 
               setYearlyQuarters((prev) => ({
                 ...prev,
@@ -374,7 +488,11 @@ export function useUpdateKPIState({
 
                 // Initialize quarterly breakdown by distributing the annual target
                 const quarterlyValue =
-                  parentKpi.unitType === "PERCENT" || parentKpi.unitType === "RATIO"
+                  (parentKpi.quarterlyAggregationMethod ??
+                    (parentKpi.unitType === "PERCENT" ||
+                    parentKpi.unitType === "RATIO"
+                      ? "AVERAGE"
+                      : "SUM")) === "AVERAGE"
                     ? parentAnnualTarget.target
                     : (parentAnnualTarget.target / 4).toFixed(2);
 
@@ -396,13 +514,15 @@ export function useUpdateKPIState({
                 );
 
                 if (parentQuarterlyTargets.length > 0) {
-                  // Calculate the average for PERCENT/RATIO or sum for NUMBER/CURRENCY/COUNT
-                  const isPercent = parentKpi.unitType === "PERCENT" || parentKpi.unitType === "RATIO";
+                  const shouldAverage = parentKpi.quarterlyAggregationMethod
+                    ? parentKpi.quarterlyAggregationMethod === "AVERAGE"
+                    : parentKpi.unitType === "PERCENT" ||
+                      parentKpi.unitType === "RATIO";
                   const total = parentQuarterlyTargets.reduce(
                     (sum, t) => sum + t.target,
                     0,
                   );
-                  const derivedAnnual = isPercent
+                  const derivedAnnual = shouldAverage
                     ? total / parentQuarterlyTargets.length
                     : total;
 
@@ -467,7 +587,7 @@ export function useUpdateKPIState({
   const updateField = useCallback(
     (
       field: keyof UpdateKPIFormData,
-      value: string | KpiWeightType | KpiStatus | KpiUnitType,
+      value: UpdateKPIFormData[keyof UpdateKPIFormData],
     ) => {
       if (kpi?.status === "APPROVED" && !isCorporate) return;
 
@@ -480,13 +600,16 @@ export function useUpdateKPIState({
   );
 
   const assignedAnnualTarget = useMemo(() => {
-    if (!strategicTimeline) return null;
+    if (!strategicTimeline || isSupport) return null;
 
     // 1. PRIMARY: Use the current KPI's own assignedTargetValue
     // This is the value specifically assigned to THIS KPI during cascading (e.g., 168M for division)
     // NOT the parent's assignedTargetValue (which is what was assigned to the parent, e.g., 264M)
     if (kpi?.assignedTargetValue && kpi.assignedTargetValue > 0) {
-      console.log('🎯 Using KPI own assignedTargetValue:', kpi.assignedTargetValue);
+      console.log(
+        "🎯 Using KPI own assignedTargetValue:",
+        kpi.assignedTargetValue,
+      );
       return kpi.assignedTargetValue;
     }
 
@@ -511,7 +634,10 @@ export function useUpdateKPIState({
         });
 
         if (parentAnnual) {
-          console.log('🎯 Fallback: Using parent annual target from targets array:', parentAnnual.target);
+          console.log(
+            "🎯 Fallback: Using parent annual target from targets array:",
+            parentAnnual.target,
+          );
           return parentAnnual.target;
         }
 
@@ -526,10 +652,14 @@ export function useUpdateKPIState({
 
         if (parentQuarterlies.length > 0) {
           const sum = parentQuarterlies.reduce((acc, t) => acc + t.target, 0);
-          const result = parentKpi.unitType === "PERCENT"
+          const shouldAverage = parentKpi.quarterlyAggregationMethod
+            ? parentKpi.quarterlyAggregationMethod === "AVERAGE"
+            : parentKpi.unitType === "PERCENT" ||
+              parentKpi.unitType === "RATIO";
+          const result = shouldAverage
             ? sum / parentQuarterlies.length
             : sum;
-          console.log('🎯 Fallback: Using parent quarterly sum/avg:', result);
+          console.log("🎯 Fallback: Using parent quarterly sum/avg:", result);
           return result;
         }
       }
@@ -553,22 +683,74 @@ export function useUpdateKPIState({
         );
       });
       if (annualTargetEntry) {
-        console.log('🎯 Using KPI own annual target from targets array:', annualTargetEntry.target);
+        console.log(
+          "🎯 Using KPI own annual target from targets array:",
+          annualTargetEntry.target,
+        );
         return annualTargetEntry.target;
       }
     }
 
-    console.log('🎯 No assigned target found, returning null');
+    console.log("🎯 No assigned target found, returning null");
     return null;
-  }, [kpi, parentKpi, strategicTimeline, annualTarget]);
+  }, [kpi, parentKpi, strategicTimeline, annualTarget, isSupport]);
 
   // Handle form submission
-  const handleSubmit = useCallback(async () => {
+  const handleSubmit = useCallback(async (afterKpiUpdate?: () => Promise<void>) => {
     if (kpi?.status === "APPROVED" && !isCorporate) return;
 
     if (!kpi) {
       // toast.error("KPI not found");
       return;
+    }
+
+    if (!isCorporate) {
+      const quarterSet = yearlyQuarters[strategicTimeline];
+      if (!quarterSet) {
+        throw new Error("Quarterly breakdown is required");
+      }
+      const values = [
+        quarterSet.q1,
+        quarterSet.q2,
+        quarterSet.q3,
+        quarterSet.q4,
+      ].map(Number);
+      const isRateLike =
+        formData.unitType === "PERCENT" || formData.unitType === "RATIO";
+      if (isRateLike) {
+        if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
+          throw new Error(
+            "Every quarter must have a percentage/rate value greater than zero",
+          );
+        }
+      } else {
+        if (values.some((value) => !Number.isFinite(value) || value < 0)) {
+          throw new Error("Quarterly values cannot be negative");
+        }
+      }
+      const annualValue =
+        !isSupport && kpi.assignedTargetValue && kpi.assignedTargetValue > 0
+          ? kpi.assignedTargetValue
+          : !isSupport && assignedAnnualTarget && assignedAnnualTarget > 0
+            ? assignedAnnualTarget
+            : Number(annualTarget);
+      const total = values.reduce((sum, value) => sum + value, 0);
+      const averageBased =
+        formData.quarterlyAggregationMethod === "AVERAGE";
+      const plannedAnnual = averageBased ? total / values.length : total;
+      const isFormulaKpi =
+        kpi.calculationType === "RATIO_FORMULA" ||
+        kpi.calculationType === "SCALAR_FORMULA" ||
+        kpi.calculationType === "WEIGHTED_INDEX";
+      if (
+        !Number.isFinite(annualValue) ||
+        annualValue <= 0 ||
+        (!isFormulaKpi && Math.abs(plannedAnnual - annualValue) > 0.01)
+      ) {
+        throw new Error(
+          `Quarterly ${averageBased ? "average" : "sum"} (${plannedAnnual.toFixed(2)}) must match the annual target (${annualValue})`,
+        );
+      }
     }
 
     setIsSubmitting(true);
@@ -615,8 +797,16 @@ export function useUpdateKPIState({
       // falls through to kpi.targetValue for DIVISION/DEPARTMENT/PERSONNEL KPIs, so overwriting
       // it with a quarterly value (e.g., 24) would corrupt the assigned target (e.g., 96).
       let calculatedTargetValue: number;
-      if (isCorporate) {
+      if (isCorporate || isSupport) {
         calculatedTargetValue = parseFloat(annualTarget) || 0;
+      } else if (
+        kpi.calculationType === "RATIO_FORMULA" ||
+        kpi.calculationType === "SCALAR_FORMULA" ||
+        kpi.calculationType === "WEIGHTED_INDEX"
+      ) {
+        // Formula results are not additive allocations; each child unit plans
+        // its own result and reconciles it from exact source components.
+        calculatedTargetValue = Number(annualTarget);
       } else if (kpi.assignedTargetValue && kpi.assignedTargetValue > 0) {
         // Preserve the original assigned target value — quarterly breakdown is in the targets array
         calculatedTargetValue = kpi.assignedTargetValue;
@@ -624,22 +814,123 @@ export function useUpdateKPIState({
         // Preserve any resolved assigned target from parent/cascading
         calculatedTargetValue = assignedAnnualTarget;
       } else {
-        // Standalone KPI: sum up quarterly targets
-        calculatedTargetValue = targets.length > 0
-          ? targets.reduce((sum, t) => sum + t.target, 0)
-          : 0;
+        const total = targets.reduce((sum, target) => sum + target.target, 0);
+        const averageBased =
+          formData.unitType === "PERCENT" || formData.unitType === "RATIO";
+        calculatedTargetValue =
+          targets.length > 0
+            ? averageBased
+              ? total / targets.length
+              : total
+            : 0;
+      }
+
+      const effectiveUnitType = resolveKpiUnitType({
+        unitType: formData.unitType,
+        parentUnitType: parentKpi?.unitType || kpi.parent?.unitType,
+        measurementUnit: kpi.measurementUnit,
+      });
+      const basisSource =
+        effectiveUnitType === "PERCENT" || effectiveUnitType === "RATIO"
+          ? formData.calculationBasisSource
+          : "NONE";
+      const formulaSuppliesDenominator =
+        kpi.calculationType === "RATIO_FORMULA";
+      const aggregationMethod = getCompatibleAggregationMethod({
+        method: formData.aggregationMethod || "SUM",
+        unitType: effectiveUnitType,
+        calculationBasisSource: basisSource,
+        calculationType: kpi.calculationType,
+      });
+      if (basisSource !== "NONE" && (!formData.numeratorLabel.trim() || !formData.denominatorLabel.trim())) {
+        throw new Error("Numerator and denominator labels are required");
+      }
+      if (basisSource === "DIRECT_VALUE") {
+        const annualBasis = Number(formData.directBasisValue);
+        if (!Number.isFinite(annualBasis) || annualBasis <= 0) {
+          throw new Error("Annual direct basis must be greater than zero");
+        }
+        if (!isCorporate && !basisQuartersEqualAnnual(formData.directBasisValue, basisQuarters)) {
+          throw new Error("Q1–Q4 basis values must sum exactly to the annual basis");
+        }
+      }
+      if (
+        formData.kpiMode !== "DIRECT" &&
+        !isAggregationMethodAllowed({
+          method: aggregationMethod,
+          unitType: effectiveUnitType,
+          calculationBasisSource: basisSource,
+          calculationType: kpi.calculationType,
+        })
+      ) {
+        throw new Error(
+          `Choose an aggregation method compatible with this KPI unit and calculation basis (unit: ${effectiveUnitType}, method: ${aggregationMethod}, basis: ${basisSource}, calculation: ${kpi.calculationType || "MANUAL_VALUE"}, mode: ${formData.kpiMode || "AGGREGATED"})`,
+        );
+      }
+      if (
+        formData.actualBasisSource === "LINKED_KPI_ACTUAL" &&
+        basisSource !== "LINKED_KPI"
+      ) {
+        throw new Error(
+          "Linked KPI actual requires a linked approved denominator KPI",
+        );
+      }
+      if (
+        aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
+        basisSource !== "DIRECT_VALUE" &&
+        !formData.weightingBasisKpiId &&
+        !formulaSuppliesDenominator
+      ) {
+        throw new Error(
+          "Select a weighting-basis KPI for denominator-weighted aggregation",
+        );
       }
 
       // Create the update input with only the fields that are allowed by UpdateKpiInput
       const updateInput: UpdateKpiInput = {
         kpiId: kpi.kpiId,
         name: formData.name,
-        baseline: parseFloat(formData.baseline) || 0,
+        baseline:
+          formData.baseline !== "" ? parseFloat(formData.baseline) : undefined,
         weight: parseFloat(formData.weight) || 0,
         targetValue: calculatedTargetValue, // Add targetValue
-        // Only include optional fields if they have values
-        ...(formData.status && { status: formData.status }),
-        ...(formData.unitType && { unitType: formData.unitType }),
+        kpiMode: formData.kpiMode || "AGGREGATED",
+        managerRetentionPercent:
+          formData.kpiMode === "HYBRID" && formData.managerRetentionPercent
+            ? parseFloat(formData.managerRetentionPercent)
+            : undefined,
+        aggregationMethod,
+        weightingBasisKpiId:
+          aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
+          basisSource !== "DIRECT_VALUE" &&
+          !formulaSuppliesDenominator
+            ? formData.weightingBasisKpiId || null
+            : null,
+        aggregationWeightSource: formData.aggregationWeightSource || "PLANNED_TARGET",
+        carryPolicy:
+          aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE"
+            ? "NONE"
+            : (formData.carryPolicy || "ADDITIVE"),
+        calculationBasisSource: basisSource,
+        zeroDenominatorPolicy:
+          basisSource !== "NONE" ? formData.zeroDenominatorPolicy : undefined,
+        actualBasisSource:
+          basisSource !== "NONE" ? formData.actualBasisSource : undefined,
+        directBasisValue:
+          basisSource === "DIRECT_VALUE" ? formData.directBasisValue : null,
+        directBasisTargets:
+          basisSource === "DIRECT_VALUE" && !isCorporate
+            ? buildDirectBasisTargets(strategicTimeline, basisQuarters)
+            : [],
+        numeratorLabel:
+          basisSource !== "NONE" ? formData.numeratorLabel.trim() : null,
+        denominatorLabel:
+          basisSource !== "NONE" ? formData.denominatorLabel.trim() : null,
+        basisUnitType:
+          basisSource === "DIRECT_VALUE" ? formData.basisUnitType : null,
+        // Workflow status is controlled by submission approval.
+        unitType: effectiveUnitType,
+        quarterlyAggregationMethod: formData.quarterlyAggregationMethod,
         // Only include targets if we have any
         ...(targets.length > 0 && { targets }),
       };
@@ -653,12 +944,23 @@ export function useUpdateKPIState({
         targetsCount: targets.length,
       });
 
-      // Call the updateKpi mutation with the correct input structure
-      await updateKpi({ input: updateInput });
+      // The KPI update transaction creates/synchronizes quarter plans first.
+      const updatedKpi = await updateKpi({ input: updateInput });
+      let persistedMode = updatedKpi?.kpiMode;
+      if (!persistedMode) {
+        const verificationResult = await refetch();
+        persistedMode = verificationResult.data?.kpi?.kpiMode;
+      }
+      if (persistedMode !== updateInput.kpiMode) {
+        throw new Error(
+          `KPI mode update was not persisted (requested: ${updateInput.kpiMode}, returned: ${persistedMode || "missing"})`,
+        );
+      }
+      await afterKpiUpdate?.();
 
       // Refresh any relevant queries
       await client.refetchQueries({
-        include: ["GetKPI", "GetKPIs"],
+        include: ["GetKpi", "GetKpis"],
       });
 
       onSuccess?.();
@@ -671,7 +973,9 @@ export function useUpdateKPIState({
   }, [
     formData,
     kpi,
+    parentKpi,
     updateKpi,
+    refetch,
     client,
     onSuccess,
     strategicTimeline,
@@ -679,12 +983,39 @@ export function useUpdateKPIState({
     assignedAnnualTarget,
     yearlyQuarters,
     isCorporate,
+    basisQuarters,
   ]);
 
   // Handle annual target change
   const handleAnnualTargetChange = useCallback((value: string) => {
     setAnnualTarget(value);
-  }, []);
+    if (
+      strategicTimeline &&
+      !isCorporate &&
+      (formData.unitType === "PERCENT" || formData.unitType === "RATIO")
+    ) {
+      const numericValue = Number(value);
+      const quarterValue =
+        formData.quarterlyAggregationMethod === "SUM" &&
+        Number.isFinite(numericValue)
+          ? String(numericValue / 4)
+          : value;
+      setYearlyQuarters((prev) => ({
+        ...prev,
+        [strategicTimeline]: {
+          q1: quarterValue,
+          q2: quarterValue,
+          q3: quarterValue,
+          q4: quarterValue,
+        },
+      }));
+    }
+  }, [
+    strategicTimeline,
+    isCorporate,
+    formData.unitType,
+    formData.quarterlyAggregationMethod,
+  ]);
 
   return {
     // State
@@ -698,8 +1029,10 @@ export function useUpdateKPIState({
     assignedAnnualTarget,
     strategicTimeline,
     yearlyQuarters,
+    basisQuarters,
     weightAllocation,
-    setYearlyQuarters, // Export setter for QuarterlyBreakdown
+    setYearlyQuarters,
+    setBasisQuarters, // Export setter for QuarterlyBreakdown
 
     // Actions
     updateField,

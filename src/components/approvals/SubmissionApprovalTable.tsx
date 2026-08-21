@@ -11,7 +11,6 @@ import {
   ChevronDown,
   ChevronUp,
   ShieldCheck,
-  Target,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -37,6 +36,14 @@ import { useQuery } from "@apollo/client";
 import { GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
 import usePermissions from "@/hooks/permissions/usePermissions";
 import { canUserApproveSubmission } from "@/lib/objectives/cascadeApproval";
+import { KpiModeBadge } from "@/components/kpis/KpiModeBadge";
+import { summarizeQuarterPlans } from "@/lib/kpi/quarterPlanStatus";
+import type { KpiQuarterPlan } from "@/types/graphql";
+import {
+  getQuarterTargetRollup,
+  getQuartersByYear,
+  getYearlyTotals,
+} from "@/utils/strategic/kpi-math";
 
 type KpiSubmission = {
   submissionId: string;
@@ -56,6 +63,11 @@ type KpiSubmission = {
     weight?: number;
     baseline?: number | string;
     targetValue?: number | string;
+    unitType?: Kpi["unitType"];
+    quarterlyAggregationMethod?: Kpi["quarterlyAggregationMethod"];
+    kpiMode?: string;
+    managerRetentionPercent?: number;
+    quarterPlans?: KpiQuarterPlan[];
   };
 };
 
@@ -85,6 +97,11 @@ export type GroupedSubmission = {
       weight?: number;
       baseline?: number;
       weightType?: string;
+      unitType?: Kpi["unitType"];
+      quarterlyAggregationMethod?: Kpi["quarterlyAggregationMethod"];
+      kpiMode?: string;
+      managerRetentionPercent?: number;
+      quarterPlans?: KpiQuarterPlan[];
     }>;
   } | null;
   kpi?: {
@@ -94,6 +111,11 @@ export type GroupedSubmission = {
     weight?: number;
     baseline?: number | string;
     targetValue?: number | string;
+    unitType?: Kpi["unitType"];
+    quarterlyAggregationMethod?: Kpi["quarterlyAggregationMethod"];
+    kpiMode?: string;
+    managerRetentionPercent?: number;
+    quarterPlans?: KpiQuarterPlan[];
     objective?: {
       objectiveId: string;
       title?: string; // Backend uses 'title'
@@ -109,7 +131,11 @@ interface SubmissionApprovalTableProps {
   submissions: GroupedSubmission[];
   selected: string[];
   onSelect: (submissionId: string) => void;
-  onApproveSubmission: (submissionId: string, reason: string, selectedKPIs?: string[]) => Promise<void>;
+  onApproveSubmission: (
+    submissionId: string,
+    reason: string,
+    selectedKPIs?: string[],
+  ) => Promise<void>;
   onRejectSubmission: (submissionId: string, reason: string) => Promise<void>;
   loading?: boolean;
   error?: string;
@@ -174,15 +200,15 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
 
     if (activeTab === "division") {
       return submissions.filter(
-        (submission) => submission.level === "DIVISION"
+        (submission) => submission.level === "DIVISION",
       );
     } else if (activeTab === "department") {
       return submissions.filter(
-        (submission) => submission.level === "DEPARTMENT"
+        (submission) => submission.level === "DEPARTMENT",
       );
     } else if (activeTab === "personnel") {
       return submissions.filter(
-        (submission) => submission.level === "PERSONNEL"
+        (submission) => submission.level === "PERSONNEL",
       );
     }
 
@@ -310,87 +336,10 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
 
   // Removed unused getTargetLabelByObjectiveType function
 
-  // Helper: aggregate targets into yearly totals
-  const getYearlyTotals = (
-    targets: Array<{ timeline: string; target: number }> = [],
-    unitType?: string
-  ) => {
-    const totals: Record<string, number> = {};
-    const quarterlySums: Record<string, number> = {};
-    const quarterlyCounts: Record<string, number> = {};
-    const yearsWithExplicitTotal: Set<string> = new Set();
-
-    // First, find explicit yearly totals
-    for (const t of targets) {
-      if (!t.timeline.includes("-")) {
-        const year = t.timeline;
-        totals[year] = Number(t.target || 0);
-        yearsWithExplicitTotal.add(year);
-      }
-    }
-
-    // Then, sum/count quarters for years that DON'T have an explicit total
-    for (const t of targets) {
-      const [year, quarter] = t.timeline.split("-");
-      if (quarter && !yearsWithExplicitTotal.has(year)) {
-        quarterlySums[year] =
-          (quarterlySums[year] || 0) + Number(t.target || 0);
-        quarterlyCounts[year] = (quarterlyCounts[year] || 0) + 1;
-      }
-    }
-
-    // Merge the quarterly values into the main totals object
-    // For PERCENT and RATIO, use average; for others, use sum
-    const isAverageable = unitType === "PERCENT" || unitType === "RATIO";
-    for (const year in quarterlySums) {
-      if (!totals[year]) {
-        const total = isAverageable && quarterlyCounts[year] > 0
-          ? quarterlySums[year] / quarterlyCounts[year]
-          : quarterlySums[year];
-        totals[year] = Math.round(total * 100) / 100;
-      }
-    }
-
-    // Also round explicit totals to 2 decimal places
-    for (const year in totals) {
-      totals[year] = Math.round(totals[year] * 100) / 100;
-    }
-
-    const years = Object.keys(totals).sort(
-      (a, b) =>
-        parseInt(a.split("/")?.[0] || "0") - parseInt(b.split("/")?.[0] || "0")
-    );
-    return { years, totals } as const;
-  };
-
-  const getQuartersByYear = (
-    targets: Array<{ timeline: string; target: number }> = []
-  ) => {
-    const map: Record<
-      string,
-      { q1?: number; q2?: number; q3?: number; q4?: number }
-    > = {};
-    targets.forEach((t) => {
-      const [year, quarter] = (t.timeline as string).split("-");
-      if (!map[year]) map[year] = {};
-      if (quarter) {
-        const qn = quarter.toUpperCase();
-        if (qn === "Q1") map[year].q1 = Number(t.target || 0);
-        if (qn === "Q2") map[year].q2 = Number(t.target || 0);
-        if (qn === "Q3") map[year].q3 = Number(t.target || 0);
-        if (qn === "Q4") map[year].q4 = Number(t.target || 0);
-      }
-    });
-    const years = Object.keys(map).sort(
-      (a, b) =>
-        parseInt(a.split("/")?.[0] || "0") - parseInt(b.split("/")?.[0] || "0")
-    );
-    return { years, map } as const;
-  };
 
   // Calculate if all objective submissions are selected
   const selectableSubmissions = objectiveSubmissions.filter(
-    (obj) => obj.level !== "DIVISION" || obj.status !== "PENDING"
+    (obj) => obj.level !== "DIVISION" || obj.status !== "PENDING",
   );
 
   const allSelected =
@@ -508,9 +457,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
               <TabsTrigger value="department">
                 Department Objectives
               </TabsTrigger>
-              <TabsTrigger value="personnel">
-                Personnel Objectives
-              </TabsTrigger>
+              <TabsTrigger value="personnel">Personnel Objectives</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
@@ -594,12 +541,13 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
             return (
               <React.Fragment key={obj.submissionId}>
                 <TableRow
-                  className={`border-b border-gray-100 ${selected.includes(obj.submissionId)
-                    ? "bg-blue-50"
-                    : idx % 2 === 1
-                      ? "bg-white"
-                      : "bg-[#ECECFF]"
-                    } hover:bg-gray-50 transition-colors`}
+                  className={`border-b border-gray-100 ${
+                    selected.includes(obj.submissionId)
+                      ? "bg-blue-50"
+                      : idx % 2 === 1
+                        ? "bg-white"
+                        : "bg-[#ECECFF]"
+                  } hover:bg-gray-50 transition-colors`}
                 >
                   <TableCell
                     className="px-6 py-4 w-12"
@@ -623,7 +571,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                   </TableCell>
                   {(() => {
                     const columnHeaders = getObjectiveColumnHeaders(
-                      obj.objective?.type
+                      obj.objective?.type,
                     );
 
                     // For corporate objectives, show objective name in first column only
@@ -697,15 +645,23 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                     {/* For virtual submissions (KPI-only), show a different status */}
                     {obj.submissionId.startsWith("virtual-") ? (
                       <div className="flex flex-col gap-1">
-                        <Badge
-                          className="bg-green-100 text-green-600 rounded-full px-3 py-1 text-xs font-medium border-0"
-                        >
+                        <Badge className="bg-green-100 text-green-600 rounded-full px-3 py-1 text-xs font-medium border-0">
                           Obj Approved
                         </Badge>
                         {(() => {
-                          const allApproved = effectiveKpiSubmissions.length > 0 && effectiveKpiSubmissions.every((k) => k.status === "APPROVED");
-                          const allRejected = effectiveKpiSubmissions.length > 0 && effectiveKpiSubmissions.every((k) => k.status === "REJECTED");
-                          const someApproved = effectiveKpiSubmissions.some((k) => k.status === "APPROVED");
+                          const allApproved =
+                            effectiveKpiSubmissions.length > 0 &&
+                            effectiveKpiSubmissions.every(
+                              (k) => k.status === "APPROVED",
+                            );
+                          const allRejected =
+                            effectiveKpiSubmissions.length > 0 &&
+                            effectiveKpiSubmissions.every(
+                              (k) => k.status === "REJECTED",
+                            );
+                          const someApproved = effectiveKpiSubmissions.some(
+                            (k) => k.status === "APPROVED",
+                          );
                           if (allApproved) {
                             return (
                               <Badge className="bg-green-100 text-green-600 rounded-full px-3 py-1 text-xs font-medium border-0">
@@ -736,14 +692,15 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                       </div>
                     ) : (
                       <Badge
-                        className={`${statusMap[obj.status as keyof typeof statusMap]
-                          ?.color || "bg-gray-100 text-gray-600"
-                          } rounded-full px-3 py-1 text-xs font-medium border-0`}
+                        className={`${
+                          statusMap[obj.status as keyof typeof statusMap]
+                            ?.color || "bg-gray-100 text-gray-600"
+                        } rounded-full px-3 py-1 text-xs font-medium border-0`}
                       >
                         {obj.level === "DIVISION" && obj.status === "PENDING"
                           ? "Pending Strategic Review"
-                          : statusMap[obj.status as keyof typeof statusMap]?.label ||
-                          obj.status}
+                          : statusMap[obj.status as keyof typeof statusMap]
+                              ?.label || obj.status}
                       </Badge>
                     )}
                   </TableCell>
@@ -786,12 +743,15 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                     },
                                     objective: obj.objective
                                       ? {
-                                        objectiveId:
-                                          obj.objective.objectiveId,
-                                        name: obj.objective.title || obj.objective.name || "",
-                                        type: obj.objective.type || "",
-                                        status: "APPROVED",
-                                      }
+                                          objectiveId:
+                                            obj.objective.objectiveId,
+                                          name:
+                                            obj.objective.title ||
+                                            obj.objective.name ||
+                                            "",
+                                          type: obj.objective.type || "",
+                                          status: "APPROVED",
+                                        }
                                       : undefined,
                                     createdAt: new Date().toISOString(),
                                   }}
@@ -818,12 +778,15 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                     },
                                     objective: obj.objective
                                       ? {
-                                        objectiveId:
-                                          obj.objective.objectiveId,
-                                        name: obj.objective.title || obj.objective.name || "",
-                                        type: obj.objective.type || "",
-                                        status: "APPROVED",
-                                      }
+                                          objectiveId:
+                                            obj.objective.objectiveId,
+                                          name:
+                                            obj.objective.title ||
+                                            obj.objective.name ||
+                                            "",
+                                          type: obj.objective.type || "",
+                                          status: "APPROVED",
+                                        }
                                       : undefined,
                                     createdAt: new Date().toISOString(),
                                   }}
@@ -846,20 +809,44 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                     level: obj.level,
                                   }}
                                   associatedKPIs={effectiveKpiSubmissions.map(
-                                    (k) => ({
-                                      kpiId: k.kpi?.kpiId || "",
-                                      name: k.kpi?.name || "Unknown KPI",
-                                      status: k.status,
-                                      weight: k.kpi?.weight,
-                                      baseline: k.kpi?.baseline,
-                                      submissionId: k.submissionId,
-                                    })
+                                    (k) => {
+                                      const fullKpi = allKpis.find(
+                                        (full) => full.kpiId === k.kpi?.kpiId,
+                                      );
+                                      return {
+                                        kpiId: k.kpi?.kpiId || fullKpi?.kpiId || "",
+                                        name:
+                                          k.kpi?.name ||
+                                          fullKpi?.name ||
+                                          "Unknown KPI",
+                                        status: k.status,
+                                        weight: k.kpi?.weight ?? fullKpi?.weight,
+                                        baseline:
+                                          k.kpi?.baseline ?? fullKpi?.baseline,
+                                        targetValue:
+                                          k.kpi?.targetValue ??
+                                          fullKpi?.targetValue,
+                                        kpiMode:
+                                          k.kpi?.kpiMode ?? fullKpi?.kpiMode,
+                                        managerRetentionPercent:
+                                          k.kpi?.managerRetentionPercent ??
+                                          fullKpi?.managerRetentionPercent,
+                                        quarterPlans:
+                                          k.kpi?.quarterPlans ??
+                                          fullKpi?.quarterPlans,
+                                        submissionId: k.submissionId,
+                                      };
+                                    },
                                   )}
-                                  onApprove={async (id, reason, selectedKPIs) => {
+                                  onApprove={async (
+                                    id,
+                                    reason,
+                                    selectedKPIs,
+                                  ) => {
                                     await onApproveSubmission(
                                       id,
                                       reason,
-                                      selectedKPIs
+                                      selectedKPIs,
                                     );
                                   }}
                                 >
@@ -873,7 +860,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                 {(() => {
                                   const allKPIsApproved =
                                     effectiveKpiSubmissions.every(
-                                      (k) => k.status === "APPROVED"
+                                      (k) => k.status === "APPROVED",
                                     );
                                   const hasKPIs =
                                     effectiveKpiSubmissions.length > 0;
@@ -903,26 +890,29 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                             },
                                             objective: obj.objective
                                               ? {
-                                                objectiveId:
-                                                  obj.objective.objectiveId,
-                                                name:
-                                                  obj.objective.title || obj.objective.name || "",
-                                                type:
-                                                  obj.objective.type || "",
-                                                status:
-                                                  obj.objective.status ||
-                                                  obj.status,
-                                              }
+                                                  objectiveId:
+                                                    obj.objective.objectiveId,
+                                                  name:
+                                                    obj.objective.title ||
+                                                    obj.objective.name ||
+                                                    "",
+                                                  type:
+                                                    obj.objective.type || "",
+                                                  status:
+                                                    obj.objective.status ||
+                                                    obj.status,
+                                                }
                                               : undefined,
                                             createdAt: new Date().toISOString(),
                                           }}
                                           onApprove={onApproveSubmission}
                                         >
                                           <div
-                                            className={`flex items-center w-full px-2 py-1.5 text-sm ${canApproveObjective
-                                              ? "text-green-600 hover:bg-green-50 cursor-pointer"
-                                              : "text-gray-400 cursor-not-allowed grayscale"
-                                              }`}
+                                            className={`flex items-center w-full px-2 py-1.5 text-sm ${
+                                              canApproveObjective
+                                                ? "text-green-600 hover:bg-green-50 cursor-pointer"
+                                                : "text-gray-400 cursor-not-allowed grayscale"
+                                            }`}
                                           >
                                             <CheckCircle className="h-4 w-4 mr-2" />
                                             <span>Approve Objective</span>
@@ -955,12 +945,15 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                   },
                                   objective: obj.objective
                                     ? {
-                                      objectiveId: obj.objective.objectiveId,
-                                      name: obj.objective.title || obj.objective.name || "",
-                                      type: obj.objective.type || "",
-                                      status:
-                                        obj.objective.status || obj.status,
-                                    }
+                                        objectiveId: obj.objective.objectiveId,
+                                        name:
+                                          obj.objective.title ||
+                                          obj.objective.name ||
+                                          "",
+                                        type: obj.objective.type || "",
+                                        status:
+                                          obj.objective.status || obj.status,
+                                      }
                                     : undefined,
                                   createdAt: new Date().toISOString(),
                                 }}
@@ -987,12 +980,15 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                 },
                                 objective: obj.objective
                                   ? {
-                                    objectiveId: obj.objective.objectiveId,
-                                    name: obj.objective.title || obj.objective.name || "",
-                                    type: obj.objective.type || "",
-                                    status:
-                                      obj.objective.status || obj.status,
-                                  }
+                                      objectiveId: obj.objective.objectiveId,
+                                      name:
+                                        obj.objective.title ||
+                                        obj.objective.name ||
+                                        "",
+                                      type: obj.objective.type || "",
+                                      status:
+                                        obj.objective.status || obj.status,
+                                    }
                                   : undefined,
                                 createdAt: new Date().toISOString(),
                               }}
@@ -1015,7 +1011,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                           setExpanded(
                             expanded === obj.submissionId
                               ? null
-                              : obj.submissionId
+                              : obj.submissionId,
                           )
                         }
                         className="h-8 w-8 flex items-center justify-center hover:bg-gray-100 rounded transition-colors"
@@ -1046,7 +1042,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                   <TableRow className="bg-gray-50">
                                     {(() => {
                                       const columnHeaders = getColumnHeaders(
-                                        obj.objective?.type
+                                        obj.objective?.type,
                                       );
                                       return (
                                         <>
@@ -1071,6 +1067,9 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                       Targets
                                     </TableHead>
                                     <TableHead className="px-4 py-3 text-xs font-medium text-gray-500 uppercase">
+                                      Mode
+                                    </TableHead>
+                                    <TableHead className="px-4 py-3 text-xs font-medium text-gray-500 uppercase">
                                       Submitted By
                                     </TableHead>
                                     <TableHead className="px-4 py-3 text-xs font-medium text-gray-500 uppercase">
@@ -1090,10 +1089,23 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                   {effectiveKpiSubmissions.map(
                                     (kpiSubmission, kpiIdx) => {
                                       // Create a truly unique key by combining multiple identifiers
-                                      const uniqueKey = `${obj.submissionId}-${kpiSubmission.submissionId ||
+                                      const uniqueKey = `${obj.submissionId}-${
+                                        kpiSubmission.submissionId ||
                                         kpiSubmission.kpi?.kpiId ||
                                         "unknown"
-                                        }-${kpiIdx}`;
+                                      }-${kpiIdx}`;
+                                      const fullKpi = allKpis.find(
+                                        (k) =>
+                                          k.kpiId === kpiSubmission.kpi?.kpiId,
+                                      );
+                                      const kpiMode =
+                                        kpiSubmission.kpi?.kpiMode ||
+                                        fullKpi?.kpiMode ||
+                                        "AGGREGATED";
+                                      const managerRetentionPercent =
+                                        kpiSubmission.kpi
+                                          ?.managerRetentionPercent ??
+                                        fullKpi?.managerRetentionPercent;
 
                                       return (
                                         <TableRow
@@ -1103,19 +1115,19 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                           {(() => {
                                             const columnHeaders =
                                               getColumnHeaders(
-                                                obj.objective?.type
+                                                obj.objective?.type,
                                               );
                                             const child = allObjectives.find(
                                               (c) =>
                                                 c.objectiveId ===
-                                                obj.objective?.objectiveId
+                                                obj.objective?.objectiveId,
                                             );
                                             const parent = child?.parent
                                               ? allObjectives.find(
-                                                (o) =>
-                                                  o.objectiveId ===
-                                                  child.parent?.objectiveId
-                                              )
+                                                  (o) =>
+                                                    o.objectiveId ===
+                                                    child.parent?.objectiveId,
+                                                )
                                               : undefined;
 
                                             // For corporate objectives, show KPI name in first column
@@ -1147,7 +1159,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                                 const fullKpi = allKpis.find(
                                                   (k) =>
                                                     k.kpiId ===
-                                                    kpiSubmission.kpi?.kpiId
+                                                    kpiSubmission.kpi?.kpiId,
                                                 );
                                                 if (fullKpi?.parent?.name) {
                                                   return fullKpi.parent.name;
@@ -1179,11 +1191,11 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                                       <div className="text-xs text-gray-500 mt-1">
                                                         From:{" "}
                                                         {obj.objective?.type ===
-                                                          "DEPARTMENT"
+                                                        "DEPARTMENT"
                                                           ? "Division"
                                                           : obj.objective
-                                                            ?.type ===
-                                                            "PERSONNEL"
+                                                                ?.type ===
+                                                              "PERSONNEL"
                                                             ? "Department"
                                                             : "Corporate"}
                                                       </div>
@@ -1219,7 +1231,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                               const childId =
                                                 kpiSubmission.kpi?.kpiId || "";
                                               const childKpi = allKpis.find(
-                                                (k) => k.kpiId === childId
+                                                (k) => k.kpiId === childId,
                                               );
                                               if (!childKpi)
                                                 return (
@@ -1234,7 +1246,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                                 const { years, totals } =
                                                   getYearlyTotals(
                                                     childKpi.targets,
-                                                    childKpi.unitType
+                                                    childKpi,
                                                   );
                                                 if (years.length === 0)
                                                   return (
@@ -1263,7 +1275,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                                         className="text-gray-900 font-medium mt-1"
                                                       >
                                                         {Number(
-                                                          totals[y]
+                                                          totals[y],
                                                         ).toFixed(1)}
                                                       </span>
                                                     ))}
@@ -1274,10 +1286,12 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                               const byYear =
                                                 strategicTargetsById[childId] ||
                                                 {};
-                                              const { years, map } =
-                                                getQuartersByYear(
-                                                  childKpi.targets
-                                                );
+                                              const {
+                                                years,
+                                                qByYear: map,
+                                              } = getQuartersByYear(
+                                                childKpi.targets,
+                                              );
                                               if (
                                                 years.length === 0 &&
                                                 Object.keys(byYear).length === 0
@@ -1292,16 +1306,16 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                                 years.length > 0
                                                   ? years
                                                   : Object.keys(byYear).sort(
-                                                    (a, b) =>
-                                                      parseInt(
-                                                        a.split("/")?.[0] ||
-                                                        "0"
-                                                      ) -
-                                                      parseInt(
-                                                        b.split("/")?.[0] ||
-                                                        "0"
-                                                      )
-                                                  );
+                                                      (a, b) =>
+                                                        parseInt(
+                                                          a.split("/")?.[0] ||
+                                                            "0",
+                                                        ) -
+                                                        parseInt(
+                                                          b.split("/")?.[0] ||
+                                                            "0",
+                                                        ),
+                                                    );
                                               return (
                                                 <div
                                                   className="inline-grid gap-x-8"
@@ -1334,14 +1348,18 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                                         </span>
                                                         {corporate !==
                                                           undefined && (
-                                                            <div className="text-[11px] text-gray-500 mb-2">
-                                                              {obj.objective?.type === "DIVISION" ? "Corporate Target" : "Strategic Target"}
-                                                              :{" "}
-                                                              <span className="font-medium text-purple-600">
-                                                                {corporate}
-                                                              </span>
-                                                            </div>
-                                                          )}
+                                                          <div className="text-[11px] text-gray-500 mb-2">
+                                                            {obj.objective
+                                                              ?.type ===
+                                                            "DIVISION"
+                                                              ? "Corporate Target"
+                                                              : "Strategic Target"}
+                                                            :{" "}
+                                                            <span className="font-medium text-purple-600">
+                                                              {corporate}
+                                                            </span>
+                                                          </div>
+                                                        )}
                                                         {/* Quarters */}
                                                         <div className="flex flex-wrap gap-1">
                                                           {[
@@ -1365,59 +1383,27 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                                                   `q${idx + 1}`
                                                                 ] ?? 0}
                                                               </span>
-                                                            )
+                                                            ),
                                                           )}
                                                         </div>
-                                                        {/* Sum of quarters */}
+                                                        {/* Configured quarter rollup */}
                                                         {(() => {
-                                                          const q1 =
-                                                            (
-                                                              q as Record<
-                                                                string,
-                                                                number
-                                                              >
-                                                            )["q1"] ?? 0;
-                                                          const q2 =
-                                                            (
-                                                              q as Record<
-                                                                string,
-                                                                number
-                                                              >
-                                                            )["q2"] ?? 0;
-                                                          const q3 =
-                                                            (
-                                                              q as Record<
-                                                                string,
-                                                                number
-                                                              >
-                                                            )["q3"] ?? 0;
-                                                          const q4 =
-                                                            (
-                                                              q as Record<
-                                                                string,
-                                                                number
-                                                              >
-                                                            )["q4"] ?? 0;
-                                                          const quarterlySum =
-                                                            q1 + q2 + q3 + q4;
-                                                          // Round to max 2 decimal places
-                                                          const roundedSum = Math.round(quarterlySum * 100) / 100;
-
-                                                          if (
-                                                            quarterlySum > 0
-                                                          ) {
-                                                            return (
-                                                              <div className="text-[11px] text-gray-500 mt-2">
-                                                                <span className="text-gray-400">
-                                                                  Sum:
-                                                                </span>{" "}
-                                                                <span className="font-medium text-green-600">
-                                                                  {roundedSum}
-                                                                </span>
-                                                              </div>
+                                                          const rollup =
+                                                            getQuarterTargetRollup(
+                                                              q,
+                                                              childKpi,
                                                             );
-                                                          }
-                                                          return null;
+                                                          if (!rollup) return null;
+                                                          return (
+                                                            <div className="text-[11px] text-gray-500 mt-2">
+                                                              <span className="text-gray-400">
+                                                                {rollup.label}:
+                                                              </span>{" "}
+                                                              <span className="font-medium text-green-600">
+                                                                {rollup.value}
+                                                              </span>
+                                                            </div>
+                                                          );
                                                         })()}
                                                       </div>
                                                     );
@@ -1426,6 +1412,36 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                               );
                                             })()}
                                           </TableCell>
+                                          <TableCell className="px-4 py-3">
+                                            <div className="flex flex-col items-start gap-1">
+                                              <KpiModeBadge
+                                                mode={kpiMode}
+                                                size="sm"
+                                              />
+                                              <span className="text-[11px] text-blue-700">
+                                                {summarizeQuarterPlans(
+                                                  kpiSubmission.kpi
+                                                    ?.quarterPlans ||
+                                                    fullKpi?.quarterPlans,
+                                                )}
+                                              </span>
+                                              {kpiMode === "HYBRID" &&
+                                                managerRetentionPercent !==
+                                                  undefined &&
+                                                managerRetentionPercent !==
+                                                  null && (
+                                                  <span className="text-[11px] text-gray-500">
+                                                    {managerRetentionPercent}%
+                                                    manager /{" "}
+                                                    {100 -
+                                                      Number(
+                                                        managerRetentionPercent,
+                                                      )}
+                                                    % cascade
+                                                  </span>
+                                                )}
+                                            </div>
+                                          </TableCell>
                                           <TableCell className="px-4 py-3 text-gray-600">
                                             {kpiSubmission.submittedBy
                                               ?.fullName ||
@@ -1433,11 +1449,12 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                           </TableCell>
                                           <TableCell className="px-4 py-3">
                                             <Badge
-                                              className={`${statusMap[
-                                                kpiSubmission.status as keyof typeof statusMap
-                                              ]?.color ||
+                                              className={`${
+                                                statusMap[
+                                                  kpiSubmission.status as keyof typeof statusMap
+                                                ]?.color ||
                                                 "bg-gray-100 text-gray-600"
-                                                } rounded-full px-2 py-1 text-xs font-medium border-0`}
+                                              } rounded-full px-2 py-1 text-xs font-medium border-0`}
                                             >
                                               {statusMap[
                                                 kpiSubmission.status as keyof typeof statusMap
@@ -1451,11 +1468,12 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                                 title={kpiSubmission.reason.trim()}
                                               >
                                                 <span
-                                                  className={`text-sm block truncate ${kpiSubmission.status ===
+                                                  className={`text-sm block truncate ${
+                                                    kpiSubmission.status ===
                                                     "REJECTED"
-                                                    ? "text-red-600"
-                                                    : "text-green-600"
-                                                    }`}
+                                                      ? "text-red-600"
+                                                      : "text-green-600"
+                                                  }`}
                                                 >
                                                   {kpiSubmission.reason.trim()}
                                                 </span>
@@ -1467,170 +1485,172 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                             )}
                                           </TableCell>
                                           {!readOnly && (
-                                          <TableCell className="px-4 py-3">
-                                            {kpiSubmission.status ===
-                                              "APPROVED" ||
+                                            <TableCell className="px-4 py-3">
+                                              {kpiSubmission.status ===
+                                                "APPROVED" ||
                                               kpiSubmission.status ===
-                                              "REJECTED" ? (
-                                              <div className="flex items-center gap-2">
-                                                <Button
-                                                  size="sm"
-                                                  variant="outline"
-                                                  disabled
-                                                  className="text-gray-400 border-gray-300 h-7 px-2 text-xs cursor-not-allowed"
-                                                >
-                                                  <CheckCircle className="h-3 w-3 mr-1" />
-                                                  {kpiSubmission.status ===
-                                                    "APPROVED"
-                                                    ? "Approved"
-                                                    : "Approve"}
-                                                </Button>
-                                                <Button
-                                                  size="sm"
-                                                  variant="outline"
-                                                  disabled
-                                                  className="text-gray-400 border-gray-300 h-7 px-2 text-xs cursor-not-allowed"
-                                                >
-                                                  <XCircle className="h-3 w-3 mr-1" />
-                                                  {kpiSubmission.status ===
-                                                    "REJECTED"
-                                                    ? "Rejected"
-                                                    : "Reject"}
-                                                </Button>
-                                              </div>
-                                            ) : (
-                                              <div className="flex items-center gap-2">
-                                                <ApproveSubmissionDialog
-                                                  submission={{
-                                                    submissionId:
-                                                      kpiSubmission.submissionId,
-                                                    type: "KPI",
-                                                    level: obj.level,
-                                                    status:
-                                                      kpiSubmission.status as
-                                                      | "PENDING"
-                                                      | "APPROVED"
-                                                      | "REJECTED",
-                                                    reason:
-                                                      kpiSubmission.reason ||
-                                                      "",
-                                                    submittedBy: {
-                                                      employeeId:
-                                                        (
-                                                          kpiSubmission.submittedBy as {
-                                                            employeeId?: string;
-                                                          }
-                                                        )?.employeeId ||
-                                                        obj.submittedBy
-                                                          .employeeId ||
-                                                        "",
-                                                      fullName:
-                                                        kpiSubmission
-                                                          .submittedBy
-                                                          ?.fullName ||
-                                                        obj.submittedBy
-                                                          .fullName,
-                                                    },
-                                                    objective: obj.objective
-                                                      ? {
-                                                        objectiveId:
-                                                          obj.objective
-                                                            .objectiveId,
-                                                        name:
-                                                          obj.objective
-                                                            .name || "",
-                                                        type:
-                                                          obj.objective
-                                                            .type || "",
-                                                        status:
-                                                          obj.objective
-                                                            .status || "",
-                                                      }
-                                                      : undefined,
-                                                    createdAt:
-                                                      new Date().toISOString(),
-                                                  }}
-                                                  onApprove={
-                                                    onApproveSubmission
-                                                  }
-                                                >
+                                                "REJECTED" ? (
+                                                <div className="flex items-center gap-2">
                                                   <Button
                                                     size="sm"
                                                     variant="outline"
-                                                    className="text-green-600 border-green-600 hover:bg-green-50 h-7 px-2 text-xs"
+                                                    disabled
+                                                    className="text-gray-400 border-gray-300 h-7 px-2 text-xs cursor-not-allowed"
                                                   >
                                                     <CheckCircle className="h-3 w-3 mr-1" />
-                                                    Approve
+                                                    {kpiSubmission.status ===
+                                                    "APPROVED"
+                                                      ? "Approved"
+                                                      : "Approve"}
                                                   </Button>
-                                                </ApproveSubmissionDialog>
-                                                <RejectSubmissionDialog
-                                                  submission={{
-                                                    submissionId:
-                                                      kpiSubmission.submissionId,
-                                                    type: "KPI",
-                                                    level: obj.level,
-                                                    status:
-                                                      kpiSubmission.status as
-                                                      | "PENDING"
-                                                      | "APPROVED"
-                                                      | "REJECTED",
-                                                    reason:
-                                                      kpiSubmission.reason ||
-                                                      "",
-                                                    submittedBy: {
-                                                      employeeId:
-                                                        (
-                                                          kpiSubmission.submittedBy as {
-                                                            employeeId?: string;
-                                                          }
-                                                        )?.employeeId ||
-                                                        obj.submittedBy
-                                                          .employeeId ||
-                                                        "",
-                                                      fullName:
-                                                        kpiSubmission
-                                                          .submittedBy
-                                                          ?.fullName ||
-                                                        obj.submittedBy
-                                                          .fullName,
-                                                    },
-                                                    objective: obj.objective
-                                                      ? {
-                                                        objectiveId:
-                                                          obj.objective
-                                                            .objectiveId,
-                                                        name:
-                                                          obj.objective
-                                                            .name || "",
-                                                        type:
-                                                          obj.objective
-                                                            .type || "",
-                                                        status:
-                                                          obj.objective
-                                                            .status || "",
-                                                      }
-                                                      : undefined,
-                                                    createdAt:
-                                                      new Date().toISOString(),
-                                                  }}
-                                                  onReject={onRejectSubmission}
-                                                >
                                                   <Button
                                                     size="sm"
                                                     variant="outline"
-                                                    className="text-red-600 border-red-600 hover:bg-red-50 h-7 px-2 text-xs"
+                                                    disabled
+                                                    className="text-gray-400 border-gray-300 h-7 px-2 text-xs cursor-not-allowed"
                                                   >
                                                     <XCircle className="h-3 w-3 mr-1" />
-                                                    Reject
+                                                    {kpiSubmission.status ===
+                                                    "REJECTED"
+                                                      ? "Rejected"
+                                                      : "Reject"}
                                                   </Button>
-                                                </RejectSubmissionDialog>
-                                              </div>
-                                            )}
-                                          </TableCell>
+                                                </div>
+                                              ) : (
+                                                <div className="flex items-center gap-2">
+                                                  <ApproveSubmissionDialog
+                                                    submission={{
+                                                      submissionId:
+                                                        kpiSubmission.submissionId,
+                                                      type: "KPI",
+                                                      level: obj.level,
+                                                      status:
+                                                        kpiSubmission.status as
+                                                          | "PENDING"
+                                                          | "APPROVED"
+                                                          | "REJECTED",
+                                                      reason:
+                                                        kpiSubmission.reason ||
+                                                        "",
+                                                      submittedBy: {
+                                                        employeeId:
+                                                          (
+                                                            kpiSubmission.submittedBy as {
+                                                              employeeId?: string;
+                                                            }
+                                                          )?.employeeId ||
+                                                          obj.submittedBy
+                                                            .employeeId ||
+                                                          "",
+                                                        fullName:
+                                                          kpiSubmission
+                                                            .submittedBy
+                                                            ?.fullName ||
+                                                          obj.submittedBy
+                                                            .fullName,
+                                                      },
+                                                      objective: obj.objective
+                                                        ? {
+                                                            objectiveId:
+                                                              obj.objective
+                                                                .objectiveId,
+                                                            name:
+                                                              obj.objective
+                                                                .name || "",
+                                                            type:
+                                                              obj.objective
+                                                                .type || "",
+                                                            status:
+                                                              obj.objective
+                                                                .status || "",
+                                                          }
+                                                        : undefined,
+                                                      createdAt:
+                                                        new Date().toISOString(),
+                                                    }}
+                                                    onApprove={
+                                                      onApproveSubmission
+                                                    }
+                                                  >
+                                                    <Button
+                                                      size="sm"
+                                                      variant="outline"
+                                                      className="text-green-600 border-green-600 hover:bg-green-50 h-7 px-2 text-xs"
+                                                    >
+                                                      <CheckCircle className="h-3 w-3 mr-1" />
+                                                      Approve
+                                                    </Button>
+                                                  </ApproveSubmissionDialog>
+                                                  <RejectSubmissionDialog
+                                                    submission={{
+                                                      submissionId:
+                                                        kpiSubmission.submissionId,
+                                                      type: "KPI",
+                                                      level: obj.level,
+                                                      status:
+                                                        kpiSubmission.status as
+                                                          | "PENDING"
+                                                          | "APPROVED"
+                                                          | "REJECTED",
+                                                      reason:
+                                                        kpiSubmission.reason ||
+                                                        "",
+                                                      submittedBy: {
+                                                        employeeId:
+                                                          (
+                                                            kpiSubmission.submittedBy as {
+                                                              employeeId?: string;
+                                                            }
+                                                          )?.employeeId ||
+                                                          obj.submittedBy
+                                                            .employeeId ||
+                                                          "",
+                                                        fullName:
+                                                          kpiSubmission
+                                                            .submittedBy
+                                                            ?.fullName ||
+                                                          obj.submittedBy
+                                                            .fullName,
+                                                      },
+                                                      objective: obj.objective
+                                                        ? {
+                                                            objectiveId:
+                                                              obj.objective
+                                                                .objectiveId,
+                                                            name:
+                                                              obj.objective
+                                                                .name || "",
+                                                            type:
+                                                              obj.objective
+                                                                .type || "",
+                                                            status:
+                                                              obj.objective
+                                                                .status || "",
+                                                          }
+                                                        : undefined,
+                                                      createdAt:
+                                                        new Date().toISOString(),
+                                                    }}
+                                                    onReject={
+                                                      onRejectSubmission
+                                                    }
+                                                  >
+                                                    <Button
+                                                      size="sm"
+                                                      variant="outline"
+                                                      className="text-red-600 border-red-600 hover:bg-red-50 h-7 px-2 text-xs"
+                                                    >
+                                                      <XCircle className="h-3 w-3 mr-1" />
+                                                      Reject
+                                                    </Button>
+                                                  </RejectSubmissionDialog>
+                                                </div>
+                                              )}
+                                            </TableCell>
                                           )}
                                         </TableRow>
                                       );
-                                    }
+                                    },
                                   )}
                                 </TableBody>
                               </Table>

@@ -318,15 +318,9 @@ export interface PaginatedStrategicPeriods {
 
 // Objective Types
 export type ObjectiveType =
-  | "CORPORATE"
-  | "DIVISION"
-  | "DEPARTMENT"
-  | "PERSONNEL";
+  "CORPORATE" | "DIVISION" | "DEPARTMENT" | "PERSONNEL";
 export type ObjectiveStatus =
-  | "NOT_SUBMITTED"
-  | "PENDING"
-  | "APPROVED"
-  | "REJECTED";
+  "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
 
 export interface Objective {
   objectiveId: string;
@@ -337,6 +331,7 @@ export interface Objective {
   level: string; // ObjectiveLevel: CORPORATE, DIVISION, DEPARTMENT, INDIVIDUAL, TEAM
   status: ObjectiveStatus;
   cascadeStatus?: string;
+  cascadeType?: "TARGET_ALLOCATION" | "SUPPORT";
   strategicPeriod: StrategicPeriod | null;
   createdBy?: {
     employeeId: string;
@@ -364,12 +359,31 @@ export interface Objective {
     type?: ObjectiveType;
     assigneeType?: string;
   } | null;
+  children?: Objective[];
   kpis?: Array<{
     kpiId: string;
     name: string;
     weight: number;
     status: string;
     targetStatus?: string;
+    quarterPlans?: KpiQuarterPlan[];
+    quarterResults?: KpiQuarterResult[];
+    contributionLinks?: KpiContributionLink[];
+  }>;
+  supportSources?: Array<{
+    objectiveSupportSourceId: string;
+    instruction?: string | null;
+    expectedImpact?: string | null;
+    sourceCorporateKpi: {
+      kpiId: string;
+      name: string;
+      description?: string | null;
+      targetValue?: number | null;
+      weight?: number | null;
+      measurementUnit?: string | null;
+      unitType?: string | null;
+      targets?: KpiTarget[];
+    };
   }>;
   weight?: number;
   order?: number;
@@ -426,18 +440,64 @@ export interface PaginatedObjectives {
 // KPI Types
 export type KpiWeightType = "NUMBER" | "PERCENT";
 export type KpiUnitType =
-  | "NUMBER"
-  | "PERCENT"
-  | "CURRENCY"
-  | "HOUR"
-  | "RATIO"
-  | "COUNT";
+  "NUMBER" | "PERCENT" | "CURRENCY" | "HOUR" | "RATIO" | "COUNT";
+export type KpiQuarterlyAggregationMethod = "AVERAGE" | "SUM";
 export type KpiStatus = "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
 export type KpiTargetStatus =
-  | "NOT_SUBMITTED"
-  | "PENDING"
-  | "APPROVED"
-  | "REJECTED";
+  "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
+export type KpiQuarterPlanStatus =
+  "DRAFT" | "PENDING" | "APPROVED" | "REJECTED" | "LOCKED";
+export type KpiQuarterPlanSource = "LEGACY_BACKFILL" | "MANUAL" | "SYSTEM";
+export type KpiCalculationBasisSource =
+  | "NONE"
+  | "DIRECT_VALUE"
+  | "LINKED_KPI";
+export type KpiZeroDenominatorPolicy = "NOT_CALCULABLE" | "ZERO" | "BLOCK";
+export type KpiActualBasisSource =
+  | "USE_APPROVED_BASIS"
+  | "ENTER_ACTUAL_BASIS"
+  | "LINKED_KPI_ACTUAL";
+export type KpiResultInputMode = "NUMERATOR" | "RATE_AND_BASIS";
+
+export interface DirectBasisTarget {
+  timeline: string;
+  value: string;
+}
+
+export interface DirectBasisTargetInput {
+  timeline: string;
+  value: string;
+}
+
+export interface KpiQuarterPlan {
+  kpiQuarterPlanId: string;
+  organizationId: string;
+  kpiId: string;
+  annualStrategicPeriodId: string;
+  quarterStrategicPeriodId?: string | null;
+  quarterNumber: number;
+  timeline: string;
+  originalTarget: number;
+  carryIn: number;
+  effectiveTarget: number;
+  directBasisTarget?: string | null;
+  managerOriginalTarget?: number | null;
+  managerCarryIn?: number | null;
+  managerEffectiveTarget?: number | null;
+  teamOriginalTarget?: number | null;
+  teamCarryIn?: number | null;
+  teamEffectiveTarget?: number | null;
+  status: KpiQuarterPlanStatus;
+  source: KpiQuarterPlanSource;
+  version: number;
+  submittedById?: string | null;
+  submittedAt?: string | null;
+  approvedById?: string | null;
+  approvedAt?: string | null;
+  rejectionReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 
 // Restore KPI target types
 export interface KpiTarget {
@@ -450,18 +510,236 @@ export interface KpiTargetInput {
   target: number; // Float in GraphQL schema
 }
 
+export type KpiQuarterResultStatus = "PROVISIONAL" | "FINAL";
+export type KpiFormulaCalculationStatus =
+  | "CALCULATED"
+  | "ZERO_RESULT"
+  | "NOT_CALCULABLE";
+export type ScorecardLevel =
+  "INDIVIDUAL" | "DEPARTMENT" | "DIVISION" | "CORPORATE";
+
+export interface KpiQuarterResult {
+  kpiQuarterResultId: string;
+  kpiId: string;
+  quarterPlanId: string;
+  quarterPlan: KpiQuarterPlan;
+  level: ScorecardLevel;
+  entityId?: string | null;
+  calculationMode: "AGGREGATED" | "DIRECT" | "HYBRID";
+  directActual?: number | null;
+  directAchievementRate?: number | null;
+  directAchievementRateExact?: string | null;
+  aggregateActual?: number | null;
+  aggregateAchievementRate?: number | null;
+  aggregateAchievementRateExact?: string | null;
+  rollupNumeratorExact?: string | null;
+  rollupDenominatorExact?: string | null;
+  finalActual: number;
+  finalAchievementRate: number;
+  finalAchievementRateExact?: string | null;
+  weightedScore: number;
+  weightedScoreExact?: string | null;
+  carryOut: number;
+  managerCarryOut?: number | null;
+  teamCarryOut?: number | null;
+  status: KpiQuarterResultStatus;
+  calculationStatus?: KpiFormulaCalculationStatus | null;
+  calculationVersion: number;
+  calculatedAt: string;
+  finalizedAt?: string | null;
+}
+
+export interface KpiContributionLink {
+  kpiContributionLinkId: string;
+  relationship: "SUPPORT";
+  instruction?: string | null;
+  expectedImpact?: string | null;
+  supportingKpi: Pick<Kpi, "kpiId" | "name">;
+  sourceKpi: Pick<
+    Kpi,
+    "kpiId" | "name" | "targetValue" | "weight" | "unitType"
+  > & {
+    description?: string | null;
+    measurementUnit?: string | null;
+  };
+}
+
+export type KpiMode = "AGGREGATED" | "DIRECT" | "HYBRID";
+export type KpiAggregationMethod =
+  "SUM" | "SIMPLE_AVERAGE" | "DENOMINATOR_WEIGHTED_AVERAGE";
+export type KpiAggregationWeightSource = "PLANNED_TARGET" | "APPROVED_ACTUAL";
+export type KpiCalculationType =
+  | "MANUAL_VALUE"
+  | "RATIO_FORMULA"
+  | "SCALAR_FORMULA"
+  | "WEIGHTED_INDEX";
+export type KpiCarryPolicy = "ADDITIVE" | "NONE";
+export type KpiQuarterReportScope =
+  "SELF" | "DEPARTMENT" | "DIVISION" | "ORGANIZATION";
+
+export interface KpiQuarterReportFilterOption {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  parentIds: string[];
+}
+
+export interface KpiQuarterReportSummary {
+  rowCount: number;
+  kpiCount: number;
+  originalTarget: number;
+  carryIn: number;
+  effectiveTarget: number;
+  actual: number;
+  averageAchievementRate: number;
+  annualContribution: number;
+  carryOut: number;
+  finalCount: number;
+  provisionalCount: number;
+  pendingResultCount: number;
+}
+
+export interface KpiQuarterReportQuarterSummary extends KpiQuarterReportSummary {
+  quarterNumber: number;
+}
+
+export interface KpiQuarterReportRollup extends KpiQuarterReportSummary {
+  level: ScorecardLevel;
+  entityId: string;
+  entityName: string;
+}
+
+export interface KpiQuarterReportRow {
+  kpiQuarterPlanId: string;
+  kpiId: string;
+  kpiName: string;
+  objectiveTitle?: string | null;
+  level: ScorecardLevel;
+  entityId: string;
+  entityName: string;
+  divisionId?: string | null;
+  divisionName?: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  employeeId?: string | null;
+  employeeName?: string | null;
+  kpiMode: KpiMode;
+  aggregationMethod: KpiAggregationMethod;
+  weightingBasisKpiId?: string | null;
+  weightingBasisKpiName?: string | null;
+  unitType?: KpiUnitType | null;
+  measurementUnit: string;
+  customUnitLabel?: string | null;
+  annualTarget: number;
+  weight: number;
+  quarterNumber: number;
+  timeline: string;
+  originalTarget: number;
+  carryIn: number;
+  effectiveTarget: number;
+  directBasisTarget?: string | null;
+  managerOriginalTarget?: number | null;
+  managerCarryIn?: number | null;
+  managerEffectiveTarget?: number | null;
+  teamOriginalTarget?: number | null;
+  teamCarryIn?: number | null;
+  teamEffectiveTarget?: number | null;
+  planStatus: KpiQuarterPlanStatus;
+  directActual?: number | null;
+  directAchievementRate?: number | null;
+  aggregateActual?: number | null;
+  aggregateActualExact?: string | null;
+  aggregationNumeratorExact?: string | null;
+  aggregationDenominatorExact?: string | null;
+  rollupNumeratorExact?: string | null;
+  rollupDenominatorExact?: string | null;
+  finalActualExact?: string | null;
+  finalActualDecimal?: string | null;
+  formulaCalculationStatus?:
+    "CALCULATED" | "ZERO_RESULT" | "NOT_CALCULABLE" | null;
+  formulaNumeratorExact?: string | null;
+  formulaNumeratorDecimal?: string | null;
+  formulaDenominatorExact?: string | null;
+  formulaDenominatorDecimal?: string | null;
+  formulaResultExact?: string | null;
+  formulaResultDecimal?: string | null;
+  formulaCalculationVersion?: number | null;
+  aggregateAchievementRate?: number | null;
+  aggregateAchievementRateExact?: string | null;
+  directAchievementRateExact?: string | null;
+  actual?: number | null;
+  achievementRate?: number | null;
+  achievementRateExact?: string | null;
+  annualContribution?: number | null;
+  annualContributionExact?: string | null;
+  carryOut?: number | null;
+  managerCarryOut?: number | null;
+  teamCarryOut?: number | null;
+  resultStatus?: KpiQuarterResultStatus | null;
+  calculatedAt?: string | null;
+  finalizedAt?: string | null;
+}
+
+export interface KpiQuarterPerformanceReport {
+  annualStrategicPeriodId: string;
+  annualStrategicPeriodName: string;
+  scope: KpiQuarterReportScope;
+  availableFilters: {
+    divisions: KpiQuarterReportFilterOption[];
+    departments: KpiQuarterReportFilterOption[];
+    employees: KpiQuarterReportFilterOption[];
+  };
+  summary: KpiQuarterReportSummary;
+  quarterSummaries: KpiQuarterReportQuarterSummary[];
+  rollups: KpiQuarterReportRollup[];
+  rows: KpiQuarterReportRow[];
+  totalItems: number;
+  currentPage: number;
+  itemsPerPage: number;
+  totalPages: number;
+}
+
 export interface Kpi {
   kpiId: string;
   name: string;
   baseline: number; // Float in GraphQL schema
   weight: number; // Float in GraphQL schema - accepts decimal values
   unitType: KpiUnitType;
+  quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod;
+  measurementUnit?: string | null;
   status: KpiStatus;
   targetStatus?: KpiTargetStatus;
   targets: KpiTarget[];
+  quarterPlans?: KpiQuarterPlan[];
+  quarterResults?: KpiQuarterResult[];
   targetValue?: number; // Base target value of the KPI
   assignedTargetValue?: number; // Target value assigned to current user (from assignment)
-  parent?: { kpiId: string; name?: string } | null;
+  kpiMode?: string; // AGGREGATED, DIRECT, HYBRID
+  managerRetentionPercent?: number; // For HYBRID mode
+  aggregationMethod?: KpiAggregationMethod;
+  weightingBasisKpiId?: string | null;
+  weightingBasisKpi?: Pick<
+    Kpi,
+    "kpiId" | "name" | "unitType" | "targetValue"
+  > | null;
+  aggregationWeightSource?: KpiAggregationWeightSource;
+  carryPolicy?: KpiCarryPolicy;
+  calculationType?: KpiCalculationType;
+  zeroDenominatorPolicy?: KpiZeroDenominatorPolicy | null;
+  calculationBasisSource?: KpiCalculationBasisSource;
+  actualBasisSource?: KpiActualBasisSource;
+  directBasisValue?: string | null;
+  directBasisTargets?: DirectBasisTarget[];
+  numeratorLabel?: string | null;
+  denominatorLabel?: string | null;
+  basisUnitType?: KpiUnitType | null;
+  assigneeId?: string; // ID of the person assigned to this KPI
+  assigneeType?: string; // Type of assignee (PERSONNEL, DEPARTMENT, DIVISION, CORPORATE)
+  parent?: {
+    kpiId: string;
+    name?: string;
+    unitType?: KpiUnitType | null;
+  } | null;
   objective: Objective | null;
   createdAt: string;
   updatedAt: string;
@@ -473,6 +751,7 @@ export interface CreateKpiInput {
   baselineValue?: number;
   weight?: number;
   unitType?: string;
+  quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod;
   customUnitLabel?: string;
   targets?: KpiTargetInput[];
   strategicObjectiveId: string; // Backend uses strategicObjectiveId not objectiveId
@@ -487,6 +766,38 @@ export interface CreateKpiInput {
   assigneeId?: string;
   assigneeType?: string;
   assignerId?: string;
+  kpiMode?: string; // KPI mode: AGGREGATED, DIRECT, HYBRID
+  managerRetentionPercent?: number; // For HYBRID mode: percentage manager retains (1-99)
+  aggregationMethod?: KpiAggregationMethod;
+  weightingBasisKpiId?: string | null;
+  aggregationWeightSource?: KpiAggregationWeightSource;
+  carryPolicy?: KpiCarryPolicy;
+  calculationBasisSource?: KpiCalculationBasisSource;
+  zeroDenominatorPolicy?: KpiZeroDenominatorPolicy;
+  actualBasisSource?: KpiActualBasisSource;
+  directBasisValue?: string | null;
+  directBasisTargets?: DirectBasisTargetInput[];
+  numeratorLabel?: string | null;
+  denominatorLabel?: string | null;
+  basisUnitType?: KpiUnitType | null;
+}
+
+export interface CreateSupportKpiInput {
+  objectiveId: string;
+  name: string;
+  description?: string;
+  measurementUnit: string;
+  frequency: string;
+  baselineValue?: number;
+  baseline?: number;
+  targetValue: number;
+  weight: number;
+  unitType?: string;
+  quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod;
+  targets: KpiTargetInput[];
+  kpiMode?: string;
+  managerRetentionPercent?: number;
+  sourceCorporateKpiIds: string[];
 }
 
 export interface UpdateKpiInput {
@@ -496,11 +807,26 @@ export interface UpdateKpiInput {
   weight?: number; // Float in GraphQL schema - accepts decimal values
   targetValue?: number; // Target value for the KPI
   unitType?: KpiUnitType;
+  quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod;
   status?: KpiStatus;
   targetStatus?: KpiTargetStatus;
   targets?: KpiTargetInput[];
   objectiveId?: string;
   parentId?: string;
+  kpiMode?: string;
+  managerRetentionPercent?: number;
+  aggregationMethod?: KpiAggregationMethod;
+  weightingBasisKpiId?: string | null;
+  aggregationWeightSource?: KpiAggregationWeightSource;
+  carryPolicy?: KpiCarryPolicy;
+  calculationBasisSource?: KpiCalculationBasisSource;
+  zeroDenominatorPolicy?: KpiZeroDenominatorPolicy;
+  actualBasisSource?: KpiActualBasisSource;
+  directBasisValue?: string | null;
+  directBasisTargets?: DirectBasisTargetInput[];
+  numeratorLabel?: string | null;
+  denominatorLabel?: string | null;
+  basisUnitType?: KpiUnitType | null;
 }
 
 export interface PaginatedKpis {
@@ -605,7 +931,39 @@ export interface RejectObjectiveMutationVariables {
 }
 
 export interface CascadeObjectiveMutationVariables {
-  objectiveId: string;
+  input: {
+    objectiveId: string;
+    assigneeType: string;
+    assigneeIds: string[];
+    assignerId: string;
+    kpiIds?: string[];
+    kpiAllocations?: Array<{
+      assigneeId: string;
+      kpiId: string;
+      targetValue?: number;
+      targets?: KpiTargetInput[];
+      directBasisValue?: string;
+      directBasisTargets?: DirectBasisTargetInput[];
+    }>;
+  };
+}
+
+export interface CascadeObjectiveV2MutationVariables {
+  input: {
+    objectiveId: string;
+    assignerId: string;
+    recipients: Array<{
+      assigneeType: "DIVISION" | "DEPARTMENT" | "PERSONNEL";
+      assigneeId: string;
+      kpiAllocations: Array<{
+        kpiId: string;
+        targetValue?: number;
+        targets?: KpiTargetInput[];
+        directBasisValue?: string;
+        directBasisTargets?: DirectBasisTargetInput[];
+      }>;
+    }>;
+  };
 }
 
 export interface UpdateObjectiveStatusMutationVariables {
@@ -622,7 +980,7 @@ export interface UpdateKpiMutationVariables {
 }
 
 export interface RemoveKpiMutationVariables {
-  id: string;
+  kpiId: string;
 }
 
 // Alias for backward compatibility

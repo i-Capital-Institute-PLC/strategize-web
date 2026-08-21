@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import React from "react";
@@ -36,7 +36,27 @@ import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
 import { useSelectedStrategicPeriod } from "@/stores/strategicPeriodStore";
 import { Building2 } from "lucide-react";
 
+const subscribeToClient = () => () => {};
+
 export default function ObjectivesApprovalTable() {
+  const mounted = useSyncExternalStore(
+    subscribeToClient,
+    () => true,
+    () => false,
+  );
+
+  if (!mounted) {
+    return (
+      <div className="flex items-center justify-center min-h-[50vh]">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
+      </div>
+    );
+  }
+
+  return <ObjectivesApprovalTableContent />;
+}
+
+function ObjectivesApprovalTableContent() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
@@ -61,35 +81,35 @@ export default function ObjectivesApprovalTable() {
     direction: "desc",
   });
   const selectedPeriod = useSelectedStrategicPeriod();
+  const selectedPeriodId = selectedPeriod?.strategicPeriodId;
 
-  const showTabs =
-    user?.role === "ADMIN" ||
-    user?.role === "SUPER_ADMIN" ||
-    user?.role === "DIRECTOR" ||
-    user?.role === "MANAGER";
-  const isCorporateRole =
-    user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+  const selectedPeriodLabel =
+    selectedPeriod?.name || "the selected period/quarter";
 
   // Use RBAC permissions
   const { guards, objectives: objectivePermissions, scope } = usePermissions();
+
+  const isCorporateRole = guards.isAdmin || guards.isSuperAdmin;
+  const showTabs =
+    isCorporateRole || guards.isDirector || guards.isManager || guards.isCoordinator;
 
   // Extract stable values from complex objects to avoid unnecessary re-renders
   const userRole = user?.role;
   const userEmployeeId = user?.employeeId;
   const selectedUnitId = selectedUnit?.id;
   const selectedUnitType = selectedUnit?.type;
-  const selectedPeriodId = selectedPeriod?.strategicPeriodId;
   const managedDepartmentIds = scope?.managedDepartmentIds;
   const managedDivisionIds = scope?.managedDivisionIds;
   const isAdmin = guards.isAdmin;
   const isSuperAdmin = guards.isSuperAdmin;
   const isDirector = guards.isDirector;
   const isManager = guards.isManager;
+  const isCoordinator = guards.isCoordinator;
   const isEmployee = guards.isEmployee;
 
   // Determine the assigneeId based on the user role and selected organizational unit
   const getAssigneeId = (): string | undefined => {
-    if (isManager && selectedUnit) {
+    if ((isManager || isCoordinator) && selectedUnit) {
       // For managers, show objectives assigned to their selected unit
       return selectedUnit.id;
     } else if (isEmployee) {
@@ -132,7 +152,7 @@ export default function ObjectivesApprovalTable() {
   const { objectives, loading, error, /* meta, */ refetch } =
     useObjectives(objectivesQueryVars);
 
-  // Refresh when landing on objectives, after login, or when user context changes
+  // Refresh when landing on objectives, after login, or when user context changes.
   useEffect(() => {
     if (pathname === "/dashboard/objectives" && userEmployeeId) {
       refetch();
@@ -156,16 +176,46 @@ export default function ObjectivesApprovalTable() {
 
   // Fetch a broad set of objectives for lookup (to resolve parent KPI names in expanded rows)
   // This avoids missing parent corporate objectives when the view is scoped to a unit
-  const { objectives: allObjectivesForLookup } = useObjectives({
+  const {
+    objectives: allObjectivesForLookup,
+    refetch: refetchAllObjectivesForLookup,
+  } = useObjectives({
     page: 1,
     limit: 1000,
   });
 
   // Fetch KPIs from API (large page so per-objective counts are correct)
-  const { kpis, loading: kpisLoading } = useKPIs({
+  const {
+    kpis,
+    loading: kpisLoading,
+    refetch: refetchKpis,
+  } = useKPIs({
     page: 1,
     limit: 1000,
   });
+
+  // Period/quarter changes are stored globally in the topbar selector. Refetch
+  // and clear local table state so the objectives dashboard responds without a
+  // manual page refresh.
+  useEffect(() => {
+    if (pathname !== "/dashboard/objectives" || !userEmployeeId) return;
+
+    setOrderedObjectives(null);
+    setSelected([]);
+    setExpanded(null);
+    setCurrentPage(1);
+
+    refetch();
+    refetchAllObjectivesForLookup();
+    refetchKpis();
+  }, [
+    pathname,
+    userEmployeeId,
+    selectedPeriodId,
+    refetch,
+    refetchAllObjectivesForLookup,
+    refetchKpis,
+  ]);
 
   // Fetch KPI submissions specifically to get rejection reasons
   const { data: kpiSubmissionsData1 } = useQuery(GET_KPI_SUBMISSIONS, {
@@ -575,33 +625,16 @@ export default function ObjectivesApprovalTable() {
       });
     }
 
-    // Apply strategic period filter - ONLY if a period is explicitly selected
-    // This allows users to see all objectives when no period filter is active
+    // Apply selected strategic period/quarter strictly. If no objective was
+    // created in the selected period/quarter, the table should correctly show
+    // an empty state instead of falling back to another active period.
     if (selectedPeriodId) {
-      console.log("🔍 [ObjectivesFilter] Applying strategic period filter", {
-        selectedPeriodId: selectedPeriodId,
-        objectivesBeforeFilter: filtered.map((o) => ({
-          id: o.objectiveId,
-          title: o.title,
-          periodId: o.strategicPeriod?.strategicPeriodId,
-          periodStartDate: o.strategicPeriod?.startDate,
-        })),
-      });
-
-      filtered = filtered.filter((obj) => {
-        const match =
-          obj.strategicPeriod?.strategicPeriodId === selectedPeriodId;
-        if (!match) {
-          console.log("❌ [ObjectivesFilter] Period mismatch", {
-            objective: obj.title,
-            objectivePeriod: obj.strategicPeriod?.strategicPeriodId,
-            selectedPeriod: selectedPeriodId,
-          });
-        }
-        return match;
-      });
+      filtered = filtered.filter(
+        (obj) => obj.strategicPeriod?.strategicPeriodId === selectedPeriodId,
+      );
 
       console.log("🔍 [ObjectivesFilter] After strategic period filter", {
+        selectedPeriodId,
         count: filtered.length,
       });
     }
@@ -645,8 +678,8 @@ export default function ObjectivesApprovalTable() {
       // For directors, always default to division tab
       setActiveTab("division");
       setHasSetDefaultTab(true);
-    } else if (isManager) {
-      // For managers, check if they have division or department objectives
+    } else if (isManager || isCoordinator) {
+      // For managers and coordinators, check if they have division or department objectives
       // Default to division if they have division objectives, otherwise department
       const hasDivisionObjectives = objectives.some(
         (o) =>
@@ -672,6 +705,7 @@ export default function ObjectivesApprovalTable() {
   }, [
     isDirector,
     isManager,
+    isCoordinator,
     isEmployee,
     isCorporateRole,
     hasSetDefaultTab,
@@ -880,11 +914,39 @@ export default function ObjectivesApprovalTable() {
     });
   };
 
-  // Group objectives by assigneeType for tabs
+  const getObjectiveLevelKey = (objective: Objective) => {
+    const type = String(objective.type || "").toUpperCase();
+    const assigneeType = String(objective.assigneeType || "").toUpperCase();
+
+    if (type === "CORPORATE" || assigneeType === "CORPORATE") {
+      return "corporate";
+    }
+    if (assigneeType === "DIVISION" || type === "DIVISION") {
+      return "division";
+    }
+    if (assigneeType === "DEPARTMENT" || type === "DEPARTMENT") {
+      return "department";
+    }
+    if (
+      assigneeType === "PERSONNEL" ||
+      assigneeType === "EMPLOYEE" ||
+      type === "PERSONNEL"
+    ) {
+      return "personnel";
+    }
+
+    // Legacy top-level corporate objectives usually have no assignee data.
+    if (!objective.assigneeType && !objective.assigneeId && !objective.parent) {
+      return "corporate";
+    }
+
+    return "unknown";
+  };
+
+  // Group objectives by effective hierarchy level for tabs.
   const corporateObjectives = useMemo(() => {
-    // Corporate objectives have no assigneeType/assigneeId
     const filtered = sortedObjectives.filter(
-      (o) => !o.assigneeType && !o.assigneeId,
+      (o) => getObjectiveLevelKey(o) === "corporate",
     );
     console.log("🔍 [TabFilter] Corporate objectives", {
       count: filtered.length,
@@ -895,7 +957,7 @@ export default function ObjectivesApprovalTable() {
 
   const divisionObjectives = useMemo(() => {
     const filtered = sortedObjectives.filter(
-      (o) => o.assigneeType === "DIVISION",
+      (o) => getObjectiveLevelKey(o) === "division",
     );
     console.log("🔍 [TabFilter] Division objectives", {
       count: filtered.length,
@@ -906,7 +968,7 @@ export default function ObjectivesApprovalTable() {
 
   const departmentObjectives = useMemo(() => {
     const filtered = sortedObjectives.filter(
-      (o) => o.assigneeType === "DEPARTMENT",
+      (o) => getObjectiveLevelKey(o) === "department",
     );
     console.log("🔍 [TabFilter] Department objectives", {
       count: filtered.length,
@@ -917,7 +979,7 @@ export default function ObjectivesApprovalTable() {
 
   const personnelObjectives = useMemo(() => {
     const filtered = sortedObjectives.filter(
-      (o) => o.assigneeType === "PERSONNEL",
+      (o) => getObjectiveLevelKey(o) === "personnel",
     );
     console.log("🔍 [TabFilter] Personnel objectives", {
       count: filtered.length,
@@ -1001,22 +1063,19 @@ export default function ObjectivesApprovalTable() {
       )}
 
       {/* Hierarchical Level Tabs and Global Weight Tracker */}
-      {showTabs && (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white/50 backdrop-blur-sm p-2 rounded-lg border border-gray-100 shadow-sm sticky top-0 z-10">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white/50 backdrop-blur-sm p-2 rounded-lg border border-gray-100 shadow-sm sticky top-0 z-10">
+          {showTabs ? (
             <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
               {["corporate", "division", "department", "personnel"]
                 .filter((tab) => {
                   // Only ADMIN and SUPER_ADMIN can see corporate tab
                   if (isCorporateRole) return true;
-                  // Directors can see division, department, and personnel tabs
-                  if (guards.isDirector)
+                  // Directors and Managers can see division, department, and personnel tabs
+                  if (guards.isDirector || guards.isManager || guards.isCoordinator)
                     return ["division", "department", "personnel"].includes(
                       tab,
                     );
-                  // Managers can see department and personnel tabs
-                  if (guards.isManager)
-                    return ["department", "personnel"].includes(tab);
                   return false;
                 })
                 .map((tab) => (
@@ -1036,46 +1095,46 @@ export default function ObjectivesApprovalTable() {
                   </button>
                 ))}
             </div>
+          ) : (
+            <div className="flex-1" />
+          )}
 
-            {/* Level Weight Progress Tracker - Only show for non-grouped view (Corporate) */}
-            {activeTab === "corporate" && (
-              <div className="flex flex-col gap-1 min-w-[200px] px-2">
-                <div className="flex justify-between items-center text-xs font-semibold uppercase tracking-wider">
-                  <span
-                    className={
-                      cumulativeTabWeight > 100
-                        ? "text-red-600"
-                        : "text-gray-500"
-                    }
-                  >
-                    STRATEGIC WEIGHT BUDGET
-                  </span>
-                  <span
-                    className={
-                      cumulativeTabWeight > 100
-                        ? "text-red-600 font-bold animate-pulse"
-                        : "text-blue-600"
-                    }
-                  >
-                    {cumulativeTabWeight.toFixed(1)}% / 100%
-                  </span>
-                </div>
-                <div className="h-2 w-full bg-gray-200 rounded-full overflow-hidden shadow-inner border border-gray-100">
-                  <div
-                    className={`h-full transition-all duration-500 ease-out rounded-full ${cumulativeTabWeight > 100 ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]" : "bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]"}`}
-                    style={{ width: `${Math.min(cumulativeTabWeight, 105)}%` }}
-                  />
-                </div>
-                {cumulativeTabWeight > 100 && (
-                  <p className="text-[10px] text-red-500 font-medium text-right">
-                    ⚠️ Cumulative limit exceeded!
-                  </p>
-                )}
-              </div>
+          {/* Level Weight Progress Tracker */}
+          <div className="flex flex-col gap-1 min-w-[200px] px-2">
+            <div className="flex justify-between items-center text-xs font-semibold uppercase tracking-wider">
+              <span
+                className={
+                  cumulativeTabWeight > 100
+                    ? "text-red-600"
+                    : "text-gray-500"
+                }
+              >
+                STRATEGIC WEIGHT BUDGET
+              </span>
+              <span
+                className={
+                  cumulativeTabWeight > 100
+                    ? "text-red-600 font-bold animate-pulse"
+                    : "text-blue-600"
+                }
+              >
+                {cumulativeTabWeight.toFixed(1)}% / 100%
+              </span>
+            </div>
+            <div className="h-2 w-full bg-gray-200 rounded-full overflow-hidden shadow-inner border border-gray-100">
+              <div
+                className={`h-full transition-all duration-500 ease-out rounded-full ${cumulativeTabWeight > 100 ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]" : "bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]"}`}
+                style={{ width: `${Math.min(cumulativeTabWeight, 105)}%` }}
+              />
+            </div>
+            {cumulativeTabWeight > 100 && (
+              <p className="text-[10px] text-red-500 font-medium text-right">
+                ⚠️ Cumulative limit exceeded!
+              </p>
             )}
           </div>
         </div>
-      )}
+      </div>
 
       {/* Error message for managers/directors with no access */}
       {(isDirector || isManager) &&
@@ -1175,6 +1234,16 @@ export default function ObjectivesApprovalTable() {
             : "none"
         }
         unitNames={unitNames}
+        emptyTitle={
+          selectedPeriodId
+            ? `No objectives in ${selectedPeriodLabel}.`
+            : "No objectives found."
+        }
+        emptyDescription={
+          selectedPeriodId
+            ? "Objectives are shown only for the exact period or quarter where they were created."
+            : "Change your filters or add a new objective."
+        }
         childQuartersByParentId={(function () {
           try {
             // Build child quarters map for corporate objectives
@@ -1224,10 +1293,7 @@ export default function ObjectivesApprovalTable() {
                             yearQuartersMap[year] = {};
                           }
                           const quarterNum = quarter.toLowerCase() as
-                            | "q1"
-                            | "q2"
-                            | "q3"
-                            | "q4";
+                            "q1" | "q2" | "q3" | "q4";
                           yearQuartersMap[year][quarterNum] =
                             (yearQuartersMap[year][quarterNum] || 0) +
                             Number(target.target || 0);

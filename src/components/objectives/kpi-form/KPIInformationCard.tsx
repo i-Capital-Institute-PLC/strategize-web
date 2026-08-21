@@ -3,6 +3,7 @@
 import React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { FormattedNumberInput } from "@/components/ui/formatted-number-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -13,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import type {
-  KpiWeightType,
+  KpiQuarterlyAggregationMethod,
   Objective as GraphQLObjective,
 } from "@/types/graphql";
 import type { KPIFormData } from "@/hooks/objectives/useKPIFormState";
@@ -29,6 +30,7 @@ interface KPIInformationCardProps {
   onParentIdChange: (value: string) => void;
   mode?: "create" | "edit";
   hideParentSelector?: boolean;
+  quarterlyAggregationLocked?: boolean;
 }
 
 export function KPIInformationCard({
@@ -40,15 +42,15 @@ export function KPIInformationCard({
   kpiId,
   onInputChange,
   onParentIdChange,
-  mode = "create",
   hideParentSelector = false,
+  quarterlyAggregationLocked = false,
 }: KPIInformationCardProps) {
   const unitPlaceholder = (() => {
     switch (formData.unitType) {
       case "PERCENT":
         return "e.g., 75";
       case "CURRENCY":
-        return "e.g., 1000000 (Million/ETB)";
+        return "e.g., 283,654,789";
       case "HOUR":
         return "e.g., 300";
       case "RATIO":
@@ -142,12 +144,12 @@ export function KPIInformationCard({
           <div>
             <Label htmlFor="baseline">Baseline Value (Optional)</Label>
             <div className="grid grid-cols-2 gap-2">
-              <Input
+              <FormattedNumberInput
                 id="baseline"
-                type="number"
                 step="0.01"
                 value={formData.baseline}
-                onChange={(e) => onInputChange("baseline", e.target.value)}
+                onValueChange={(value) => onInputChange("baseline", value)}
+                currency={formData.unitType === "CURRENCY"}
                 placeholder={unitPlaceholder}
                 disabled={!canEditStructure}
               />
@@ -169,7 +171,7 @@ export function KPIInformationCard({
                   <SelectContent>
                     <SelectItem value="NUMBER">Number (#)</SelectItem>
                     <SelectItem value="PERCENT">Percent (%)</SelectItem>
-                    <SelectItem value="CURRENCY">Currency (Million/ETB)</SelectItem>
+                    <SelectItem value="CURRENCY">Currency (ETB)</SelectItem>
                     <SelectItem value="HOUR">Hours (hrs)</SelectItem>
                     <SelectItem value="RATIO">Ratio (x:y)</SelectItem>
                     <SelectItem value="COUNT">Count (n)</SelectItem>
@@ -178,7 +180,7 @@ export function KPIInformationCard({
               </div>
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              Note: This unit type applies to baseline, weight, and targets
+              Note: This unit type applies to baseline and targets; weight remains a percentage
             </p>
             {parentId && (
               <p className="text-xs text-blue-600 mt-1">
@@ -191,6 +193,41 @@ export function KPIInformationCard({
               </p>
             )}
           </div>
+
+          {(formData.unitType === "PERCENT" ||
+            formData.unitType === "RATIO") && (
+            <div>
+              <Label htmlFor="quarterly-aggregation-method">
+                Quarterly target calculation
+              </Label>
+              <Select
+                value={formData.quarterlyAggregationMethod || "AVERAGE"}
+                onValueChange={(value: KpiQuarterlyAggregationMethod) =>
+                  onInputChange("quarterlyAggregationMethod", value)
+                }
+                disabled={!canEditStructure || quarterlyAggregationLocked}
+              >
+                <SelectTrigger id="quarterly-aggregation-method">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="AVERAGE">
+                    Average quarterly rates
+                  </SelectItem>
+                  <SelectItem value="SUM">
+                    Sum quarterly percentage points
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-gray-500 mt-1">
+                {quarterlyAggregationLocked
+                  ? "Controlled by the approved KPI formula. Create and approve a new formula version to change it."
+                  : formData.quarterlyAggregationMethod === "SUM"
+                    ? "Use for additive change targets, such as 2% + 3% + 4% + 3% = 12%."
+                    : "Use for rates where different quarterly results average to the annual target."}
+              </p>
+            </div>
+          )}
 
           {/* Weight */}
           <div>

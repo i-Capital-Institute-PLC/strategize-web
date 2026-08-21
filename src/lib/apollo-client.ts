@@ -15,7 +15,9 @@ import {
 import { apolloLogger } from "@/lib/logger";
 
 const httpLink = createHttpLink({
-  uri: process.env.NEXT_PUBLIC_GRAPHQL_URL || "http://localhost:3000/graphql",
+  // Browser requests stay on the current web origin. The Next.js route proxies
+  // them to the API, avoiding stale LAN addresses and browser CORS preflights.
+  uri: "/api/graphql",
 });
 
 // Auth link - adds token to every request
@@ -45,7 +47,7 @@ const authLink = setContext(async (_, { headers }) => {
 });
 
 // Error link - handles GraphQL and network errors
-const errorLink = onError(({ graphQLErrors, networkError, operation }) => {
+const errorLink = onError(({ graphQLErrors, networkError, operation, response }) => {
   if (graphQLErrors) {
     for (const err of graphQLErrors) {
       // Check for "not found" errors - these are expected when data is deleted
@@ -60,9 +62,20 @@ const errorLink = onError(({ graphQLErrors, networkError, operation }) => {
         continue; // Skip further processing for not-found errors
       }
 
+      // Skip logging errors if the mutation actually succeeded
+      // This happens when there's a refetch race condition
+      if (response?.data && operation.operationName?.toLowerCase().includes('create')) {
+        apolloLogger.debug(
+          `[GraphQL warning]: Operation succeeded but encountered validation on refetch: ${err.message}`,
+          { operation: operation.operationName }
+        );
+        continue;
+      }
+
+      const operationName = operation.operationName || "UnknownOperation";
       apolloLogger.error(
-        `[GraphQL error]: Message: ${err.message}, Path: ${err.path?.join(".")}`,
-        { operation: operation.operationName }
+        `[GraphQL error]: Operation: ${operationName}, Message: ${err.message}, Path: ${err.path?.join(".")}`,
+        { operation: operationName },
       );
 
       // Check for authentication errors
@@ -76,6 +89,9 @@ const errorLink = onError(({ graphQLErrors, networkError, operation }) => {
         handleSessionExpired("Your session has expired. Please log in again.");
         return;
       }
+
+      // Note: User-facing errors are now handled in the component's catch block
+      // We no longer show global toasts here to avoid duplicate error messages
     }
   }
 
@@ -104,13 +120,13 @@ const apolloClient = new ApolloClient({
         fields: {
           // Merge paginated results properly
           objectives: {
-            keyArgs: ["search", "assigneeId"],
+            keyArgs: ["search", "assigneeId", "organizationId"],
             merge(existing, incoming) {
               return incoming;
             },
           },
           kpis: {
-            keyArgs: ["search"],
+            keyArgs: ["search", "organizationId", "strategicObjectiveId"],
             merge(existing, incoming) {
               return incoming;
             },

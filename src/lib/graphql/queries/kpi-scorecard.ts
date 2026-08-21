@@ -26,6 +26,36 @@ export const GET_REALTIME_INDIVIDUAL_SCORECARD = gql`
           kpiId
           name
           description
+          kpiMode
+          managerRetentionPercent
+          quarterPlans {
+            kpiQuarterPlanId
+            quarterNumber
+            originalTarget
+            carryIn
+            effectiveTarget
+          directBasisTarget
+            status
+          }
+          quarterResults {
+            kpiQuarterResultId
+            quarterPlanId
+            calculationMode
+            calculationStatus
+            directActual
+            aggregateActual
+            rollupNumeratorExact
+          rollupDenominatorExact
+          finalActual
+            finalAchievementRate
+            weightedScore
+            carryOut
+            managerCarryOut
+            teamCarryOut
+            status
+            calculatedAt
+            finalizedAt
+          }
         }
         level
         actualValue
@@ -36,7 +66,32 @@ export const GET_REALTIME_INDIVIDUAL_SCORECARD = gql`
         cappedRate
         score
         calculatedAt
+        managerActual
+        managerTarget
+        teamActual
+        teamTarget
+        managerAchievementRate
+        teamAchievementRate
       }
+    }
+  }
+`;
+
+export const FINALIZE_KPI_QUARTER = gql`
+  mutation FinalizeKpiQuarter($kpiId: ID!, $quarterNumber: Int!) {
+    finalizeKpiQuarter(kpiId: $kpiId, quarterNumber: $quarterNumber) {
+      kpiQuarterResultId
+      quarterPlanId
+      status
+      rollupNumeratorExact
+      rollupDenominatorExact
+      finalActual
+      finalAchievementRate
+      weightedScore
+      carryOut
+      managerCarryOut
+      teamCarryOut
+      finalizedAt
     }
   }
 `;
@@ -86,6 +141,36 @@ export const GET_TOTAL_SCORECARD_SCORE = gql`
           kpiId
           name
           description
+          kpiMode
+          managerRetentionPercent
+          quarterPlans {
+            kpiQuarterPlanId
+            quarterNumber
+            originalTarget
+            carryIn
+            effectiveTarget
+          directBasisTarget
+            status
+          }
+          quarterResults {
+            kpiQuarterResultId
+            quarterPlanId
+            calculationMode
+            calculationStatus
+            directActual
+            aggregateActual
+            rollupNumeratorExact
+          rollupDenominatorExact
+          finalActual
+            finalAchievementRate
+            weightedScore
+            carryOut
+            managerCarryOut
+            teamCarryOut
+            status
+            calculatedAt
+            finalizedAt
+          }
         }
         level
         actualValue
@@ -96,6 +181,12 @@ export const GET_TOTAL_SCORECARD_SCORE = gql`
         cappedRate
         score
         calculatedAt
+        managerActual
+        managerTarget
+        teamActual
+        teamTarget
+        managerAchievementRate
+        teamAchievementRate
       }
     }
   }
@@ -114,6 +205,36 @@ export const GET_KPI_SCORES_BY_ENTITY = gql`
         name
         description
         measurementUnit
+        kpiMode
+        managerRetentionPercent
+        quarterPlans {
+          kpiQuarterPlanId
+          quarterNumber
+          originalTarget
+          carryIn
+          effectiveTarget
+          directBasisTarget
+          status
+        }
+        quarterResults {
+          kpiQuarterResultId
+          quarterPlanId
+          calculationMode
+          calculationStatus
+          directActual
+          aggregateActual
+          rollupNumeratorExact
+          rollupDenominatorExact
+          finalActual
+          finalAchievementRate
+          weightedScore
+          carryOut
+          managerCarryOut
+          teamCarryOut
+          status
+          calculatedAt
+          finalizedAt
+        }
       }
       level
       actualValue
@@ -124,6 +245,12 @@ export const GET_KPI_SCORES_BY_ENTITY = gql`
       cappedRate
       score
       calculatedAt
+      managerActual
+      managerTarget
+      teamActual
+      teamTarget
+      managerAchievementRate
+      teamAchievementRate
     }
   }
 `;

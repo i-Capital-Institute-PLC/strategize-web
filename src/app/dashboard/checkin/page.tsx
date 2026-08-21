@@ -5,14 +5,21 @@ import { useQuery, useMutation } from "@apollo/client";
 import {
   GET_CHECKINOUT_SESSIONS,
   GET_CHECKINOUT_TASKS,
+  GET_TASK_POOL_SUMMARY,
 } from "@/lib/graphql/queries/checkins";
-import { CREATE_CHECKINOUT_SESSION } from "@/lib/graphql/mutations/checkins";
+import {
+  CREATE_CHECKINOUT_SESSION,
+  SUBMIT_WEEKLY_TASKS,
+} from "@/lib/graphql/mutations/checkins";
 import { GET_ME } from "@/lib/graphql/queries/auth";
 import { CheckInTable } from "@/components/checkin/CheckInTable";
 import { AddTaskDialog } from "@/components/checkin/AddTaskDialog";
 import { FilterDialog, FilterState } from "@/components/checkin/FilterDialog";
 import CreateSessionDialog from "@/components/checkin/CreateSessionDialog";
 import SessionListView from "@/components/checkin/SessionListView";
+import { TaskColorLegend } from "@/components/checkin/TaskColorLegend";
+import { WeeklySubmissionPanel } from "@/components/checkin/WeeklySubmissionPanel";
+import { canSubmitWeeklyTasks } from "@/components/checkin/weekly-submission";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -40,6 +47,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
+import {
+  getCheckinoutSessionWeekKey,
+  groupCheckinoutSessionsByWeek,
+  type CheckinoutSessionLike,
+} from "@/utils/checkin-session-groups";
 
 // Helper function to map backend task to frontend format
 const mapTaskToFrontend = (task: any) => ({
@@ -62,7 +74,13 @@ const mapTaskToFrontend = (task: any) => ({
   remark: task.challenges || "",
   isKpiMet: task.taskLinkType === "KPI_FULFILLED",
   isInitiativeMet: task.taskLinkType === "INITIATIVE_FULFILLED",
-  isSelfDevComplete: task.taskLinkType === "SELF_DEVELOPMENT",
+  isSelfDevComplete:
+    task.taskLinkType === "SELF_DEVELOPMENT_FULFILLED",
+  submissionStatus: task.submissionStatus,
+  submittedAt: task.submittedAt || null,
+  submissionBatchId: task.submissionBatchId || null,
+  isCollaborativeTask: task.isCollaborativeTask || false,
+  collaborationRequestId: task.collaborationRequestId || null,
   createdAt: task.createdAt,
   isMidWeekTask: false,
   achievedDescription: task.achievedDescription || "",
@@ -91,12 +109,27 @@ function EmployeeTaskCard({
       page: 1,
     },
     skip: !session.checkinoutSessionId,
+    fetchPolicy: "network-only", // Force network request, bypass cache
+    onCompleted: (data) => {
+      console.log("📥 [EMPLOYEE CARD] Tasks query completed for session:", session.checkinoutSessionId);
+      console.log("📥 [EMPLOYEE CARD] Fetched tasks count:", data?.checkinoutTasks?.items?.length || 0);
+      console.log("📥 [EMPLOYEE CARD] Tasks data:", data?.checkinoutTasks?.items);
+    },
+    onError: (error) => {
+      console.error("❌ [EMPLOYEE CARD] Tasks query error for session:", session.checkinoutSessionId);
+      console.error("❌ [EMPLOYEE CARD] Error:", error);
+    },
   });
 
   const tasks = useMemo(() => {
-    if (!tasksData?.checkinoutTasks?.items) return [];
-    return tasksData.checkinoutTasks.items.map(mapTaskToFrontend);
-  }, [tasksData]);
+    const items = tasksData?.checkinoutTasks?.items || [];
+    return items
+      .filter(
+        (task: any) =>
+          task.session?.checkinoutSessionId === session.checkinoutSessionId,
+      )
+      .map(mapTaskToFrontend);
+  }, [tasksData, session.checkinoutSessionId]);
 
   useEffect(() => {
     if (!onTasksSummary || !session?.checkinoutSessionId) return;
@@ -308,7 +341,11 @@ function EmployeeTaskCard({
                 createdDate={new Date(session.weekStartDate)}
                 endDate={new Date(session.weekEndDate)}
                 searchQuery={searchQuery}
-                onRefetch={refetchTasks}
+                onRefetch={() => {
+                  console.log("🔄 [EMPLOYEE CARD] onRefetch triggered from CheckInTable");
+                  console.log("🔄 [EMPLOYEE CARD] Session ID:", session.checkinoutSessionId);
+                  refetchTasks();
+                }}
                 onEditTask={onEditTask}
                 filters={filters}
                 isEditable={isCurrentUser}
@@ -332,6 +369,9 @@ export default function CheckInPage() {
   const [isCreateSessionOpen, setIsCreateSessionOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [editingTask, setEditingTask] = useState<any>(null);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [teamTaskSummaries, setTeamTaskSummaries] = useState<
     Record<string, { totalTasks: number; kpiMet: number; kpiUnmet: number }>
   >({});
@@ -398,8 +438,14 @@ export default function CheckInPage() {
     skip: !currentUser?.employeeId,
   });
 
-  const employeeSessions = employeeData?.checkinoutSessions?.items || [];
-  const supervisedSessions = supervisorData?.checkinoutSessions?.items || [];
+  const employeeSessions = useMemo<CheckinoutSessionLike[]>(
+    () => employeeData?.checkinoutSessions?.items || [],
+    [employeeData],
+  );
+  const supervisedSessions = useMemo<CheckinoutSessionLike[]>(
+    () => supervisorData?.checkinoutSessions?.items || [],
+    [supervisorData],
+  );
 
   // Combine all relevant sessions for the list view
   const allSessions = useMemo(() => {
@@ -437,8 +483,11 @@ export default function CheckInPage() {
   // This determines whether to show team view or individual view
   const isManagerMode = useMemo(() => {
     if (!currentSession || !currentUser) return false;
-    // Only show manager mode if user is the supervisor of THIS session
-    return currentSession.supervisor?.employeeId === currentUser.employeeId;
+    // A self-supervised session is still the employee's own detail view.
+    return (
+      currentSession.supervisor?.employeeId === currentUser.employeeId &&
+      currentSession.employee?.employeeId !== currentUser.employeeId
+    );
   }, [currentSession, currentUser]);
 
   // Helper to normalize dates for comparison (ignoring time components)
@@ -465,16 +514,21 @@ export default function CheckInPage() {
       return myOwnSession ? [myOwnSession] : [];
     }
 
-    // If supervisor, show all supervised sessions for this week
-    const weekStart = normalizeDate(currentSession.weekStartDate);
-
-    // Get all sessions supervised by the current user for this week
-    const supervisedThisWeek = supervisedSessions.filter(
-      (s: any) => normalizeDate(s.weekStartDate) === weekStart,
+    // If supervisor, show all participant sessions in this exact week group.
+    const selectedWeekKey = getCheckinoutSessionWeekKey(currentSession);
+    return supervisedSessions.filter(
+      (session: any) =>
+        getCheckinoutSessionWeekKey(session) === selectedWeekKey,
     );
-
-    return supervisedThisWeek;
   }, [supervisedSessions, employeeSessions, currentSession, currentUser]);
+
+  const selectableSessionGroups = useMemo(
+    () =>
+      groupCheckinoutSessionsByWeek(
+        isManagerMode ? supervisedSessions : employeeSessions,
+      ),
+    [employeeSessions, isManagerMode, supervisedSessions],
+  );
 
   useEffect(() => {
     const activeSessionIds = new Set(
@@ -549,9 +603,17 @@ export default function CheckInPage() {
   // Actually, let's create a sub-component for the Employee Card to handle its own task fetching.
 
   // Update refetch to handle both
-  const refetchAll = () => {
-    refetchEmployeeSessions();
-    refetchSupervisorSessions();
+  const refetchAll = async () => {
+    console.log("🔄 [CHECKIN PAGE] refetchAll() called - refetching sessions...");
+    try {
+      const employeeResult = await refetchEmployeeSessions();
+      console.log("✅ [CHECKIN PAGE] Employee sessions refetched:", employeeResult.data?.checkinoutSessions?.items?.length || 0);
+      
+      const supervisorResult = await refetchSupervisorSessions();
+      console.log("✅ [CHECKIN PAGE] Supervisor sessions refetched:", supervisorResult.data?.checkinoutSessions?.items?.length || 0);
+    } catch (error) {
+      console.error("❌ [CHECKIN PAGE] Error during refetchAll:", error);
+    }
   };
 
   // Get tasks for the current session
@@ -566,6 +628,18 @@ export default function CheckInPage() {
       page: 1,
     },
     skip: !currentWeekData?.id,
+    fetchPolicy: "network-only", // Force network request, bypass cache
+    onCompleted: (data) => {
+      console.log("📥 [CHECKIN PAGE] Main tasks query completed");
+      console.log("📥 [CHECKIN PAGE] Session ID:", currentWeekData?.id);
+      console.log("📥 [CHECKIN PAGE] Fetched tasks count:", data?.checkinoutTasks?.items?.length || 0);
+      console.log("📥 [CHECKIN PAGE] Tasks data:", data?.checkinoutTasks?.items);
+    },
+    onError: (error) => {
+      console.error("❌ [CHECKIN PAGE] Main tasks query error");
+      console.error("❌ [CHECKIN PAGE] Session ID:", currentWeekData?.id);
+      console.error("❌ [CHECKIN PAGE] Error:", error);
+    },
   });
 
   // Map tasks to frontend format
@@ -582,6 +656,96 @@ export default function CheckInPage() {
       tasks,
     };
   }, [currentWeekData, tasks]);
+
+  const {
+    data: poolSummaryData,
+    loading: poolSummaryLoading,
+    refetch: refetchPoolSummary,
+  } = useQuery(GET_TASK_POOL_SUMMARY, {
+    variables: { sessionId: currentWeekData?.id },
+    skip: !currentWeekData?.id || isManagerMode,
+    fetchPolicy: "network-only",
+    onError: (error) => {
+      toast.error(error.message || "Could not load the weekly task pool.");
+    },
+  });
+
+  const [submitWeeklyTasks, { loading: submittingWeeklyTasks }] = useMutation(
+    SUBMIT_WEEKLY_TASKS,
+    { errorPolicy: "none" },
+  );
+
+  const poolSummary = poolSummaryData?.taskPoolSummary;
+  const alreadySubmitted =
+    !isManagerMode &&
+    ((poolSummary?.submittedCount ?? 0) > 0 ||
+      tasks.some((task: any) => task.submissionStatus === "SUBMITTED"));
+
+  const validSelectedTaskIds = useMemo(() => {
+    if (alreadySubmitted) return new Set<string>();
+    const draftIds = new Set(
+      tasks
+        .filter((task: any) => task.submissionStatus === "DRAFT")
+        .map((task: any) => task.id),
+    );
+    return new Set([...selectedTaskIds].filter((taskId) => draftIds.has(taskId)));
+  }, [alreadySubmitted, selectedTaskIds, tasks]);
+
+  const handleTaskSelectionChange = (taskId: string, selected: boolean) => {
+    if (alreadySubmitted) return;
+    const task = tasks.find((candidate: any) => candidate.id === taskId);
+    if (task?.submissionStatus !== "DRAFT") return;
+
+    setSelectedTaskIds((previous) => {
+      const next = new Set(previous);
+      if (selected) next.add(taskId);
+      else next.delete(taskId);
+      return next;
+    });
+  };
+
+  const handleWeeklySubmission = async () => {
+    const sessionId = currentWeekData?.id;
+    const minimum = poolSummary?.minimumSubmissionCount ?? 6;
+    const maximum = poolSummary?.maximumSubmissionCount ?? 10;
+
+    if (!sessionId) {
+      toast.error("Could not determine the session to submit.");
+      return;
+    }
+    if (
+      alreadySubmitted ||
+      !canSubmitWeeklyTasks(validSelectedTaskIds.size, minimum, maximum)
+    ) {
+      toast.error(`Select between ${minimum} and ${maximum} draft tasks.`);
+      return;
+    }
+
+    try {
+      const result = await submitWeeklyTasks({
+        variables: {
+          sessionId,
+          taskIds: [...validSelectedTaskIds],
+        },
+      });
+      if (!result.data?.submitWeeklyTasks) {
+        throw new Error("The server did not confirm the weekly submission.");
+      }
+      await Promise.all([
+        refetchTasks(),
+        refetchPoolSummary(),
+        refetchEmployeeSessions(),
+      ]);
+      setSelectedTaskIds(new Set());
+      const submittedCount =
+        result.data.submitWeeklyTasks.submittedTaskCount;
+      toast.success(
+        `${submittedCount} weekly tasks submitted. Your supervisor can now see them.`,
+      );
+    } catch (error: any) {
+      toast.error(error?.message || "Weekly task submission failed. Try again.");
+    }
+  };
 
   // Calculate if we can add mid-week tasks
   const canAddMidWeekTask = useMemo(() => {
@@ -789,11 +953,13 @@ export default function CheckInPage() {
   };
 
   const handleSelectSession = (sessionId: string) => {
+    setSelectedTaskIds(new Set());
     setSelectedSessionId(sessionId);
     setView("detail");
   };
 
   const handleBackToList = () => {
+    setSelectedTaskIds(new Set());
     setView("list");
     setSelectedSessionId(null);
   };
@@ -837,24 +1003,32 @@ export default function CheckInPage() {
             Back to Sessions
           </Button>
 
-          {allSessions.length > 1 && (
+          {selectableSessionGroups.length > 1 && (
             <Select
               value={currentSession?.checkinoutSessionId || ""}
-              onValueChange={(value) => setSelectedSessionId(value)}
+              onValueChange={(value) => {
+                setSelectedTaskIds(new Set());
+                setSelectedSessionId(value);
+              }}
             >
-              <SelectTrigger className="w-64">
-                <SelectValue placeholder="Select session..." />
+              <SelectTrigger className="w-72">
+                <SelectValue placeholder="Select week..." />
               </SelectTrigger>
               <SelectContent>
-                {allSessions.map((session: any) => (
-                  <SelectItem
-                    key={session.checkinoutSessionId}
-                    value={session.checkinoutSessionId}
-                  >
-                    {session.employee?.fullName} - Week of{" "}
-                    {new Date(session.weekStartDate).toLocaleDateString()}
-                  </SelectItem>
-                ))}
+                {selectableSessionGroups.map((group) => {
+                  const session = group.representativeSession;
+                  return (
+                    <SelectItem
+                      key={group.key}
+                      value={session.checkinoutSessionId}
+                    >
+                      {session.title || "Week of"}{" "}
+                      {new Date(session.weekStartDate).toLocaleDateString()}
+                      {isManagerMode &&
+                        ` · ${group.participantSessions.length} people`}
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
           )}
@@ -893,6 +1067,7 @@ export default function CheckInPage() {
             )}
           </p>
         </div>
+        <TaskColorLegend />
       </div>
 
       {employeeLoading || supervisorLoading ? (
@@ -1020,6 +1195,17 @@ export default function CheckInPage() {
               </div>
             </div>
           </div>
+
+          {!isManagerMode && (
+            <WeeklySubmissionPanel
+              summary={poolSummary}
+              selectedCount={validSelectedTaskIds.size}
+              alreadySubmitted={alreadySubmitted}
+              loading={poolSummaryLoading}
+              submitting={submittingWeeklyTasks}
+              onSubmit={handleWeeklySubmission}
+            />
+          )}
 
           {isManagerMode ? (
             <div className="flex-1 flex flex-col">
@@ -1249,12 +1435,18 @@ export default function CheckInPage() {
                 endDate={new Date(currentSession.weekEndDate)}
                 searchQuery={searchQuery}
                 onRefetch={() => {
+                  console.log("🔄 [CHECKIN PAGE] onRefetch triggered from CheckInTable");
+                  console.log("🔄 [CHECKIN PAGE] Calling refetchAll and refetchTasks...");
                   refetchAll();
                   refetchTasks();
+                  refetchPoolSummary();
                 }}
                 onEditTask={handleEditTask}
                 filters={filters}
                 isEditable={true}
+                isSelectionEnabled={!alreadySubmitted}
+                selectedTaskIds={validSelectedTaskIds}
+                onSelectionChange={handleTaskSelectionChange}
               />
 
               {/* Add Mid Week Task Button */}
@@ -1284,6 +1476,7 @@ export default function CheckInPage() {
       <AddTaskDialog
         open={isAddTaskOpen}
         onOpenChange={(open) => {
+          console.log("🔔 [CHECKIN PAGE] AddTaskDialog open state changed:", open);
           setIsAddTaskOpen(open);
           if (!open) {
             setEditingTask(null);
@@ -1291,8 +1484,15 @@ export default function CheckInPage() {
           }
         }}
         onSuccess={() => {
+          console.log("🎯 [CHECKIN PAGE] Task mutation success callback triggered");
+          console.log("🔄 [CHECKIN PAGE] Calling refetchAll()...");
           refetchAll();
+          console.log("🔄 [CHECKIN PAGE] Calling refetchTasks()...");
           refetchTasks();
+          if (!isManagerMode) {
+            refetchPoolSummary();
+          }
+          console.log("✅ [CHECKIN PAGE] All refetch calls completed");
           setIsAddTaskOpen(false);
           setEditingTask(null);
           setTargetSessionId(null);
