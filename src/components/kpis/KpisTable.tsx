@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { type Kpi, useKpiMutations } from "@/hooks/kpis/useKpis";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,18 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableActions,
+  tableIconButtonClassName,
 } from "@/components/ui/table";
+import {
+  DataTableCard,
+  DataTableCardActions,
+  DataTableCardHeader,
+  DataTableCardMeta,
+  DataTableCardMetaRow,
+  DataTableCards,
+  DataTableDesktop,
+} from "@/components/ui/responsive-table";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,14 +48,14 @@ import {
   Target,
   Loader2,
   TrendingUp,
-  TrendingDown,
-  Minus,
   UserPlus,
 } from "lucide-react";
 import { CreateKpiDialog } from "@/components/kpis/CreateKpiDialog";
 import KpiAssignmentDialog from "@/components/kpis/KpiAssignmentDialog";
 import { KpiModeBadge } from "@/components/kpis/KpiModeBadge";
 import { useSelectedStrategicPeriod } from "@/stores/strategicPeriodStore";
+import { SortableFilterableHeader } from "@/components/ui/sortable-filterable-header";
+import { useTableColumnControls } from "@/hooks/table/useTableColumnControls";
 
 interface KpisTableProps {
   kpis: Kpi[];
@@ -90,6 +101,48 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
   const [editKpi, setEditKpi] = useState<Kpi | null>(null);
   const [assignKpi, setAssignKpi] = useState<Kpi | null>(null);
 
+  const columns = useMemo(
+    () => [
+      { id: "name", accessor: (kpi: Kpi) => kpi.name },
+      {
+        id: "kpiType",
+        accessor: (kpi: Kpi) => kpi.kpiType,
+        filterFn: (kpi: Kpi, value: string) => kpi.kpiType === value,
+      },
+      {
+        id: "kpiMode",
+        accessor: (kpi: Kpi) => kpi.kpiMode ?? "",
+        filterFn: (kpi: Kpi, value: string) => (kpi.kpiMode ?? "") === value,
+      },
+      {
+        id: "objective",
+        accessor: (kpi: Kpi) => kpi.objective?.title ?? "",
+      },
+      {
+        id: "target",
+        accessor: (kpi: Kpi) => kpi.assignedTargetValue ?? kpi.targetValue,
+      },
+      {
+        id: "frequency",
+        accessor: (kpi: Kpi) => kpi.frequency,
+        filterFn: (kpi: Kpi, value: string) => kpi.frequency === value,
+      },
+      {
+        id: "status",
+        accessor: (kpi: Kpi) =>
+          kpi.status ?? (kpi.isActive ? "ACTIVE" : "INACTIVE"),
+        filterFn: (kpi: Kpi, value: string) =>
+          (kpi.status ?? (kpi.isActive ? "ACTIVE" : "INACTIVE")) === value,
+      },
+    ],
+    [],
+  );
+
+  const { processedRows, getHeaderProps } = useTableColumnControls({
+    rows: kpis,
+    columns,
+  });
+
   const handleDelete = async () => {
     if (!deleteKpiItem) return;
     try {
@@ -130,22 +183,85 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
 
   return (
     <>
-      <div className="bg-white dark:bg-[#18181b] rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
-        <Table>
+      <DataTableDesktop className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-[#18181b]">
+        <Table stickyFirstColumn>
           <TableHeader>
             <TableRow className="bg-gray-50 dark:bg-gray-900/50">
-              <TableHead className="font-semibold">KPI Name</TableHead>
-              <TableHead className="font-semibold">Type</TableHead>
-              <TableHead className="font-semibold">Mode</TableHead>
-              <TableHead className="font-semibold">Objective</TableHead>
-              <TableHead className="font-semibold">Target</TableHead>
-              <TableHead className="font-semibold">Frequency</TableHead>
-              <TableHead className="font-semibold">Status</TableHead>
-              <TableHead className="font-semibold w-[50px]" />
+              <TableHead className="font-semibold">
+                <SortableFilterableHeader label="KPI Name" {...getHeaderProps("name")} />
+              </TableHead>
+              <TableHead className="font-semibold">
+                <SortableFilterableHeader
+                  label="Type"
+                  filterType="select"
+                  filterOptions={Object.entries(kpiTypeConfig).map(([value, conf]) => ({
+                    value,
+                    label: conf.label,
+                  }))}
+                  {...getHeaderProps("kpiType")}
+                />
+              </TableHead>
+              <TableHead className="font-semibold">
+                <SortableFilterableHeader
+                  label="Mode"
+                  filterType="select"
+                  filterOptions={[
+                    { value: "DIRECT", label: "Direct" },
+                    { value: "SHARED", label: "Shared" },
+                    { value: "HYBRID", label: "Hybrid" },
+                    { value: "CASCADING", label: "Cascading" },
+                  ]}
+                  {...getHeaderProps("kpiMode")}
+                />
+              </TableHead>
+              <TableHead className="font-semibold">
+                <SortableFilterableHeader label="Objective" {...getHeaderProps("objective")} />
+              </TableHead>
+              <TableHead className="font-semibold">
+                <SortableFilterableHeader
+                  label="Target"
+                  filterable={false}
+                  {...getHeaderProps("target")}
+                />
+              </TableHead>
+              <TableHead className="font-semibold">
+                <SortableFilterableHeader
+                  label="Frequency"
+                  filterType="select"
+                  filterOptions={Object.entries(frequencyLabel).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                  {...getHeaderProps("frequency")}
+                />
+              </TableHead>
+              <TableHead className="font-semibold">
+                <SortableFilterableHeader
+                  label="Status"
+                  filterType="select"
+                  filterOptions={[
+                    ...Object.entries(statusConfig).map(([value, conf]) => ({
+                      value,
+                      label: conf.label,
+                    })),
+                    { value: "ACTIVE", label: "Active" },
+                    { value: "INACTIVE", label: "Inactive" },
+                  ]}
+                  {...getHeaderProps("status")}
+                />
+              </TableHead>
+              <TableHead className="font-semibold w-[50px] sticky right-0 bg-background/95 backdrop-blur-sm z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]" />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {kpis.map((kpi) => {
+            {processedRows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">
+                  No KPIs match the current filters.
+                </TableCell>
+              </TableRow>
+            ) : (
+            processedRows.map((kpi) => {
               const typeConf = kpiTypeConfig[kpi.kpiType] ?? { label: kpi.kpiType, className: "bg-gray-100 text-gray-600" };
               const statusConf = kpi.status ? (statusConfig[kpi.status] ?? { label: kpi.status, className: "bg-gray-100 text-gray-600" }) : null;
               const unitLabel = measurementUnitLabel[kpi.measurementUnit] ?? kpi.measurementUnit;
@@ -156,7 +272,6 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
                   className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900/30 transition-colors"
                   onClick={() => router.push(`/dashboard/kpis/${kpi.kpiId}`)}
                 >
-                  {/* Name */}
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0">
@@ -175,14 +290,12 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
                     </div>
                   </TableCell>
 
-                  {/* Type */}
                   <TableCell>
                     <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${typeConf.className}`}>
                       {typeConf.label}
                     </span>
                   </TableCell>
 
-                  {/* Mode */}
                   <TableCell>
                     <div className="flex flex-col gap-1">
                       <KpiModeBadge mode={kpi.kpiMode as any} size="sm" />
@@ -194,7 +307,6 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
                     </div>
                   </TableCell>
 
-                  {/* Objective */}
                   <TableCell>
                     {kpi.objective ? (
                       <div className="max-w-[180px]">
@@ -210,7 +322,6 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
                     )}
                   </TableCell>
 
-                  {/* Target */}
                   <TableCell>
                     <div className="flex items-center gap-1">
                       <TrendingUp className="w-3.5 h-3.5 text-green-500 flex-shrink-0" />
@@ -224,14 +335,12 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
                     )}
                   </TableCell>
 
-                  {/* Frequency */}
                   <TableCell>
                     <span className="text-sm text-gray-600 dark:text-gray-400">
                       {frequencyLabel[kpi.frequency] ?? kpi.frequency}
                     </span>
                   </TableCell>
 
-                  {/* Status */}
                   <TableCell>
                     {statusConf ? (
                       <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${statusConf.className}`}>
@@ -244,11 +353,10 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
                     )}
                   </TableCell>
 
-                  {/* Actions */}
-                  <TableCell>
+                  <TableActions className="sticky right-0 bg-background/95 backdrop-blur-sm z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                        <Button variant="ghost" size="icon" className="h-8 w-8">
+                        <Button variant="ghost" size="icon" className={tableIconButtonClassName}>
                           <MoreHorizontal className="h-4 w-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -276,7 +384,7 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
                           }}
                           disabled={!selectedPeriod || (kpi as any).kpiMode === "DIRECT"}
                         >
-                          <UserPlus className="mr-2 h-4 w-4" /> 
+                          <UserPlus className="mr-2 h-4 w-4" />
                           {(kpi as any).kpiMode === "DIRECT" ? "Assign (DIRECT mode)" : "Assign"}
                         </DropdownMenuItem>
                         <DropdownMenuItem
@@ -290,13 +398,123 @@ export default function KpisTable({ kpis, loading, organizationId }: KpisTablePr
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
-                  </TableCell>
+                  </TableActions>
                 </TableRow>
               );
-            })}
+            })
+            )}
           </TableBody>
         </Table>
-      </div>
+      </DataTableDesktop>
+
+      <DataTableCards>
+        {processedRows.map((kpi) => {
+          const typeConf = kpiTypeConfig[kpi.kpiType] ?? { label: kpi.kpiType, className: "bg-gray-100 text-gray-600" };
+          const statusConf = kpi.status ? (statusConfig[kpi.status] ?? { label: kpi.status, className: "bg-gray-100 text-gray-600" }) : null;
+          const unitLabel = measurementUnitLabel[kpi.measurementUnit] ?? kpi.measurementUnit;
+
+          return (
+            <DataTableCard
+              key={kpi.kpiId}
+              className="cursor-pointer"
+              onClick={() => router.push(`/dashboard/kpis/${kpi.kpiId}`)}
+            >
+              <DataTableCardHeader>
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/30">
+                    <Target className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="line-clamp-2 font-medium text-foreground">
+                      {kpi.name}
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      <span className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-medium ${typeConf.className}`}>
+                        {typeConf.label}
+                      </span>
+                      {statusConf && (
+                        <span className={`inline-flex items-center rounded px-2 py-0.5 text-xs font-medium ${statusConf.className}`}>
+                          {statusConf.label}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                    <Button variant="ghost" size="icon" className={tableIconButtonClassName}>
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        router.push(`/dashboard/kpis/${kpi.kpiId}`);
+                      }}
+                    >
+                      <Eye className="mr-2 h-4 w-4" /> View Details
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditKpi(kpi);
+                      }}
+                    >
+                      <Pencil className="mr-2 h-4 w-4" /> Edit
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAssignKpi(kpi);
+                      }}
+                      disabled={!selectedPeriod || (kpi as any).kpiMode === "DIRECT"}
+                    >
+                      <UserPlus className="mr-2 h-4 w-4" /> Assign
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="text-red-600"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteKpiItem(kpi);
+                      }}
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" /> Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </DataTableCardHeader>
+              <DataTableCardMeta>
+                <DataTableCardMetaRow label="Mode">
+                  <KpiModeBadge mode={kpi.kpiMode as any} size="sm" />
+                </DataTableCardMetaRow>
+                <DataTableCardMetaRow label="Objective">
+                  {kpi.objective?.title ?? "—"}
+                </DataTableCardMetaRow>
+                <DataTableCardMetaRow label="Target">
+                  {kpi.assignedTargetValue ?? kpi.targetValue} {unitLabel}
+                </DataTableCardMetaRow>
+                <DataTableCardMetaRow label="Frequency">
+                  {frequencyLabel[kpi.frequency] ?? kpi.frequency}
+                </DataTableCardMetaRow>
+              </DataTableCardMeta>
+              <DataTableCardActions className="justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9 touch-manipulation"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    router.push(`/dashboard/kpis/${kpi.kpiId}`);
+                  }}
+                >
+                  View
+                </Button>
+              </DataTableCardActions>
+            </DataTableCard>
+          );
+        })}
+      </DataTableCards>
 
       {/* Edit Dialog */}
       {editKpi && (

@@ -1,7 +1,6 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAuth } from "@/hooks/auth/useAuth";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
 import {
   Network,
@@ -13,11 +12,12 @@ import {
   User,
   Users,
 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery } from "@apollo/client";
-import { GET_TOTAL_SCORECARD_SCORE } from "@/lib/graphql/queries/kpi-scorecard";
+import { GET_REALTIME_DIVISION_SCORECARD } from "@/lib/graphql/queries/kpi-scorecard";
 import { GET_DIVISIONS } from "@/lib/graphql/queries/divisions";
 import { GET_STRATEGIC_PERIODS } from "@/lib/graphql/queries/strategicPeriods";
+import { useStrategicPeriodStore } from "@/stores";
 import {
   Select,
   SelectContent,
@@ -29,7 +29,10 @@ import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { KpiModeBadge } from "@/components/kpis/KpiModeBadge";
 import { QuarterPerformanceCell } from "./QuarterPerformanceCell";
+import { stickyFirstColumnTableClassName } from "@/components/ui/table";
 import type { KpiQuarterPlan, KpiQuarterResult } from "@/types/graphql";
+import { SortableFilterableHeader } from "@/components/ui/sortable-filterable-header";
+import { useTableColumnControls } from "@/hooks/table/useTableColumnControls";
 
 interface KpiScore {
   aggregatedKpiScoreId: string;
@@ -44,6 +47,10 @@ interface KpiScore {
   };
   level: string;
   actualValue: number;
+  actualAvailable?: boolean;
+  resultAvailable?: boolean;
+  isNotDue?: boolean;
+  reportingBasis?: string;
   targetValue: number;
   weight: number;
   cap: number;
@@ -68,12 +75,19 @@ interface ScorecardData {
 
 export default function DivisionScorecard({
   capFinalScore = false,
+  scopeDivisionId,
+  scopeDivisionName,
 }: {
   capFinalScore?: boolean;
+  scopeDivisionId?: string;
+  scopeDivisionName?: string;
 }) {
-  const { user } = useAuth();
   const { can } = usePermissions();
   const canReadAll = can("evaluations:read_all");
+  const canViewScorecard = canReadAll || Boolean(scopeDivisionId);
+
+  // Use the global strategic period store instead of local state
+  const globalSelectedPeriod = useStrategicPeriodStore((state) => state.selectedPeriod);
 
   const [selectedDivisionId, setSelectedDivisionId] = useState<string>("");
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
@@ -86,12 +100,18 @@ export default function DivisionScorecard({
   const periods = periodsData?.strategicPeriods?.items || [];
   const activePeriod = periods.find((p: any) => p.isActive);
 
-  // Set active period as default
+  // Set period from global store, then fall back to active period
   useEffect(() => {
+    // Use the global store's selected period (same as Dashboard)
+    if (globalSelectedPeriod && globalSelectedPeriod.strategicPeriodId !== selectedPeriodId) {
+      setSelectedPeriodId(globalSelectedPeriod.strategicPeriodId);
+      return;
+    }
+
     if (activePeriod && !selectedPeriodId) {
       setSelectedPeriodId(activePeriod.strategicPeriodId);
     }
-  }, [activePeriod, selectedPeriodId]);
+  }, [activePeriod, selectedPeriodId, globalSelectedPeriod]);
 
   // Fetch divisions
   const { data: divisionsData } = useQuery(GET_DIVISIONS, {
@@ -100,66 +120,103 @@ export default function DivisionScorecard({
 
   const divisions = divisionsData?.divisions?.items || [];
 
-  // Set first division as default
+  // Administrators may switch divisions. A director uses the selected
+  // authenticated unit directly rather than copying it into local state.
   useEffect(() => {
-    if (divisions.length > 0 && !selectedDivisionId) {
+    if (!scopeDivisionId && divisions.length > 0 && !selectedDivisionId) {
       setSelectedDivisionId(divisions[0].divisionId);
     }
-  }, [divisions, selectedDivisionId]);
+  }, [divisions, selectedDivisionId, scopeDivisionId]);
+
+  const effectiveDivisionId = scopeDivisionId || selectedDivisionId;
 
   // Fetch scorecard data
-  const { data: scorecardData, loading: scorecardLoading } = useQuery(
-    GET_TOTAL_SCORECARD_SCORE,
-    {
+  const {
+    data: scorecardData,
+    loading: scorecardLoading,
+    error: scorecardError,
+  } = useQuery(GET_REALTIME_DIVISION_SCORECARD, {
       variables: {
-        level: "DIVISION",
-        entityId: selectedDivisionId,
+        divisionId: effectiveDivisionId,
         periodId: selectedPeriodId,
         capFinalScore,
       },
-      skip: !selectedDivisionId || !selectedPeriodId,
-      fetchPolicy: "network-only",
-    },
-  );
+      skip: !effectiveDivisionId || !selectedPeriodId,
+      fetchPolicy: "cache-and-network",
+      nextFetchPolicy: "cache-first",
+  });
 
   const scorecard: ScorecardData | undefined =
-    scorecardData?.totalScorecardScore;
+    scorecardData?.realtimeDivisionScorecard;
 
-  const getAchievementColor = (rate: number): string => {
-    if (rate >= 1.0) return "text-green-600";
-    if (rate >= 0.75) return "text-blue-600";
-    if (rate >= 0.6) return "text-yellow-600";
+  const scorecardColumns = useMemo(
+    () => [
+      { id: "name", accessor: (row: KpiScore) => row.kpi.name },
+      {
+        id: "mode",
+        accessor: (row: KpiScore) => row.kpi.kpiMode || "AGGREGATED",
+        filterFn: (row: KpiScore, value: string) =>
+          (row.kpi.kpiMode || "AGGREGATED") === value,
+      },
+      { id: "actual", accessor: (row: KpiScore) => row.actualValue },
+      { id: "target", accessor: (row: KpiScore) => row.targetValue },
+      { id: "achievement", accessor: (row: KpiScore) => row.achievementRate },
+      { id: "weight", accessor: (row: KpiScore) => row.weight },
+      { id: "cap", accessor: (row: KpiScore) => row.cap },
+      { id: "score", accessor: (row: KpiScore) => row.score },
+    ],
+    [],
+  );
+
+  const { processedRows: kpiScoreRows, getHeaderProps } =
+    useTableColumnControls({
+      rows: scorecard?.kpiScores ?? [],
+      columns: scorecardColumns,
+    });
+
+  const getAchievementColor = (rate: number | null | undefined): string => {
+    if (rate === null || rate === undefined || isNaN(Number(rate))) return "text-muted-foreground";
+    const val = Number(rate);
+    if (val >= 1.0) return "text-green-600";
+    if (val >= 0.75) return "text-blue-600";
+    if (val >= 0.6) return "text-yellow-600";
     return "text-red-600";
   };
 
   const getAchievementBadge = (
-    rate: number,
+    rate: number | null | undefined,
   ): { label: string; variant: any } => {
-    if (rate >= 1.3)
+    if (rate === null || rate === undefined || isNaN(Number(rate))) {
+      return { label: "Pending", variant: "outline" };
+    }
+    const val = Number(rate);
+    if (val >= 1.3)
       return { label: "Exceeds Expectations", variant: "default" };
-    if (rate >= 1.0)
+    if (val >= 1.0)
       return { label: "Meets Expectations", variant: "secondary" };
-    if (rate >= 0.75) return { label: "Needs Improvement", variant: "outline" };
+    if (val >= 0.75) return { label: "Needs Improvement", variant: "outline" };
     return { label: "Below Expectations", variant: "destructive" };
   };
 
-  const formatNumber = (num: number): string => {
-    return num.toFixed(2);
+  const formatNumber = (num: number | null | undefined): string => {
+    if (num === null || num === undefined || isNaN(Number(num))) return "0.00";
+    return Number(num).toFixed(2);
   };
 
-  const formatPercentage = (num: number): string => {
-    return `${(num * 100).toFixed(1)}%`;
+  const formatPercentage = (num: number | null | undefined): string => {
+    if (num === null || num === undefined || isNaN(Number(num))) return "0.0%";
+    return `${(Number(num) * 100).toFixed(1)}%`;
   };
 
   const selectedDivision = divisions.find(
-    (d: any) => d.divisionId === selectedDivisionId,
+    (d: any) => d.divisionId === effectiveDivisionId,
   );
 
   const selectedPeriod = periods.find(
     (p: any) => p.strategicPeriodId === selectedPeriodId,
   );
 
-  if (!canReadAll) {
+  if (!canViewScorecard) {
     return (
       <Card>
         <CardContent className="p-6">
@@ -175,16 +232,16 @@ export default function DivisionScorecard({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
             Division KPI Scorecard
           </h2>
-          <p className="text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Track division-level KPI performance
           </p>
         </div>
-        <Network className="h-8 w-8 text-primary" />
+        <Network className="hidden h-8 w-8 shrink-0 text-primary sm:block" />
       </div>
 
       {/* Filters */}
@@ -194,21 +251,27 @@ export default function DivisionScorecard({
             {/* Division Selector */}
             <div>
               <label className="text-sm font-medium mb-2 block">Division</label>
-              <Select
-                value={selectedDivisionId}
-                onValueChange={setSelectedDivisionId}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select division" />
-                </SelectTrigger>
-                <SelectContent>
-                  {divisions.map((div: any) => (
-                    <SelectItem key={div.divisionId} value={div.divisionId}>
-                      {div.name} ({div.departments?.length || 0} departments)
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {scopeDivisionId ? (
+                <div className="flex h-10 items-center rounded-md border bg-muted/30 px-3 text-sm">
+                  {scopeDivisionName || selectedDivision?.name || "My division"}
+                </div>
+              ) : (
+                <Select
+                  value={selectedDivisionId}
+                  onValueChange={setSelectedDivisionId}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select division" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {divisions.map((div: any) => (
+                      <SelectItem key={div.divisionId} value={div.divisionId}>
+                        {div.name} ({div.departments?.length || 0} departments)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             {/* Period Selector */}
@@ -248,8 +311,20 @@ export default function DivisionScorecard({
         </Card>
       )}
 
+      {!scorecardLoading && scorecardError && (
+        <Card>
+          <CardContent className="p-12 text-center">
+            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
+            <p className="font-medium">Division scorecard is unavailable.</p>
+            <p className="text-sm text-muted-foreground mt-2">
+              {scorecardError.message}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
       {/* No Data State */}
-      {!scorecardLoading && !scorecard && selectedPeriodId && (
+      {!scorecardLoading && !scorecardError && !scorecard && selectedPeriodId && (
         <Card>
           <CardContent className="p-12 text-center">
             <AlertCircle className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
@@ -286,7 +361,9 @@ export default function DivisionScorecard({
                 </p>
                 <Progress
                   value={
-                    (scorecard.totalScore / scorecard.maxPossibleScore) * 100
+                    scorecard.maxPossibleScore
+                      ? ((scorecard.totalScore ?? 0) / scorecard.maxPossibleScore) * 100
+                      : 0
                   }
                   className="mt-2"
                 />
@@ -356,39 +433,95 @@ export default function DivisionScorecard({
               <CardTitle>Division KPI Performance Details</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full">
+              <div className="overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]">
+                <table className={`w-full min-w-[900px] ${stickyFirstColumnTableClassName}`}>
                   <thead>
                     <tr className="border-b">
-                      <th className="text-left p-3 font-medium">KPI Name</th>
-                      <th className="text-center p-3 font-medium">Mode</th>
-                      <th className="text-center p-3 font-medium">
+                      <th className="text-left p-3 font-medium min-w-[180px]">
+                        <SortableFilterableHeader
+                          label="KPI Name"
+                          {...getHeaderProps("name")}
+                        />
+                      </th>
+                      <th className="text-center p-3 font-medium min-w-[110px]">
+                        <SortableFilterableHeader
+                          label="Mode"
+                          align="center"
+                          filterType="select"
+                          filterOptions={[
+                            { value: "AGGREGATED", label: "Aggregated" },
+                            { value: "DIRECT", label: "Direct" },
+                            { value: "HYBRID", label: "Hybrid" },
+                            { value: "SHARED", label: "Shared" },
+                          ]}
+                          {...getHeaderProps("mode")}
+                        />
+                      </th>
+                      <th className="text-center p-3 font-medium min-w-[220px]">
                         Quarterly Performance
                       </th>
                       <th className="text-right p-3 font-medium">
-                        Actual (Aggregated)
+                        <SortableFilterableHeader
+                          label="Actual (Aggregated)"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("actual")}
+                        />
                       </th>
-                      <th className="text-right p-3 font-medium">Target</th>
                       <th className="text-right p-3 font-medium">
-                        Achievement
+                        <SortableFilterableHeader
+                          label="Target"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("target")}
+                        />
                       </th>
-                      <th className="text-right p-3 font-medium">Weight</th>
-                      <th className="text-right p-3 font-medium">Cap</th>
-                      <th className="text-right p-3 font-medium">Score</th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Achievement"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("achievement")}
+                        />
+                      </th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Weight"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("weight")}
+                        />
+                      </th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Cap"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("cap")}
+                        />
+                      </th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Score"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("score")}
+                        />
+                      </th>
                       <th className="text-right p-3 font-medium">Progress</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {scorecard.kpiScores.map((kpiScore) => {
-                      const achievementPercent = kpiScore.achievementRate * 100;
+                    {kpiScoreRows.map((kpiScore) => {
+                      const achievementPercent = (kpiScore.achievementRate ?? 0) * 100;
                       const badge = getAchievementBadge(
                         kpiScore.achievementRate,
                       );
-                      const kpiMode = kpiScore.kpi.kpiMode || "AGGREGATED";
+                      const kpiMode = kpiScore.kpi?.kpiMode || "AGGREGATED";
                       const hasHybridBreakdown =
                         kpiMode === "HYBRID" &&
-                        kpiScore.managerActual !== undefined &&
-                        kpiScore.teamActual !== undefined;
+                        kpiScore.managerActual != null &&
+                        kpiScore.teamActual != null;
 
                       return (
                         <tr
@@ -397,8 +530,8 @@ export default function DivisionScorecard({
                         >
                           <td className="p-3">
                             <div>
-                              <p className="font-medium">{kpiScore.kpi.name}</p>
-                              {kpiScore.kpi.description && (
+                              <p className="font-medium">{kpiScore.kpi?.name}</p>
+                              {kpiScore.kpi?.description && (
                                 <p className="text-xs text-muted-foreground">
                                   {kpiScore.kpi.description}
                                 </p>
@@ -419,7 +552,7 @@ export default function DivisionScorecard({
                                 </p>
                               )}
                               {kpiMode === "HYBRID" &&
-                                kpiScore.kpi.managerRetentionPercent && (
+                                kpiScore.kpi?.managerRetentionPercent != null && (
                                   <p className="text-xs text-muted-foreground">
                                     {kpiScore.kpi.managerRetentionPercent}% mgr
                                     /{" "}
@@ -436,10 +569,9 @@ export default function DivisionScorecard({
                                     Div Head:
                                   </span>
                                   <span className="font-medium">
-                                    {formatNumber(kpiScore.managerActual!)} /{" "}
-                                    {formatNumber(kpiScore.managerTarget!)}
-                                    {kpiScore.managerAchievementRate !==
-                                      undefined && (
+                                    {formatNumber(kpiScore.managerActual)} /{" "}
+                                    {formatNumber(kpiScore.managerTarget)}
+                                    {kpiScore.managerAchievementRate != null && (
                                       <span
                                         className={`ml-1 ${getAchievementColor(kpiScore.managerAchievementRate)}`}
                                       >
@@ -458,10 +590,9 @@ export default function DivisionScorecard({
                                     Departments:
                                   </span>
                                   <span className="font-medium">
-                                    {formatNumber(kpiScore.teamActual!)} /{" "}
-                                    {formatNumber(kpiScore.teamTarget!)}
-                                    {kpiScore.teamAchievementRate !==
-                                      undefined && (
+                                    {formatNumber(kpiScore.teamActual)} /{" "}
+                                    {formatNumber(kpiScore.teamTarget)}
+                                    {kpiScore.teamAchievementRate != null && (
                                       <span
                                         className={`ml-1 ${getAchievementColor(kpiScore.teamAchievementRate)}`}
                                       >
@@ -479,24 +610,38 @@ export default function DivisionScorecard({
                           </td>
                           <td className="p-3">
                             <QuarterPerformanceCell
-                              kpiId={kpiScore.kpi.kpiId}
-                              plans={kpiScore.kpi.quarterPlans}
-                              results={kpiScore.kpi.quarterResults}
+                              kpiId={kpiScore.kpi?.kpiId}
+                              plans={kpiScore.kpi?.quarterPlans}
+                              results={kpiScore.kpi?.quarterResults}
                             />
                           </td>
                           <td className="text-right p-3 font-medium">
-                            {formatNumber(kpiScore.actualValue)}
-                            <p className="text-xs text-muted-foreground">
-                              (from departments)
-                            </p>
+                            {kpiScore.isNotDue
+                              ? "Not due"
+                              : kpiScore.actualAvailable
+                                ? formatNumber(kpiScore.actualValue)
+                                : "—"}
+                            {!kpiScore.isNotDue && kpiScore.actualAvailable && (
+                              <p className="text-xs text-muted-foreground">
+                                (from departments)
+                              </p>
+                            )}
                           </td>
                           <td className="text-right p-3">
                             {formatNumber(kpiScore.targetValue)}
                           </td>
                           <td
-                            className={`text-right p-3 font-medium ${getAchievementColor(kpiScore.achievementRate)}`}
+                            className={`text-right p-3 font-medium ${
+                              kpiScore.resultAvailable
+                                ? getAchievementColor(kpiScore.achievementRate)
+                                : "text-muted-foreground"
+                            }`}
                           >
-                            {formatPercentage(kpiScore.achievementRate)}
+                            {kpiScore.isNotDue
+                              ? "Not due"
+                              : kpiScore.resultAvailable
+                                ? formatPercentage(kpiScore.achievementRate)
+                                : "Awaiting result"}
                           </td>
                           <td className="text-right p-3">
                             {formatNumber(kpiScore.weight)}%
@@ -505,10 +650,15 @@ export default function DivisionScorecard({
                             {formatPercentage(kpiScore.cap)}
                           </td>
                           <td className="text-right p-3 font-bold text-primary">
-                            {formatNumber(kpiScore.score)}%
+                            {kpiScore.isNotDue
+                              ? "Not due"
+                              : kpiScore.resultAvailable
+                                ? `${formatNumber(kpiScore.score)}%`
+                                : "—"}
                           </td>
                           <td className="text-right p-3">
-                            <div className="flex items-center justify-end gap-2">
+                            {kpiScore.resultAvailable && !kpiScore.isNotDue ? (
+                              <div className="flex items-center justify-end gap-2">
                               <Progress
                                 value={Math.min(achievementPercent, 100)}
                                 className="w-20"
@@ -516,7 +666,12 @@ export default function DivisionScorecard({
                               <span className="text-xs text-muted-foreground w-12">
                                 {formatNumber(achievementPercent)}%
                               </span>
-                            </div>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">
+                                {kpiScore.isNotDue ? "Not due" : "Awaiting result"}
+                              </span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -531,10 +686,10 @@ export default function DivisionScorecard({
                       </td>
                       <td className="text-right p-3">
                         <Badge
-                          {...getAchievementBadge(scorecard.totalScore / 100)}
+                          {...getAchievementBadge((scorecard.totalScore ?? 0) / 100)}
                         >
                           {
-                            getAchievementBadge(scorecard.totalScore / 100)
+                            getAchievementBadge((scorecard.totalScore ?? 0) / 100)
                               .label
                           }
                         </Badge>

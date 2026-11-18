@@ -1,25 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useState, useMemo } from "react";
-import { useQuery, useMutation } from "@apollo/client";
+import { useCallback, useEffect, useState, useMemo, useRef } from "react";
+import { useQuery, useMutation, useApolloClient } from "@apollo/client";
 import {
   GET_CHECKINOUT_SESSIONS,
+  GET_CHECKINOUT_SESSION,
   GET_CHECKINOUT_TASKS,
+  GET_CHECKINOUT_TASK,
   GET_TASK_POOL_SUMMARY,
 } from "@/lib/graphql/queries/checkins";
 import {
   CREATE_CHECKINOUT_SESSION,
+  SUBMIT_TASK_FOR_PLANNING_APPROVAL,
   SUBMIT_WEEKLY_TASKS,
 } from "@/lib/graphql/mutations/checkins";
-import { GET_ME } from "@/lib/graphql/queries/auth";
+import { useAuthStore } from "@/stores";
 import { CheckInTable } from "@/components/checkin/CheckInTable";
 import { AddTaskDialog } from "@/components/checkin/AddTaskDialog";
 import { FilterDialog, FilterState } from "@/components/checkin/FilterDialog";
 import CreateSessionDialog from "@/components/checkin/CreateSessionDialog";
 import SessionListView from "@/components/checkin/SessionListView";
+import SyncButton from "@/components/shared/SyncButton";
 import { TaskColorLegend } from "@/components/checkin/TaskColorLegend";
 import { WeeklySubmissionPanel } from "@/components/checkin/WeeklySubmissionPanel";
-import { canSubmitWeeklyTasks } from "@/components/checkin/weekly-submission";
+import { ScheduleCalendar } from "@/components/checkin/ScheduleCalendar";
+import { TaskPlanningApprovalQueue } from "@/components/checkin/TaskPlanningApprovalQueue";
+import {
+  canSubmitWeeklyTasks,
+  getBulkDraftTaskIds,
+  isOfficialTaskStatus,
+} from "@/components/checkin/weekly-submission";
+import { upsertCheckinTask } from "@/components/checkin/checkin-cache";
+import {
+  summarizeTaskTypes,
+  type TaskTypeSummary,
+} from "@/components/checkin/task-summary";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -49,9 +64,14 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import {
   getCheckinoutSessionWeekKey,
+  getSuperAdminCheckinoutSessions,
   groupCheckinoutSessionsByWeek,
   type CheckinoutSessionLike,
 } from "@/utils/checkin-session-groups";
+import {
+  deduplicateCheckinoutSessions,
+  isClosedCheckinoutSession,
+} from "@/utils/checkin-session-history";
 
 // Helper function to map backend task to frontend format
 const mapTaskToFrontend = (task: any) => ({
@@ -77,14 +97,23 @@ const mapTaskToFrontend = (task: any) => ({
   isSelfDevComplete:
     task.taskLinkType === "SELF_DEVELOPMENT_FULFILLED",
   submissionStatus: task.submissionStatus,
+  planningRevision: task.planningRevision ?? 0,
+  planningReviewHistory: task.planningReviewHistory || [],
+  logbookStatus: task.logbookStatus || null,
   submittedAt: task.submittedAt || null,
   submissionBatchId: task.submissionBatchId || null,
   isCollaborativeTask: task.isCollaborativeTask || false,
   collaborationRequestId: task.collaborationRequestId || null,
   createdAt: task.createdAt,
-  isMidWeekTask: false,
+  sessionId: task.session?.checkinoutSessionId || null,
+  isMidWeekTask: Boolean(task.isMidWeekTask),
   achievedDescription: task.achievedDescription || "",
   nextSteps: task.nextSteps || "",
+  carryoverRootTaskId: task.carryoverRootTaskId || null,
+  carryoverPredecessorTaskId: task.carryoverPredecessorTaskId || null,
+  carryoverGeneration: task.carryoverGeneration ?? 0,
+  isCarryoverOverdue: Boolean(task.isCarryoverOverdue),
+  carryoverEscalatedAt: task.carryoverEscalatedAt || null,
 });
 
 function EmployeeTaskCard({
@@ -108,17 +137,10 @@ function EmployeeTaskCard({
       limit: 100,
       page: 1,
     },
-    skip: !session.checkinoutSessionId,
-    fetchPolicy: "network-only", // Force network request, bypass cache
-    onCompleted: (data) => {
-      console.log("📥 [EMPLOYEE CARD] Tasks query completed for session:", session.checkinoutSessionId);
-      console.log("📥 [EMPLOYEE CARD] Fetched tasks count:", data?.checkinoutTasks?.items?.length || 0);
-      console.log("📥 [EMPLOYEE CARD] Tasks data:", data?.checkinoutTasks?.items);
-    },
-    onError: (error) => {
-      console.error("❌ [EMPLOYEE CARD] Tasks query error for session:", session.checkinoutSessionId);
-      console.error("❌ [EMPLOYEE CARD] Error:", error);
-    },
+    // Fetch fresh tasks when card is expanded, showing cache immediately
+    skip: !session.checkinoutSessionId || !isExpanded,
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
   });
 
   const tasks = useMemo(() => {
@@ -126,24 +148,24 @@ function EmployeeTaskCard({
     return items
       .filter(
         (task: any) =>
-          task.session?.checkinoutSessionId === session.checkinoutSessionId,
+          task.session?.checkinoutSessionId === session.checkinoutSessionId &&
+          (session.employee?.employeeId === currentUser?.employeeId ||
+            isOfficialTaskStatus(task.submissionStatus)),
       )
       .map(mapTaskToFrontend);
-  }, [tasksData, session.checkinoutSessionId]);
+  }, [
+    currentUser?.employeeId,
+    session.employee?.employeeId,
+    session.checkinoutSessionId,
+    tasksData,
+  ]);
 
   useEffect(() => {
     if (!onTasksSummary || !session?.checkinoutSessionId) return;
-    const totalTasks = tasks.length;
-    const kpiMet = tasks.filter(
-      (task: any) =>
-        task.taskType === "KPI_FULFILLED" || task.checkoutStatus === "DONE",
-    ).length;
-    const kpiUnmet = totalTasks - kpiMet;
-    onTasksSummary(session.checkinoutSessionId, {
-      totalTasks,
-      kpiMet,
-      kpiUnmet,
-    });
+    onTasksSummary(
+      session.checkinoutSessionId,
+      summarizeTaskTypes(tasks),
+    );
   }, [onTasksSummary, session?.checkinoutSessionId, tasks]);
 
   const isCurrentUser =
@@ -154,7 +176,9 @@ function EmployeeTaskCard({
   // - Employees can edit/delete only their own tasks
   // - Supervisors/session creators can view team tasks but cannot edit/delete them
   // (Backend also enforces this.)
-  const canEdit = isCurrentUser; // kept for readability if needed later
+  const sessionReadOnly =
+    Boolean(session.isLocked) || isClosedCheckinoutSession(session);
+  const canEdit = isCurrentUser && !sessionReadOnly;
 
   return (
     <div
@@ -221,7 +245,11 @@ function EmployeeTaskCard({
               </span>
               <span className="w-1 h-1 rounded-full bg-gray-300 dark:bg-gray-600" />
               <span className="font-medium text-[#3838EC] dark:text-[#5B5BF7]">
-                {tasks.length} {tasks.length === 1 ? "Task" : "Tasks"}
+                {!isExpanded && !tasksData
+                  ? "View tasks"
+                  : tasksLoading
+                    ? "Loading…"
+                    : `${tasks.length} ${tasks.length === 1 ? "Task" : "Tasks"}`}
               </span>
             </div>
           </div>
@@ -235,23 +263,26 @@ function EmployeeTaskCard({
                 variant="ghost"
                 onClick={(e) => {
                   e.stopPropagation();
-                  // Check if session is locked
-                  if (session.isLocked) {
-                    toast.error("This session is locked. No tasks can be added or edited.");
+                  if (sessionReadOnly) {
+                    toast.error(
+                      isClosedCheckinoutSession(session)
+                        ? "This session is closed. Tasks can no longer be changed."
+                        : "This session is locked. No tasks can be added or edited.",
+                    );
                     return;
                   }
                   onAddTask(session.checkinoutSessionId);
                 }}
-                disabled={session.isLocked}
+                disabled={sessionReadOnly}
                 className={cn(
                   "h-9 px-3 font-bold gap-2 rounded-lg border shadow-sm",
-                  session.isLocked
+                  sessionReadOnly
                     ? "bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed"
                     : "text-[#3838EC] hover:bg-[#3838EC]/10 border-[#3838EC]/20"
                 )}
               >
                 <PlusIcon className="w-4 h-4" />
-                {session.isLocked ? "Session Locked" : "Add My Task"}
+                {sessionReadOnly ? "Session Locked" : "Add My Task"}
               </Button>
             )}
           </div>
@@ -308,6 +339,14 @@ function EmployeeTaskCard({
             )}
           </div>
 
+          <TaskPlanningApprovalQueue
+            sessionId={session.checkinoutSessionId}
+            canReview={
+              !isCurrentUser &&
+              (isManagerOfThisEmployee || currentUser?.role === "SUPER_ADMIN")
+            }
+          />
+
           <div className="p-0 overflow-x-auto">
             {tasksLoading ? (
               <div className="p-12 text-center">
@@ -348,7 +387,7 @@ function EmployeeTaskCard({
                 }}
                 onEditTask={onEditTask}
                 filters={filters}
-                isEditable={isCurrentUser}
+                isEditable={canEdit}
               />
             )}
           </div>
@@ -359,12 +398,15 @@ function EmployeeTaskCard({
 }
 
 export default function CheckInPage() {
+  const apolloClient = useApolloClient();
+  const loadingTaskEditor = useRef(false);
   const [view, setView] = useState<"list" | "detail">("list");
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
   const [targetSessionId, setTargetSessionId] = useState<string | null>(null);
   const [isAddTaskOpen, setIsAddTaskOpen] = useState(false);
+  const [addAsMidWeekTask, setAddAsMidWeekTask] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isCreateSessionOpen, setIsCreateSessionOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -373,26 +415,56 @@ export default function CheckInPage() {
     () => new Set(),
   );
   const [teamTaskSummaries, setTeamTaskSummaries] = useState<
-    Record<string, { totalTasks: number; kpiMet: number; kpiUnmet: number }>
+    Record<string, TaskTypeSummary>
   >({});
-  const handleTasksSummary = useCallback((sessionId: string, summary: any) => {
-    setTeamTaskSummaries((prev) => {
-      const existing = prev[sessionId];
-      if (
-        existing &&
-        existing.totalTasks === summary.totalTasks &&
-        existing.kpiMet === summary.kpiMet &&
-        existing.kpiUnmet === summary.kpiUnmet
-      ) {
-        return prev;
-      }
-      return { ...prev, [sessionId]: summary };
-    });
-  }, []);
+  const handleTasksSummary = useCallback(
+    (sessionId: string, summary: TaskTypeSummary) => {
+      setTeamTaskSummaries((prev) => {
+        const existing = prev[sessionId];
+        if (
+          existing &&
+          existing.totalTasks === summary.totalTasks &&
+          existing.totalKpiTasks === summary.totalKpiTasks &&
+          existing.nonKpiTasks === summary.nonKpiTasks &&
+          existing.kpiFulfilled === summary.kpiFulfilled &&
+          existing.kpiUnmet === summary.kpiUnmet &&
+          existing.overdueKpiFulfilled === summary.overdueKpiFulfilled
+        ) {
+          return prev;
+        }
+        return { ...prev, [sessionId]: summary };
+      });
+    },
+    [],
+  );
 
-  const handleEditTask = (task: any) => {
-    setEditingTask(task);
-    setIsAddTaskOpen(true);
+  const handleEditTask = async (task: any) => {
+    if (loadingTaskEditor.current) return;
+    loadingTaskEditor.current = true;
+    try {
+      // A supervisor may have returned this task to draft since the list loaded.
+      // Open using authoritative planning status, not the stale row snapshot.
+      const { data } = await apolloClient.query({
+        query: GET_CHECKINOUT_TASK,
+        variables: { checkinoutTaskId: task.id },
+        fetchPolicy: "network-only",
+        errorPolicy: "none",
+      });
+      const freshTask = data?.checkinoutTask;
+      if (!freshTask) throw new Error("The task could not be loaded. Please retry.");
+      if (freshTask.submissionStatus === "PENDING_APPROVAL") {
+        toast.error("This task is awaiting planning approval and cannot be edited yet.");
+        return;
+      }
+      setAddAsMidWeekTask(false);
+      setTargetSessionId(task.sessionId || null);
+      setEditingTask({ ...mapTaskToFrontend(freshTask), sessionId: task.sessionId });
+      setIsAddTaskOpen(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not load the task for editing.");
+    } finally {
+      loadingTaskEditor.current = false;
+    }
   };
   const [filters, setFilters] = useState<FilterState>({
     objective: "",
@@ -402,9 +474,9 @@ export default function CheckInPage() {
     checkoutStatus: [],
   });
 
-  // Get current user
-  const { data: userData } = useQuery(GET_ME);
-  const currentUser = userData?.me;
+  // Get current user from auth store (no redundant GET_ME API call)
+  const currentUser = useAuthStore((state) => state.user);
+  const isSuperAdmin = currentUser?.role === "SUPER_ADMIN";
 
   const [createMySession, { loading: creatingMySession }] = useMutation(
     CREATE_CHECKINOUT_SESSION,
@@ -438,6 +510,18 @@ export default function CheckInPage() {
     skip: !currentUser?.employeeId,
   });
 
+  // Super Admin shared list: used for list navigation, not opened-week participants.
+  const {
+    data: allSessionsData,
+    loading: allSessionsLoading,
+    refetch: refetchAllSessions,
+  } = useQuery(GET_CHECKINOUT_SESSIONS, {
+    variables: { limit: 200, page: 1 },
+    skip: !isSuperAdmin,
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-first",
+  });
+
   const employeeSessions = useMemo<CheckinoutSessionLike[]>(
     () => employeeData?.checkinoutSessions?.items || [],
     [employeeData],
@@ -446,38 +530,119 @@ export default function CheckInPage() {
     () => supervisorData?.checkinoutSessions?.items || [],
     [supervisorData],
   );
+  const organizationSessions = useMemo<CheckinoutSessionLike[]>(
+    () => getSuperAdminCheckinoutSessions(
+      allSessionsData?.checkinoutSessions?.items || [],
+      currentUser?.employeeId,
+    ),
+    [allSessionsData, currentUser?.employeeId],
+  );
+  const leadershipSessions = useMemo(
+    () => organizationSessions.filter(
+      (session) => session.employee?.employeeId !== currentUser?.employeeId,
+    ),
+    [organizationSessions, currentUser?.employeeId],
+  );
 
-  // Combine all relevant sessions for the list view
-  const allSessions = useMemo(() => {
-    const byId = new Map<string, any>();
-    for (const session of employeeSessions) {
-      if (
-        session?.checkinoutSessionId &&
-        !byId.has(session.checkinoutSessionId)
-      ) {
-        byId.set(session.checkinoutSessionId, session);
-      }
+  // Combine all relevant sessions for the list and selected detail view.
+  const allSessions = useMemo(
+    () =>
+      deduplicateCheckinoutSessions([
+        ...employeeSessions,
+        ...supervisedSessions,
+        ...(isSuperAdmin ? organizationSessions : []),
+      ]),
+    [employeeSessions, isSuperAdmin, organizationSessions, supervisedSessions],
+  );
+
+  // Anchor the opened session even when it falls outside list pagination
+  // (e.g. calendar click into a week whose peers were outside the first page).
+  const { data: selectedSessionData } = useQuery(GET_CHECKINOUT_SESSION, {
+    variables: { checkinoutSessionId: selectedSessionId },
+    skip: !selectedSessionId || view !== "detail",
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-first",
+  });
+
+  const selectedSessionAnchor = useMemo(() => {
+    if (!selectedSessionId) return null;
+    return (
+      allSessions.find(
+        (session) => session.checkinoutSessionId === selectedSessionId,
+      ) ||
+      selectedSessionData?.checkinoutSession ||
+      null
+    );
+  }, [allSessions, selectedSessionData, selectedSessionId]);
+
+  const weekScope = useMemo(() => {
+    const session = selectedSessionAnchor;
+    if (!session) return null;
+    const supervisorUserId = session.supervisor?.employeeId;
+    const strategicPeriodId = session.strategicPeriod?.strategicPeriodId;
+    const weekStartDate = session.weekStartDate?.slice(0, 10);
+    const weekEndDate = session.weekEndDate?.slice(0, 10);
+    if (!supervisorUserId || !strategicPeriodId || !weekStartDate || !weekEndDate) {
+      return null;
     }
-    for (const session of supervisedSessions) {
-      if (
-        session?.checkinoutSessionId &&
-        !byId.has(session.checkinoutSessionId)
-      ) {
-        byId.set(session.checkinoutSessionId, session);
-      }
-    }
-    return Array.from(byId.values());
-  }, [employeeSessions, supervisedSessions]);
+    return { supervisorUserId, strategicPeriodId, weekStartDate, weekEndDate };
+  }, [selectedSessionAnchor]);
+
+  // Opened-week participants: load by supervisor + period (production-compatible),
+  // then filter to the selected week client-side. Avoids the cross-week list
+  // pagination hole without requiring undeployed weekStartDate/weekEndDate args.
+  const canLoadWeekParticipants = Boolean(
+    view === "detail" &&
+      weekScope &&
+      currentUser?.employeeId &&
+      (isSuperAdmin ||
+        weekScope.supervisorUserId === currentUser.employeeId),
+  );
+
+  const {
+    data: weekSessionsData,
+    refetch: refetchWeekSessions,
+  } = useQuery(GET_CHECKINOUT_SESSIONS, {
+    variables: {
+      supervisorUserId: weekScope?.supervisorUserId,
+      strategicPeriodId: weekScope?.strategicPeriodId,
+      page: 1,
+      limit: 500,
+    },
+    skip: !canLoadWeekParticipants,
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
+  });
+
+  const weekParticipantSessions = useMemo<CheckinoutSessionLike[]>(() => {
+    if (!weekScope) return [];
+    return (weekSessionsData?.checkinoutSessions?.items || []).filter(
+      (session: CheckinoutSessionLike) =>
+        Boolean(session?.employee) &&
+        session.weekStartDate?.slice(0, 10) === weekScope.weekStartDate &&
+        session.weekEndDate?.slice(0, 10) === weekScope.weekEndDate,
+    );
+  }, [weekScope, weekSessionsData]);
 
   // Current session logic
   const currentSession = useMemo(() => {
     if (selectedSessionId) {
-      return allSessions.find(
-        (s: any) => s.checkinoutSessionId === selectedSessionId,
+      return (
+        weekParticipantSessions.find(
+          (session) => session.checkinoutSessionId === selectedSessionId,
+        ) ||
+        selectedSessionAnchor ||
+        null
       );
     }
     return employeeSessions[0] || supervisedSessions[0] || null;
-  }, [allSessions, employeeSessions, supervisedSessions, selectedSessionId]);
+  }, [
+    employeeSessions,
+    selectedSessionAnchor,
+    selectedSessionId,
+    supervisedSessions,
+    weekParticipantSessions,
+  ]);
 
   // isManagerMode: True ONLY if the current user is the supervisor of the current session
   // This determines whether to show team view or individual view
@@ -485,10 +650,14 @@ export default function CheckInPage() {
     if (!currentSession || !currentUser) return false;
     // A self-supervised session is still the employee's own detail view.
     return (
-      currentSession.supervisor?.employeeId === currentUser.employeeId &&
-      currentSession.employee?.employeeId !== currentUser.employeeId
+      currentSession.employee?.employeeId !== currentUser.employeeId &&
+      (isSuperAdmin ||
+        currentSession.supervisor?.employeeId === currentUser.employeeId)
     );
-  }, [currentSession, currentUser]);
+  }, [currentSession, currentUser, isSuperAdmin]);
+
+  const [weekTaskTypeSummary, setWeekTaskTypeSummary] =
+    useState<TaskTypeSummary | null>(null);
 
   // Helper to normalize dates for comparison (ignoring time components)
   const normalizeDate = (dateStr: string) => {
@@ -503,9 +672,28 @@ export default function CheckInPage() {
   const teamSessions = useMemo(() => {
     if (!currentSession || !currentUser) return [];
 
-    // Check if current user is the supervisor of the current session
-    const isCurrentSessionSupervisor = currentSession.supervisor?.employeeId === currentUser.employeeId;
-    
+    const isCurrentSessionSupervisor =
+      currentSession.supervisor?.employeeId === currentUser.employeeId;
+
+    if (isManagerMode && weekParticipantSessions.length > 0) {
+      if (isSuperAdmin) {
+        return weekParticipantSessions.filter(
+          (session) =>
+            session.employee?.employeeId !== currentUser.employeeId,
+        );
+      }
+      return weekParticipantSessions;
+    }
+
+    // Super admins share corporate-supervised groups, not division team groups.
+    if (isSuperAdmin) {
+      const selectedWeekKey = getCheckinoutSessionWeekKey(currentSession);
+      return leadershipSessions.filter(
+        (candidate) =>
+          getCheckinoutSessionWeekKey(candidate) === selectedWeekKey,
+      );
+    }
+
     // If not the supervisor, only show own session (employee view)
     if (!isCurrentSessionSupervisor) {
       const myOwnSession = employeeSessions.find(
@@ -514,20 +702,102 @@ export default function CheckInPage() {
       return myOwnSession ? [myOwnSession] : [];
     }
 
-    // If supervisor, show all participant sessions in this exact week group.
+    // Fallback while the week-scoped query is still loading.
     const selectedWeekKey = getCheckinoutSessionWeekKey(currentSession);
     return supervisedSessions.filter(
       (session: any) =>
         getCheckinoutSessionWeekKey(session) === selectedWeekKey,
     );
-  }, [supervisedSessions, employeeSessions, currentSession, currentUser]);
+  }, [
+    supervisedSessions,
+    employeeSessions,
+    currentSession,
+    currentUser,
+    isManagerMode,
+    isSuperAdmin,
+    leadershipSessions,
+    weekParticipantSessions,
+  ]);
+
+  const teamSessionIdsKey = useMemo(
+    () =>
+      teamSessions
+        .map((session) => session.checkinoutSessionId)
+        .filter(Boolean)
+        .sort()
+        .join("|"),
+    [teamSessions],
+  );
+
+  const loadWeekTaskTypeSummary = useCallback(async () => {
+    if (!isManagerMode || !currentUser?.employeeId || !teamSessions.length) {
+      setWeekTaskTypeSummary(null);
+      return;
+    }
+
+    try {
+      const results = await Promise.all(
+        teamSessions.map((session) =>
+          apolloClient.query({
+            query: GET_CHECKINOUT_TASKS,
+            variables: {
+              sessionId: session.checkinoutSessionId,
+              limit: 100,
+              page: 1,
+            },
+            fetchPolicy: "network-only",
+          }),
+        ),
+      );
+
+      const visibleTasks = results.flatMap((result, index) => {
+        const session = teamSessions[index];
+        const items = result.data?.checkinoutTasks?.items || [];
+        return items.filter(
+          (task: { submissionStatus?: string | null }) =>
+            session.employee?.employeeId === currentUser.employeeId ||
+            isOfficialTaskStatus(task.submissionStatus),
+        );
+      });
+
+      setWeekTaskTypeSummary(
+        summarizeTaskTypes(
+          visibleTasks.map(
+            (task: {
+              taskLinkType?: string | null;
+              logbookStatus?: string | null;
+            }) => ({
+              taskType: task.taskLinkType,
+              logbookStatus: task.logbookStatus,
+            }),
+          ),
+        ),
+      );
+    } catch {
+      // Keep the previous summary if a refresh fails; cards still load on expand.
+    }
+  }, [apolloClient, currentUser?.employeeId, isManagerMode, teamSessions]);
+
+  useEffect(() => {
+    void loadWeekTaskTypeSummary();
+  }, [loadWeekTaskTypeSummary, teamSessionIdsKey]);
 
   const selectableSessionGroups = useMemo(
     () =>
       groupCheckinoutSessionsByWeek(
-        isManagerMode ? supervisedSessions : employeeSessions,
+        isManagerMode
+          ? isSuperAdmin
+            ? leadershipSessions
+            : supervisedSessions
+          : employeeSessions,
       ),
-    [employeeSessions, isManagerMode, supervisedSessions],
+    [
+      employeeSessions,
+      isManagerMode,
+      isSuperAdmin,
+      leadershipSessions,
+      supervisedSessions,
+    ],
   );
 
   useEffect(() => {
@@ -535,10 +805,7 @@ export default function CheckInPage() {
       teamSessions.map((s: any) => s.checkinoutSessionId).filter(Boolean),
     );
     setTeamTaskSummaries((prev) => {
-      const next: Record<
-        string,
-        { totalTasks: number; kpiMet: number; kpiUnmet: number }
-      > = {};
+      const next: Record<string, TaskTypeSummary> = {};
       for (const [sessionId, summary] of Object.entries(prev)) {
         if (activeSessionIds.has(sessionId)) next[sessionId] = summary;
       }
@@ -611,6 +878,9 @@ export default function CheckInPage() {
       
       const supervisorResult = await refetchSupervisorSessions();
       console.log("✅ [CHECKIN PAGE] Supervisor sessions refetched:", supervisorResult.data?.checkinoutSessions?.items?.length || 0);
+      if (isSuperAdmin) await refetchAllSessions();
+      if (canLoadWeekParticipants) await refetchWeekSessions();
+      if (isManagerMode) await loadWeekTaskTypeSummary();
     } catch (error) {
       console.error("❌ [CHECKIN PAGE] Error during refetchAll:", error);
     }
@@ -627,19 +897,9 @@ export default function CheckInPage() {
       limit: 100,
       page: 1,
     },
-    skip: !currentWeekData?.id,
-    fetchPolicy: "network-only", // Force network request, bypass cache
-    onCompleted: (data) => {
-      console.log("📥 [CHECKIN PAGE] Main tasks query completed");
-      console.log("📥 [CHECKIN PAGE] Session ID:", currentWeekData?.id);
-      console.log("📥 [CHECKIN PAGE] Fetched tasks count:", data?.checkinoutTasks?.items?.length || 0);
-      console.log("📥 [CHECKIN PAGE] Tasks data:", data?.checkinoutTasks?.items);
-    },
-    onError: (error) => {
-      console.error("❌ [CHECKIN PAGE] Main tasks query error");
-      console.error("❌ [CHECKIN PAGE] Session ID:", currentWeekData?.id);
-      console.error("❌ [CHECKIN PAGE] Error:", error);
-    },
+    skip: !currentWeekData?.id || isManagerMode,
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
   });
 
   // Map tasks to frontend format
@@ -664,37 +924,109 @@ export default function CheckInPage() {
   } = useQuery(GET_TASK_POOL_SUMMARY, {
     variables: { sessionId: currentWeekData?.id },
     skip: !currentWeekData?.id || isManagerMode,
-    fetchPolicy: "network-only",
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
     onError: (error) => {
       toast.error(error.message || "Could not load the weekly task pool.");
     },
   });
 
+  const handleSyncCheckin = async () => {
+    await Promise.allSettled([
+      refetchAll(),
+      refetchTasks(),
+      refetchPoolSummary(),
+    ]);
+  };
+
   const [submitWeeklyTasks, { loading: submittingWeeklyTasks }] = useMutation(
     SUBMIT_WEEKLY_TASKS,
     { errorPolicy: "none" },
+  );
+  const [submitTaskForApproval, { loading: submittingSingleTask }] = useMutation(
+    SUBMIT_TASK_FOR_PLANNING_APPROVAL,
+    {
+      errorPolicy: "none",
+      update: (cache, { data }) => {
+        const task = data?.submitTaskForPlanningApproval;
+        const taskSessionId = task?.session?.checkinoutSessionId;
+        if (task && taskSessionId) upsertCheckinTask(cache, taskSessionId, task);
+      },
+    },
   );
 
   const poolSummary = poolSummaryData?.taskPoolSummary;
   const alreadySubmitted =
     !isManagerMode &&
-    ((poolSummary?.submittedCount ?? 0) > 0 ||
-      tasks.some((task: any) => task.submissionStatus === "SUBMITTED"));
+    tasks.some((task: any) => Boolean(task.submissionBatchId));
+
+  const sessionReadOnly =
+    Boolean(currentSession?.isLocked) ||
+    (currentSession ? isClosedCheckinoutSession(currentSession) : false);
+
+  const maximumSubmissionCount =
+    poolSummary?.maximumSubmissionCount ?? 10;
+  const eligibleDraftTasks = useMemo(
+    () =>
+      tasks.filter(
+        (task: any) =>
+          task.submissionStatus === "DRAFT" && !Boolean(task.isMidWeekTask),
+      ),
+    [tasks],
+  );
+  const bulkDraftTaskIds = useMemo(
+    () => getBulkDraftTaskIds(eligibleDraftTasks, maximumSubmissionCount),
+    [eligibleDraftTasks, maximumSubmissionCount],
+  );
+  const requiredCarryoverTaskIds = useMemo(
+    () =>
+      eligibleDraftTasks
+        .filter((task: any) => (task.carryoverGeneration ?? 0) > 0)
+        .map((task: any) => task.id),
+    [eligibleDraftTasks],
+  );
 
   const validSelectedTaskIds = useMemo(() => {
     if (alreadySubmitted) return new Set<string>();
     const draftIds = new Set(
-      tasks
-        .filter((task: any) => task.submissionStatus === "DRAFT")
-        .map((task: any) => task.id),
+      eligibleDraftTasks.map((task: any) => task.id),
     );
-    return new Set([...selectedTaskIds].filter((taskId) => draftIds.has(taskId)));
-  }, [alreadySubmitted, selectedTaskIds, tasks]);
+    const selected = new Set(
+      [...selectedTaskIds].filter((taskId) => draftIds.has(taskId)),
+    );
+    requiredCarryoverTaskIds.forEach((taskId: string) => selected.add(taskId));
+    return selected;
+  }, [
+    alreadySubmitted,
+    eligibleDraftTasks,
+    requiredCarryoverTaskIds,
+    selectedTaskIds,
+  ]);
+
+  const allBulkDraftsSelected =
+    bulkDraftTaskIds.length > 0 &&
+    bulkDraftTaskIds.every((taskId) => validSelectedTaskIds.has(taskId));
+
+  const selectedKpiFulfilledCount = useMemo(
+    () =>
+      tasks.filter(
+        (task: any) =>
+          validSelectedTaskIds.has(task.id) &&
+          task.taskType === "KPI_FULFILLED",
+      ).length,
+    [tasks, validSelectedTaskIds],
+  );
 
   const handleTaskSelectionChange = (taskId: string, selected: boolean) => {
-    if (alreadySubmitted) return;
+    if (alreadySubmitted || sessionReadOnly) return;
     const task = tasks.find((candidate: any) => candidate.id === taskId);
-    if (task?.submissionStatus !== "DRAFT") return;
+    if (task?.submissionStatus !== "DRAFT" || task.isMidWeekTask) return;
+    if (!selected && (task.carryoverGeneration ?? 0) > 0) {
+      toast.error(
+        "Carried-over tasks are required in this week's official submission.",
+      );
+      return;
+    }
 
     setSelectedTaskIds((previous) => {
       const next = new Set(previous);
@@ -702,6 +1034,13 @@ export default function CheckInPage() {
       else next.delete(taskId);
       return next;
     });
+  };
+
+  const handleToggleAllDrafts = () => {
+    if (alreadySubmitted || sessionReadOnly) return;
+    setSelectedTaskIds(
+      allBulkDraftsSelected ? new Set() : new Set(bulkDraftTaskIds),
+    );
   };
 
   const handleWeeklySubmission = async () => {
@@ -715,9 +1054,19 @@ export default function CheckInPage() {
     }
     if (
       alreadySubmitted ||
-      !canSubmitWeeklyTasks(validSelectedTaskIds.size, minimum, maximum)
+      sessionReadOnly ||
+      !canSubmitWeeklyTasks(
+        validSelectedTaskIds.size,
+        selectedKpiFulfilledCount,
+        minimum,
+        maximum,
+      )
     ) {
-      toast.error(`Select between ${minimum} and ${maximum} draft tasks.`);
+      toast.error(
+        sessionReadOnly
+          ? "This session is locked or closed and cannot be submitted."
+          : `Select between ${minimum} and ${maximum} draft tasks, including at least one KPI_FULFILLED task.`,
+      );
       return;
     }
 
@@ -740,46 +1089,69 @@ export default function CheckInPage() {
       const submittedCount =
         result.data.submitWeeklyTasks.submittedTaskCount;
       toast.success(
-        `${submittedCount} weekly tasks submitted. Your supervisor can now see them.`,
+        `${submittedCount} weekly tasks sent for supervisor approval. They are pending and not yet official.`, 
       );
     } catch (error: any) {
       toast.error(error?.message || "Weekly task submission failed. Try again.");
     }
   };
 
-  // Calculate if we can add mid-week tasks
+  const handleSingleTaskSubmission = async (taskId: string) => {
+    const task = tasks.find((candidate: any) => candidate.id === taskId);
+    if (
+      !task ||
+      sessionReadOnly ||
+      (task.submissionStatus !== "DRAFT" &&
+        task.submissionStatus !== "PERSONAL_TODO")
+    ) {
+      return;
+    }
+    try {
+      const result = await submitTaskForApproval({ variables: { taskId } });
+      if (!result.data?.submitTaskForPlanningApproval) {
+        throw new Error("The server did not confirm the planning submission.");
+      }
+      await Promise.all([refetchTasks(), refetchPoolSummary()]);
+      toast.success(
+        `Task submitted for planning approval (revision ${result.data.submitTaskForPlanningApproval.planningRevision}).`,
+      );
+    } catch (error: any) {
+      toast.error(error?.message || "Could not submit task for planning approval.");
+    }
+  };
+
+  // After the initial weekly batch (6–10), employees may add up to 3
+  // additional tasks for approval via the midweek / individual-submit path.
   const canAddMidWeekTask = useMemo(() => {
-    if (!currentWeekDataWithTasks) return false;
+    if (!currentWeekDataWithTasks || sessionReadOnly) return false;
 
-    const createdDate = new Date(currentWeekDataWithTasks.createdAt);
-    const today = new Date();
-    const createdDay = createdDate.getDay(); // 0 = Sunday, 1 = Monday, etc.
-    const currentDay = today.getDay();
-
-    // Not on creation day (Monday) and not Saturday (6)
-    const isNotCreationDay = currentDay !== createdDay;
-    const isNotSaturday = currentDay !== 6;
-
-    // Count mid-week tasks
-    const midWeekTaskCount =
+    const midWeekCount =
       currentWeekDataWithTasks.tasks?.filter((task: any) => task.isMidWeekTask)
         .length || 0;
-    const hasRoomForMore = midWeekTaskCount < 3;
+    if (midWeekCount >= 3) return false;
 
-    return isNotCreationDay && isNotSaturday && hasRoomForMore;
-  }, [currentWeekDataWithTasks]);
+    // Once the weekly batch exists, allow additional tasks any day of the week.
+    if (alreadySubmitted) return true;
 
-  // Show mid-week button (visible Tuesday-Friday)
+    // Before the first batch, midweek creates are blocked by the API anyway.
+    const createdDate = new Date(currentWeekDataWithTasks.createdAt);
+    const today = new Date();
+    const createdDay = createdDate.getDay();
+    const currentDay = today.getDay();
+    return currentDay !== createdDay && currentDay !== 6;
+  }, [alreadySubmitted, currentWeekDataWithTasks, sessionReadOnly]);
+
+  // Show the additional-task CTA after the first weekly submit, or on midweek days.
   const showMidWeekButton = useMemo(() => {
-    if (!currentWeekDataWithTasks) return false;
+    if (!currentWeekDataWithTasks || sessionReadOnly) return false;
+    if (alreadySubmitted) return true;
 
     const createdDate = new Date(currentWeekDataWithTasks.createdAt);
     const today = new Date();
     const createdDay = createdDate.getDay();
     const currentDay = today.getDay();
-
     return currentDay !== createdDay && currentDay !== 6;
-  }, [currentWeekDataWithTasks]);
+  }, [alreadySubmitted, currentWeekDataWithTasks, sessionReadOnly]);
 
   // Calculate team-wide statistics for managers
   const teamStatistics = useMemo(() => {
@@ -802,50 +1174,23 @@ export default function CheckInPage() {
     };
   }, [isManagerMode, teamSessions]);
 
-  const teamAggregatedStats = useMemo(() => {
-    if (!isManagerMode || !teamSessions.length) return null;
-    let totalTasks = 0;
-    let kpiMet = 0;
-    let kpiUnmet = 0;
-    for (const session of teamSessions) {
-      const sessionId = session?.checkinoutSessionId;
-      if (!sessionId) continue;
-      const summary = teamTaskSummaries[sessionId];
-      if (!summary) continue;
-      totalTasks += summary.totalTasks;
-      kpiMet += summary.kpiMet;
-      kpiUnmet += summary.kpiUnmet;
-    }
-    return {
-      totalTasks,
-      kpiMet,
-      kpiUnmet,
-      kpiMetPercentage:
-        totalTasks > 0 ? Math.round((kpiMet / totalTasks) * 100) : 0,
-      kpiUnmetPercentage:
-        totalTasks > 0 ? Math.round((kpiUnmet / totalTasks) * 100) : 0,
-    };
-  }, [isManagerMode, teamSessions, teamTaskSummaries]);
-
   const statistics = useMemo(() => {
-    if (isManagerMode && teamAggregatedStats) return teamAggregatedStats;
-    const currentTasks = currentWeekDataWithTasks?.tasks || [];
-    const totalTasks = currentTasks.length;
-    const kpiMet = currentTasks.filter(
-      (task: any) =>
-        task.taskType === "KPI_FULFILLED" || task.checkoutStatus === "DONE",
-    ).length;
-    const kpiUnmet = totalTasks - kpiMet;
-    return {
-      totalTasks,
-      kpiMet,
-      kpiUnmet,
-      kpiMetPercentage:
-        totalTasks > 0 ? Math.round((kpiMet / totalTasks) * 100) : 0,
-      kpiUnmetPercentage:
-        totalTasks > 0 ? Math.round((kpiUnmet / totalTasks) * 100) : 0,
-    };
-  }, [currentWeekDataWithTasks, isManagerMode, teamAggregatedStats]);
+    if (isManagerMode) {
+      return (
+        weekTaskTypeSummary || {
+          totalTasks: 0,
+          totalKpiTasks: 0,
+          nonKpiTasks: 0,
+          kpiFulfilled: 0,
+          kpiUnmet: 0,
+          overdueKpiFulfilled: 0,
+          kpiFulfilledPercentage: 0,
+          kpiUnmetPercentage: 0,
+        }
+      );
+    }
+    return summarizeTaskTypes(currentWeekDataWithTasks?.tasks || []);
+  }, [currentWeekDataWithTasks, isManagerMode, weekTaskTypeSummary]);
 
   // Force open the add task modal with a specific session ID
   const handleOpenAddTask = (sessionId: string | null) => {
@@ -853,6 +1198,7 @@ export default function CheckInPage() {
       toast.error("Could not determine the session for this task.");
       return;
     }
+    setAddAsMidWeekTask(false);
     setTargetSessionId(sessionId);
     setIsAddTaskOpen(true);
   };
@@ -953,6 +1299,27 @@ export default function CheckInPage() {
   };
 
   const handleSelectSession = (sessionId: string) => {
+    const session = allSessions.find(
+      (candidate) => candidate.checkinoutSessionId === sessionId,
+    );
+    const today = new Date();
+    const todayKey = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0"),
+    ].join("-");
+    const isOtherEmployeesFutureDraft =
+      session?.employee?.employeeId !== currentUser?.employeeId &&
+      session?.overallStatus === "DRAFT" &&
+      Boolean(session.weekStartDate && session.weekStartDate.slice(0, 10) > todayKey);
+
+    if (isOtherEmployeesFutureDraft) {
+      toast.info(
+        "Future draft tasks are private to the employee until they are submitted.",
+      );
+      return;
+    }
+
     setSelectedTaskIds(new Set());
     setSelectedSessionId(sessionId);
     setView("detail");
@@ -968,6 +1335,13 @@ export default function CheckInPage() {
   if (view === "list") {
     return (
       <div className="h-full">
+        <div className="flex justify-end mb-4">
+          <SyncButton onSync={handleSyncCheckin} label="Sync" />
+        </div>
+        <ScheduleCalendar
+          currentUser={currentUser}
+          onSelectSession={handleSelectSession}
+        />
         <SessionListView
           currentUser={currentUser}
           onCreateSession={() => setIsCreateSessionOpen(true)}
@@ -978,7 +1352,7 @@ export default function CheckInPage() {
         <CreateSessionDialog
           open={isCreateSessionOpen}
           onOpenChange={setIsCreateSessionOpen}
-          currentUserId={currentUser?.employeeId}
+          currentUserId={currentUser?.employeeId ?? ""}
           onSuccess={() => {
             refetchAll();
           }}
@@ -991,13 +1365,13 @@ export default function CheckInPage() {
   return (
     <div className="h-full flex flex-col">
       {/* Header with Back Button and Session Selector */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-4 flex-1">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
           <Button
             variant="ghost"
             size="sm"
             onClick={handleBackToList}
-            className="gap-2"
+            className="w-fit gap-2"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to Sessions
@@ -1011,7 +1385,7 @@ export default function CheckInPage() {
                 setSelectedSessionId(value);
               }}
             >
-              <SelectTrigger className="w-72">
+              <SelectTrigger className="w-full sm:w-72">
                 <SelectValue placeholder="Select week..." />
               </SelectTrigger>
               <SelectContent>
@@ -1034,30 +1408,33 @@ export default function CheckInPage() {
           )}
         </div>
 
-        {isManagerMode && (
+        <div className="flex items-center gap-2">
+          <SyncButton onSync={handleSyncCheckin} label="Sync" />
+          {isManagerMode && (
           <Button
             onClick={handleAddMyTaskClick}
-            disabled={creatingMySession}
-            className="bg-[#3838EC] hover:bg-[#2d2dbd] text-white gap-2 shadow-sm"
+            disabled={creatingMySession || sessionReadOnly}
+            className="w-full gap-2 bg-[#3838EC] shadow-sm hover:bg-[#2d2dbd] sm:w-auto"
           >
-            <PlusIcon className="w-4 h-4" />
+            <PlusIcon className="h-4 w-4" />
             {creatingMySession ? "Preparing..." : "Add My Task"}
           </Button>
         )}
+        </div>
       </div>
 
       {/* Original Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-3">
-            Check In/Out - Current Week(Active)
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="flex flex-wrap items-center gap-2 text-xl font-bold text-gray-900 dark:text-white sm:gap-3 sm:text-2xl">
+            <span>Check In/Out - Current Week(Active)</span>
             {isManagerMode && (
-              <Badge className="bg-[#3838EC]/10 text-[#3838EC] border-[#3838EC]/20 gap-1">
-                <Users className="w-3 h-3" /> Team View
+              <Badge className="gap-1 border-[#3838EC]/20 bg-[#3838EC]/10 text-[#3838EC]">
+                <Users className="h-3 w-3" /> Team View
               </Badge>
             )}
           </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             {currentSession && (
               <>
                 Week:{" "}
@@ -1067,10 +1444,12 @@ export default function CheckInPage() {
             )}
           </p>
         </div>
-        <TaskColorLegend />
+        <div className="shrink-0 self-start">
+          <TaskColorLegend />
+        </div>
       </div>
 
-      {employeeLoading || supervisorLoading ? (
+      {employeeLoading || supervisorLoading || (isSuperAdmin && allSessionsLoading) ? (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-gray-500">Loading...</div>
         </div>
@@ -1126,7 +1505,7 @@ export default function CheckInPage() {
                 </div>
                 <div className="flex flex-col items-end">
                   <span className="text-2xl font-bold text-green-600">
-                    {statistics.kpiMetPercentage}%
+                    {statistics.kpiFulfilledPercentage}%
                   </span>
                 </div>
               </div>
@@ -1136,27 +1515,24 @@ export default function CheckInPage() {
                 </p>
                 <div className="flex items-baseline gap-2">
                   <h3 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">
-                    {statistics.kpiMet}
+                    {statistics.kpiFulfilled}
                   </h3>
                   <div className="flex-1 h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden max-w-[80px]">
                     <div
                       className="h-full bg-green-500 transition-all duration-500"
-                      style={{ width: `${statistics.kpiMetPercentage}%` }}
+                      style={{ width: `${statistics.kpiFulfilledPercentage}%` }}
                     />
                   </div>
                 </div>
               </div>
-              <div className="mt-4 pt-4 border-t border-gray-50 dark:border-gray-700/50 flex items-center justify-between text-xs text-gray-400 font-medium">
-                {isManagerMode && teamStatistics ? (
-                  <>
-                    <span>Team Completion</span>
-                    <span className="text-green-600 font-bold">
-                      {teamStatistics.completedSessions}/
-                      {teamStatistics.teamSize}
-                    </span>
-                  </>
+              <div className="mt-4 pt-4 border-t border-gray-50 dark:border-gray-700/50 flex items-center justify-between gap-2 text-xs text-gray-400 font-medium">
+                <span>{statistics.totalKpiTasks} KPI Tasks</span>
+                {statistics.overdueKpiFulfilled > 0 ? (
+                  <span className="font-bold text-red-600">
+                    {statistics.overdueKpiFulfilled} achievement issue{statistics.overdueKpiFulfilled === 1 ? "" : "s"} — action required
+                  </span>
                 ) : (
-                  "Tasks marked as Done or Met"
+                  <span>{statistics.nonKpiTasks} Non-KPI Excluded</span>
                 )}
               </div>
             </div>
@@ -1175,7 +1551,7 @@ export default function CheckInPage() {
               </div>
               <div>
                 <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-                  Pending / Unmet
+                  KPIs Unmet
                 </p>
                 <div className="flex items-baseline gap-2">
                   <h3 className="text-3xl font-bold text-gray-900 dark:text-white tracking-tight">
@@ -1190,8 +1566,8 @@ export default function CheckInPage() {
                 </div>
               </div>
               <div className="mt-4 pt-4 border-t border-gray-50 dark:border-gray-700/50 flex items-center justify-between text-xs text-gray-400">
-                <span>Action Required</span>
-                <span className="text-amber-500 font-bold">Needs Checkout</span>
+                <span>Based on KPI task type</span>
+                <span className="text-amber-500 font-bold">Action Required</span>
               </div>
             </div>
           </div>
@@ -1200,9 +1576,16 @@ export default function CheckInPage() {
             <WeeklySubmissionPanel
               summary={poolSummary}
               selectedCount={validSelectedTaskIds.size}
+              selectedKpiFulfilledCount={selectedKpiFulfilledCount}
+              draftTaskCount={eligibleDraftTasks.length}
+              bulkSelectableCount={bulkDraftTaskIds.length}
+              requiredCarryoverCount={requiredCarryoverTaskIds.length}
+              allBulkDraftsSelected={allBulkDraftsSelected}
               alreadySubmitted={alreadySubmitted}
+              sessionReadOnly={sessionReadOnly}
               loading={poolSummaryLoading}
               submitting={submittingWeeklyTasks}
+              onToggleAllDrafts={handleToggleAllDrafts}
               onSubmit={handleWeeklySubmission}
             />
           )}
@@ -1210,35 +1593,35 @@ export default function CheckInPage() {
           {isManagerMode ? (
             <div className="flex-1 flex flex-col">
               {/* Team View Search and Filter */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-                <div className="relative flex-1 md:w-64">
-                  <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative w-full sm:max-w-xs sm:flex-1">
+                  <SearchIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                   <Input
                     placeholder="Search name, major task..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-10 h-9"
+                    className="h-9 pl-10"
                   />
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   <Button
                     onClick={handleAddMyTaskClick}
-                    disabled={creatingMySession}
-                    className="bg-[#3838EC] hover:bg-[#2d2dbd] text-white px-4 h-9 rounded-lg flex items-center gap-2 shadow-sm"
+                    disabled={creatingMySession || sessionReadOnly}
+                    className="flex h-9 flex-1 items-center gap-2 rounded-lg bg-[#3838EC] px-4 text-white shadow-sm hover:bg-[#2d2dbd] sm:flex-none"
                   >
-                    <PlusIcon className="w-4 h-4" />
+                    <PlusIcon className="h-4 w-4" />
                     {creatingMySession ? "Preparing..." : "Add My Task"}
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="gap-2 relative h-9"
+                    className="relative h-9 gap-2"
                     onClick={() => setIsFilterOpen(true)}
                   >
-                    <FilterIcon className="w-4 h-4" />
+                    <FilterIcon className="h-4 w-4" />
                     Filter
                     {activeFiltersCount > 0 && (
-                      <Badge className="absolute -top-2 -right-2 h-5 w-5 flex items-center justify-center p-0 bg-[#3838EC] text-white text-xs rounded-full">
+                      <Badge className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#3838EC] p-0 text-xs text-white">
                         {activeFiltersCount}
                       </Badge>
                     )}
@@ -1277,7 +1660,7 @@ export default function CheckInPage() {
                   viewBox="0 0 300 300"
                   fill="none"
                   xmlns="http://www.w3.org/2000/svg"
-                  className="opacity-80"
+                  className="h-auto w-full max-w-[240px] opacity-80 sm:max-w-[300px]"
                 >
                   <circle cx="150" cy="120" r="40" fill="#E0E7FF" />
                   <circle cx="140" cy="115" r="5" fill="#3838EC" />
@@ -1358,11 +1741,13 @@ export default function CheckInPage() {
 
               <Button
                 onClick={() => {
+                  setAddAsMidWeekTask(false);
                   setTargetSessionId(
                     currentSession?.checkinoutSessionId || null,
                   );
                   setIsAddTaskOpen(true);
                 }}
+                disabled={sessionReadOnly}
                 className="bg-[#3838EC] hover:bg-[#2d2dbd] text-white px-6 py-2 rounded-lg flex items-center gap-2 shadow-lg"
               >
                 <PlusIcon className="w-4 h-4" />
@@ -1373,8 +1758,8 @@ export default function CheckInPage() {
             <div className="flex-1 flex flex-col">
               {/* Tasks Header with Search and Filter */}
               <div className="bg-white dark:bg-gray-800 rounded-t-lg border border-gray-200 dark:border-gray-700 p-4">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
                       Tasks
                     </h2>
@@ -1383,42 +1768,55 @@ export default function CheckInPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <div className="relative flex-1 md:w-64">
-                      <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div className="relative w-full sm:w-64">
+                      <SearchIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                       <Input
                         placeholder="Search name, major task..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-10 h-9"
+                        className="h-9 pl-10"
                       />
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
                     <Button
                       onClick={() => {
+                        // After the first weekly batch, new approval tasks must
+                        // be midweek drafts (max 3). Never create PERSONAL_TODO
+                        // from this CTA — leftovers already show Submit.
+                        if (alreadySubmitted && !canAddMidWeekTask) {
+                          toast.error(
+                            "You can add at most 3 additional tasks for approval this week.",
+                          );
+                          return;
+                        }
+                        setAddAsMidWeekTask(Boolean(alreadySubmitted));
                         setTargetSessionId(
                           currentSession?.checkinoutSessionId || null,
                         );
                         setIsAddTaskOpen(true);
                       }}
-                      className="bg-[#3838EC] hover:bg-[#2d2dbd] text-white px-4 h-9 rounded-lg flex items-center gap-2 shadow-sm"
+                      disabled={sessionReadOnly}
+                      className="flex h-9 flex-1 items-center gap-2 rounded-lg bg-[#3838EC] px-4 text-white shadow-sm hover:bg-[#2d2dbd] sm:flex-none"
                     >
-                      <PlusIcon className="w-4 h-4" />
+                      <PlusIcon className="h-4 w-4" />
                       Add a Task
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
-                      className="gap-2 relative h-9"
+                      className="relative h-9 gap-2"
                       onClick={() => setIsFilterOpen(true)}
                     >
-                      <FilterIcon className="w-4 h-4" />
+                      <FilterIcon className="h-4 w-4" />
                       Filter
                       {activeFiltersCount > 0 && (
-                        <Badge className="absolute -top-2 -right-2 h-5 w-5 flex items-center justify-center p-0 bg-[#3838EC] text-white text-xs rounded-full">
+                        <Badge className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#3838EC] p-0 text-xs text-white">
                           {activeFiltersCount}
                         </Badge>
                       )}
                     </Button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1429,10 +1827,15 @@ export default function CheckInPage() {
                 createdDate={
                   new Date(
                     currentWeekDataWithTasks?.createdAt ||
-                      currentSession.weekStartDate,
+                      currentSession?.weekStartDate ||
+                      new Date().toISOString(),
                   )
                 }
-                endDate={new Date(currentSession.weekEndDate)}
+                endDate={
+                  currentSession?.weekEndDate
+                    ? new Date(currentSession.weekEndDate)
+                    : undefined
+                }
                 searchQuery={searchQuery}
                 onRefetch={() => {
                   console.log("🔄 [CHECKIN PAGE] onRefetch triggered from CheckInTable");
@@ -1443,28 +1846,54 @@ export default function CheckInPage() {
                 }}
                 onEditTask={handleEditTask}
                 filters={filters}
-                isEditable={true}
-                isSelectionEnabled={!alreadySubmitted}
+                isEditable={!sessionReadOnly}
+                isSelectionEnabled={!alreadySubmitted && !sessionReadOnly}
                 selectedTaskIds={validSelectedTaskIds}
                 onSelectionChange={handleTaskSelectionChange}
+                onSubmitForApproval={handleSingleTaskSubmission}
+                submittingTaskForApproval={submittingSingleTask}
               />
 
-              {/* Add Mid Week Task Button */}
+              {/* Task Planning Approval Queue for Supervisors */}
+              <TaskPlanningApprovalQueue
+                sessionId={currentSession?.checkinoutSessionId || ""}
+                canReview={Boolean(
+                  currentUser?.employeeId && 
+                  (isSuperAdmin || 
+                   currentUser?.role === "ADMIN" || 
+                   (currentSession?.supervisor?.employeeId === currentUser?.employeeId))
+                )}
+                onReviewComplete={() => {
+                  void loadWeekTaskTypeSummary();
+                }}
+              />
+
+              {/* Additional tasks for approval (after initial weekly batch, max 3) */}
               {showMidWeekButton && (
-                <div className="mt-4 flex justify-center">
+                <div className="mt-4 flex flex-col items-center gap-2">
                   <Button
                     onClick={() => {
+                      setAddAsMidWeekTask(true);
                       setTargetSessionId(
                         currentSession?.checkinoutSessionId || null,
                       );
                       setIsAddTaskOpen(true);
                     }}
-                    disabled={!canAddMidWeekTask}
+                    disabled={!canAddMidWeekTask || sessionReadOnly}
                     className="bg-white dark:bg-gray-800 border-2 border-dashed border-[#3838EC] text-[#3838EC] hover:bg-[#ECECFF] dark:hover:bg-[#3838EC]/10 px-6 py-2 rounded-lg flex items-center gap-2"
                   >
                     <PlusIcon className="w-4 h-4" />
-                    Add a Mid Week Task ({midWeekTaskCount}/3)
+                    {alreadySubmitted
+                      ? `Add additional task for approval (${midWeekTaskCount}/3)`
+                      : `Add a Mid Week Task (${midWeekTaskCount}/3)`}
                   </Button>
+                  {alreadySubmitted && (
+                    <p className="max-w-md text-center text-xs text-gray-500 dark:text-gray-400">
+                      After the first weekly batch of 6–10, you can send up to 3
+                      more tasks. Use <span className="font-semibold">Submit</span>{" "}
+                      on each draft row to send it for approval.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -1474,6 +1903,7 @@ export default function CheckInPage() {
 
       {/* Add Task Dialog */}
       <AddTaskDialog
+        key={`${targetSessionId || "none"}-${editingTask?.id || "new"}-${addAsMidWeekTask ? "midweek" : "standard"}`}
         open={isAddTaskOpen}
         onOpenChange={(open) => {
           console.log("🔔 [CHECKIN PAGE] AddTaskDialog open state changed:", open);
@@ -1481,25 +1911,19 @@ export default function CheckInPage() {
           if (!open) {
             setEditingTask(null);
             setTargetSessionId(null);
+            setAddAsMidWeekTask(false);
           }
         }}
         onSuccess={() => {
-          console.log("🎯 [CHECKIN PAGE] Task mutation success callback triggered");
-          console.log("🔄 [CHECKIN PAGE] Calling refetchAll()...");
-          refetchAll();
-          console.log("🔄 [CHECKIN PAGE] Calling refetchTasks()...");
-          refetchTasks();
-          if (!isManagerMode) {
-            refetchPoolSummary();
-          }
-          console.log("✅ [CHECKIN PAGE] All refetch calls completed");
           setIsAddTaskOpen(false);
           setEditingTask(null);
           setTargetSessionId(null);
+          setAddAsMidWeekTask(false);
         }}
         sessionId={targetSessionId || undefined}
         editingTask={editingTask}
         session={allSessions.find((s: any) => s.checkinoutSessionId === targetSessionId)}
+        initialIsMidWeek={addAsMidWeekTask}
       />
 
       {/* Filter Dialog */}

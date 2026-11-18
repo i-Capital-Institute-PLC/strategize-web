@@ -37,6 +37,7 @@ import type {
   KpiCarryPolicy,
   KpiUnitType,
 } from "@/types/graphql";
+import { normalizeKpiCreationEnums } from "@/lib/objectives/kpi-enum-normalization";
 
 interface CreateKpiDialogProps {
   open: boolean;
@@ -66,11 +67,11 @@ const UNIT_TYPES = [
 ];
 
 const FREQUENCIES = [
-  { value: "weekly", label: "Weekly" },
-  { value: "monthly", label: "Monthly" },
-  { value: "quarterly", label: "Quarterly" },
-  { value: "semi_annual", label: "Semi-Annual" },
-  { value: "annual", label: "Annual" },
+  { value: "WEEKLY", label: "Weekly" },
+  { value: "MONTHLY", label: "Monthly" },
+  { value: "QUARTERLY", label: "Quarterly" },
+  { value: "SEMI_ANNUAL", label: "Semi-Annual" },
+  { value: "ANNUAL", label: "Annual" },
 ];
 
 const KPI_TYPES = [
@@ -163,7 +164,7 @@ export function CreateKpiDialog({
   // Fetch objectives for dropdown
   const { data: objData } = useQuery(GET_OBJECTIVES, {
     variables: { page: 1, limit: 500, organizationId },
-    fetchPolicy: "cache-and-network",
+    fetchPolicy: "cache-first",
   });
   const objectives = (objData?.objectives?.items || []).map((o: any) => ({
     value: o.objectiveId,
@@ -174,7 +175,7 @@ export function CreateKpiDialog({
   // Fetch KPIs for parent selection
   const { data: kpiData } = useQuery(GET_KPIS, {
     variables: { page: 1, limit: 500 },
-    fetchPolicy: "cache-and-network",
+    fetchPolicy: "cache-first",
   });
   const allKpis = (kpiData?.kpis?.items || []) as Kpi[];
   const availableParentKpis = allKpis
@@ -216,7 +217,7 @@ export function CreateKpiDialog({
     if (!isValid) return;
 
     try {
-      const payload = {
+      const payload = normalizeKpiCreationEnums({
         name: form.name,
         description: form.description || undefined,
         kpiType: form.kpiType || undefined,
@@ -254,7 +255,7 @@ export function CreateKpiDialog({
           form.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE"
             ? "NONE"
             : form.carryPolicy,
-      };
+      });
 
       if (isEdit && editKpi) {
         await updateKpi({ kpiId: editKpi.kpiId, ...payload } as any);

@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { getOrganizationId } from "@/lib/constants/organization";
+import { useMemo, useState } from "react";
 import { type Activity, useInitiativeMutations } from "@/hooks/initiatives/useInitiatives";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +47,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAuthStore } from "@/stores";
+import { toast } from "sonner";
 import {
   MoreHorizontal,
   Pencil,
@@ -60,6 +60,8 @@ import {
   XCircle,
   Clock,
 } from "lucide-react";
+import { SortableFilterableHeader } from "@/components/ui/sortable-filterable-header";
+import { useTableColumnControls } from "@/hooks/table/useTableColumnControls";
 
 interface ActivityTableProps {
   activities: Activity[];
@@ -100,6 +102,31 @@ export default function ActivityTable({ activities, initiativeId, loading }: Act
     status: "NOT_DONE",
   });
 
+  const columns = useMemo(
+    () => [
+      { id: "title", accessor: (row: Activity) => row.title },
+      {
+        id: "status",
+        accessor: (row: Activity) => row.status,
+        filterFn: (row: Activity, value: string) => row.status === value,
+      },
+      {
+        id: "assignedTo",
+        accessor: (row: Activity) => row.assignedTo?.fullName || "Unassigned",
+      },
+      {
+        id: "timeline",
+        accessor: (row: Activity) => row.startDate ?? row.dueDate ?? "",
+      },
+    ],
+    [],
+  );
+
+  const { processedRows, getHeaderProps } = useTableColumnControls({
+    rows: activities,
+    columns,
+  });
+
   const resetForm = () => {
     setForm({ title: "", description: "", startDate: "", dueDate: "", milestone: false, notes: "", status: "NOT_DONE" });
   };
@@ -107,11 +134,15 @@ export default function ActivityTable({ activities, initiativeId, loading }: Act
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title) return;
+    if (!user?.organizationId) {
+      toast.error("Cannot create an activity without an authenticated organization.");
+      return;
+    }
     try {
       await createActivity({
         ...form,
         initiativeId,
-        organizationId: getOrganizationId(),
+        organizationId: user.organizationId,
         startDate: form.startDate || undefined,
         dueDate: form.dueDate || undefined,
       });
@@ -139,7 +170,7 @@ export default function ActivityTable({ activities, initiativeId, loading }: Act
   const handleDelete = async () => {
     if (!deleteActivity) return;
     try {
-      await removeActivity(deleteActivity.activityId, initiativeId);
+      await removeActivity(deleteActivity.activityId);
       setDeleteActivity(null);
     } catch { /* handled */ }
   };
@@ -187,15 +218,40 @@ export default function ActivityTable({ activities, initiativeId, loading }: Act
             <TableHeader>
               <TableRow className="bg-gray-50 dark:bg-gray-900/50">
                 <TableHead className="font-semibold w-[40px]" />
-                <TableHead className="font-semibold">Activity</TableHead>
-                <TableHead className="font-semibold">Status</TableHead>
-                <TableHead className="font-semibold">Assigned To</TableHead>
-                <TableHead className="font-semibold">Timeline</TableHead>
+                <TableHead className="font-semibold">
+                  <SortableFilterableHeader label="Activity" {...getHeaderProps("title")} />
+                </TableHead>
+                <TableHead className="font-semibold">
+                  <SortableFilterableHeader
+                    label="Status"
+                    filterType="select"
+                    filterOptions={[
+                      { value: "NOT_DONE", label: "Not Done" },
+                      { value: "DONE", label: "Done" },
+                      { value: "POSTPONED", label: "Postponed" },
+                      { value: "CANCELLED", label: "Cancelled" },
+                    ]}
+                    {...getHeaderProps("status")}
+                  />
+                </TableHead>
+                <TableHead className="font-semibold">
+                  <SortableFilterableHeader
+                    label="Assigned To"
+                    {...getHeaderProps("assignedTo")}
+                  />
+                </TableHead>
+                <TableHead className="font-semibold">
+                  <SortableFilterableHeader
+                    label="Timeline"
+                    filterable={false}
+                    {...getHeaderProps("timeline")}
+                  />
+                </TableHead>
                 <TableHead className="w-[50px]" />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {activities.map((activity) => (
+              {processedRows.map((activity) => (
                 <TableRow key={activity.activityId} className="hover:bg-gray-50 dark:hover:bg-gray-900/30">
                   <TableCell className="text-center">
                     {activity.milestone ? (
@@ -296,7 +352,10 @@ export default function ActivityTable({ activities, initiativeId, loading }: Act
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => { resetForm(); setShowCreate(false); }}>Cancel</Button>
-              <Button type="submit" disabled={mutLoading.createActivity || !form.title}>
+              <Button
+                type="submit"
+                disabled={mutLoading.createActivity || !user?.organizationId || !form.title}
+              >
                 {mutLoading.createActivity && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Add Activity
               </Button>

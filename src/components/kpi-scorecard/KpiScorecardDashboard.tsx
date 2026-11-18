@@ -11,14 +11,31 @@ import DepartmentScorecard from "./DepartmentScorecard";
 import DivisionScorecard from "./DivisionScorecard";
 import CorporateScorecard from "./CorporateScorecard";
 import CascadeMappingManager from "./CascadeMappingManager";
+import { useAuthStore, useOrgUnitStore } from "@/stores";
+
+function defaultScorecardTab(role?: string) {
+  if (role === "CEO") return "corporate";
+  if (role === "DIRECTOR") return "division";
+  if (role === "MANAGER") return "department";
+  return "individual";
+}
 
 export default function KpiScorecardDashboard() {
   const { can } = usePermissions();
-  const canManageKpis = true; // TODO: Add proper permission check
+  const role = useAuthStore((state) => state.user?.role);
+  const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
+  const canManageKpis = role !== 'CEO'; // Preserve existing roles; CEO is an observer.
   const canReadAll = can("evaluations:read_all");
+  const isOwnDepartmentScope =
+    role === "MANAGER" && selectedUnit?.type === "department";
+  const isOwnDivisionScope =
+    role === "DIRECTOR" && selectedUnit?.type === "division";
+  const canViewDepartment = canReadAll || isOwnDepartmentScope;
+  const canViewDivision = canReadAll || isOwnDivisionScope;
 
-  const [activeTab, setActiveTab] = useState("individual");
+  const [activeTab, setActiveTab] = useState<string | null>(null);
   const [capFinalScore, setCapFinalScore] = useState(false);
+  const displayedTab = activeTab ?? defaultScorecardTab(role);
 
   // Fetch active period for display
   const { data: periodsData } = useQuery(GET_STRATEGIC_PERIODS, {
@@ -31,17 +48,17 @@ export default function KpiScorecardDashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">KPI Scorecard</h1>
-          <p className="text-muted-foreground">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">KPI Scorecard</h1>
+          <p className="text-muted-foreground text-sm sm:text-base">
             Track and analyze KPI performance across all organizational levels
           </p>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="mt-1 text-sm text-muted-foreground">
             ✨ Scores are calculated automatically from approved logbook entries in real-time
           </p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex shrink-0 items-center gap-4">
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             <input
               type="checkbox"
@@ -58,13 +75,15 @@ export default function KpiScorecardDashboard() {
       {activePeriod && (
         <Card className="border-primary/50 bg-primary/5">
           <CardContent className="p-4">
-            <div className="flex items-center gap-2">
-              <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
-              <p className="text-sm font-medium">
-                Active Period:{" "}
-                <span className="text-primary">{activePeriod.name}</span>
-              </p>
-              <span className="text-muted-foreground text-sm ml-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
+              <div className="flex items-center gap-2">
+                <div className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-green-500" />
+                <p className="text-sm font-medium">
+                  Active Period:{" "}
+                  <span className="text-primary">{activePeriod.name}</span>
+                </p>
+              </div>
+              <span className="text-sm text-muted-foreground sm:ml-4">
                 {new Date(activePeriod.startDate).toLocaleDateString()} -{" "}
                 {new Date(activePeriod.endDate).toLocaleDateString()}
               </span>
@@ -75,24 +94,43 @@ export default function KpiScorecardDashboard() {
 
       {/* Tabs for Different Scorecard Views */}
       <Tabs
-        value={activeTab}
+        value={displayedTab}
         onValueChange={setActiveTab}
         className="space-y-6"
       >
-        <TabsList className="grid w-full grid-cols-5">
-          <TabsTrigger value="individual">Individual</TabsTrigger>
-          <TabsTrigger value="department" disabled={!canReadAll}>
+        <TabsList className="w-full">
+          <TabsTrigger value="individual" className="shrink-0 text-xs sm:text-sm">
+            Individual
+          </TabsTrigger>
+          <TabsTrigger
+            value="department"
+            disabled={!canViewDepartment}
+            className="shrink-0 text-xs sm:text-sm"
+          >
             Department
           </TabsTrigger>
-          <TabsTrigger value="division" disabled={!canReadAll}>
-            Division
-          </TabsTrigger>
-          <TabsTrigger value="corporate" disabled={!canReadAll}>
+          {role !== "MANAGER" && (
+            <TabsTrigger
+              value="division"
+              disabled={!canViewDivision}
+              className="shrink-0 text-xs sm:text-sm"
+            >
+              Division
+            </TabsTrigger>
+          )}
+          <TabsTrigger
+            value="corporate"
+            disabled={!canReadAll}
+            className="shrink-0 text-xs sm:text-sm"
+          >
             Corporate
           </TabsTrigger>
-          <TabsTrigger value="mappings" disabled={!canManageKpis}>
+          {canManageKpis && <TabsTrigger
+            value="mappings"
+            className="shrink-0 text-xs sm:text-sm"
+          >
             Mappings
-          </TabsTrigger>
+          </TabsTrigger>}
         </TabsList>
 
         <TabsContent value="individual" className="space-y-6">
@@ -100,8 +138,16 @@ export default function KpiScorecardDashboard() {
         </TabsContent>
 
         <TabsContent value="department" className="space-y-6">
-          {canReadAll ? (
-            <DepartmentScorecard capFinalScore={capFinalScore} />
+          {canViewDepartment ? (
+            <DepartmentScorecard
+              capFinalScore={capFinalScore}
+              scopeDepartmentId={
+                isOwnDepartmentScope ? selectedUnit?.id : undefined
+              }
+              scopeDepartmentName={
+                isOwnDepartmentScope ? selectedUnit?.name : undefined
+              }
+            />
           ) : (
             <Card>
               <CardContent className="p-12 text-center">
@@ -115,8 +161,14 @@ export default function KpiScorecardDashboard() {
         </TabsContent>
 
         <TabsContent value="division" className="space-y-6">
-          {canReadAll ? (
-            <DivisionScorecard capFinalScore={capFinalScore} />
+          {canViewDivision ? (
+            <DivisionScorecard
+              capFinalScore={capFinalScore}
+              scopeDivisionId={isOwnDivisionScope ? selectedUnit?.id : undefined}
+              scopeDivisionName={
+                isOwnDivisionScope ? selectedUnit?.name : undefined
+              }
+            />
           ) : (
             <Card>
               <CardContent className="p-12 text-center">

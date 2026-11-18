@@ -7,12 +7,16 @@ import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMemo, useState } from "react";
-import { gql, useQuery } from "@apollo/client";
+import { gql, useQuery, useApolloClient } from "@apollo/client";
+import { SyncButton } from "@/components/shared/SyncButton";
 import {
   GET_LOGBOOK_ENTRIES,
   GET_LOGBOOK_FORMULA_FOR_CONTEXT,
 } from "@/lib/graphql/queries/logbook";
-import { LogbookApprovalActions } from "@/components/logbook";
+import {
+  LogbookAchievementDetails,
+  LogbookApprovalActions,
+} from "@/components/logbook";
 import {
   Table,
   TableBody,
@@ -31,6 +35,7 @@ import {
   FileText,
   Link as LinkIcon,
 } from "lucide-react";
+import { AttachmentTrigger } from "@/components/files/AttachmentTrigger";
 import {
   Select,
   SelectContent,
@@ -46,12 +51,18 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
+  canReviewLogbookOwner,
+  type LogbookReviewDepartment as ReviewDepartment,
+  type LogbookReviewUser as ReviewUser,
+} from "@/lib/logbook/review-hierarchy";
+import {
   getOrderedLogbookFormulaSources,
   isLogbookFormulaCalculationType,
   logbookFormulaSourceName,
   type LogbookFormulaForContextQueryData,
   type LogbookFormulaForContextQueryVariables,
   type LogbookKpiCalculationType,
+  type LogbookEvidence,
   type LogbookMetricObservation,
 } from "@/types/logbook";
 
@@ -60,11 +71,13 @@ const GET_LOGBOOK_REVIEW_DEPARTMENTS = gql`
     departments(page: $page, limit: $limit) {
       items {
         departmentId
+        headUserId
         head {
           employeeId
         }
         division {
           divisionId
+          headUserId
           head {
             employeeId
           }
@@ -74,20 +87,6 @@ const GET_LOGBOOK_REVIEW_DEPARTMENTS = gql`
   }
 `;
 
-type ReviewDepartment = {
-  departmentId?: string;
-  head?: { employeeId?: string | null } | null;
-  division?: {
-    divisionId?: string;
-    head?: { employeeId?: string | null } | null;
-  } | null;
-};
-
-type ReviewUser = {
-  employeeId?: string;
-  role?: string | null;
-  departments?: ReviewDepartment[] | null;
-};
 
 type LogbookReviewEntry = {
   logbookEntryId: string;
@@ -96,12 +95,24 @@ type LogbookReviewEntry = {
   entryStatus?: string | null;
   contributionUnit?: string | null;
   kpiCompletionPercent?: number | null;
+  kpiAchievedValue?: number | null;
+  kpiTargetValue?: number | null;
+  kpiActualDenominator?: number | null;
   kpiResultInputMode?: string | null;
   kpiActualNumeratorExact?: string | null;
   kpiActualRateExact?: string | null;
   kpiActualBasisExact?: string | null;
   evidenceDescription?: string | null;
   evidenceUrl?: string | null;
+  evidenceItems?: LogbookEvidence[] | null;
+  evidenceApprovalRequired?: boolean | null;
+  evidenceApprovalStatus?: string | null;
+  evidenceApproverId?: string | null;
+  evidenceApprover?: {
+    employeeId?: string | null;
+    fullName?: string | null;
+    title?: string | null;
+  } | null;
   decisionsMade?: string | null;
   lessonsLearned?: string | null;
   risksIssues?: string | null;
@@ -112,6 +123,10 @@ type LogbookReviewEntry = {
     kpiId: string;
     name?: string | null;
     calculationType?: LogbookKpiCalculationType | null;
+    targetValue?: number | null;
+    unitType?: string | null;
+    measurementUnit?: string | null;
+    basisUnitType?: string | null;
     actualBasisSource?: string | null;
     numeratorLabel?: string | null;
     denominatorLabel?: string | null;
@@ -127,54 +142,8 @@ type LogbookReviewEntry = {
   approvedBy?: { employeeId?: string; fullName?: string | null } | null;
 };
 
-const MANAGEMENT_ROLES = new Set([
-  "MANAGER",
-  "DIRECTOR",
-  "ADMIN",
-  "SUPER_ADMIN",
-]);
 const normalizeStatus = (status?: string | null) =>
   String(status || "").toUpperCase();
-
-const canReviewLogbookEntry = (
-  entry: LogbookReviewEntry,
-  currentUser: ReviewUser | null | undefined,
-  departments: ReviewDepartment[] = [],
-) => {
-  const owner = entry?.owner;
-  if (!owner || !currentUser || owner.employeeId === currentUser.employeeId) {
-    return false;
-  }
-
-  const currentUserRole = String(currentUser.role || "").toUpperCase();
-  const ownerRole = String(owner.role || "").toUpperCase();
-
-  if (["SUPER_ADMIN", "ADMIN"].includes(currentUserRole)) {
-    return ownerRole === "DIRECTOR";
-  }
-
-  if (currentUserRole === "DIRECTOR") {
-    return (
-      ownerRole === "MANAGER" &&
-      departments.some(
-        (department) =>
-          department.head?.employeeId === owner.employeeId &&
-          department.division?.head?.employeeId === currentUser.employeeId,
-      )
-    );
-  }
-
-  if (currentUserRole === "MANAGER") {
-    return (
-      !MANAGEMENT_ROLES.has(ownerRole) &&
-      owner.departments?.some(
-        (department) => department.head?.employeeId === currentUser.employeeId,
-      )
-    );
-  }
-
-  return false;
-};
 
 export default function ApprovalsPage() {
   const router = useRouter();
@@ -187,24 +156,46 @@ export default function ApprovalsPage() {
       : "objectives";
   });
   const [logbookStatusFilter, setLogbookStatusFilter] = useState("all");
+  const [logbookPage, setLogbookPage] = useState(1);
   const [selectedLogbookEntry, setSelectedLogbookEntry] =
     useState<LogbookReviewEntry | null>(null);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
 
+  const apolloClient = useApolloClient();
+
+  const handleSyncApprovals = async () => {
+    await Promise.allSettled([
+      refetchLogbook?.(),
+      apolloClient.refetchQueries({
+        include: [
+          "GetPendingSubmissions",
+          "GetKpiSubmissions",
+          "GetSubmissionsByStatus",
+          "GetPendingSubmissionsLight",
+          "GetLogbookEntries",
+          "GetLogbookPendingBadge",
+          "GetLogbookReviewDepartments",
+        ],
+      }),
+    ]);
+  };
+
   // Get logbook entries for approval
-  // NOTE: Backend returns ALL entries (filtered by status), frontend should filter by hierarchy
-  // For now, we fetch all SUBMITTED entries and the user's role/permissions determine what they can approve
+  // The server enforces the approver's hierarchy; UI checks are an additional safeguard.
   const { data: departmentsData, loading: departmentsLoading } = useQuery(
     GET_LOGBOOK_REVIEW_DEPARTMENTS,
     {
       variables: { page: 1, limit: 1000 },
-      skip: !user?.employeeId,
+      skip: !user?.employeeId || user.role === 'CEO',
+      fetchPolicy: "cache-and-network",
+      nextFetchPolicy: "cache-first",
     },
   );
 
   const {
     data: logbookData,
     loading: logbookLoading,
+    error: logbookError,
     refetch: refetchLogbook,
   } = useQuery(GET_LOGBOOK_ENTRIES, {
     variables: {
@@ -214,9 +205,11 @@ export default function ApprovalsPage() {
           : undefined,
       approverUserId: user?.employeeId,
       limit: 100,
-      page: 1,
+      page: user?.role === 'CEO' ? logbookPage : 1,
     },
     skip: !user?.employeeId,
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
   });
 
   const selectedEntryIsFormula = isLogbookFormulaCalculationType(
@@ -258,9 +251,12 @@ export default function ApprovalsPage() {
   );
   const logbookEntries = useMemo(
     () =>
-      rawLogbookEntries.filter((entry) =>
-        canReviewLogbookEntry(entry, user, reviewDepartments),
-      ),
+      (user?.role === 'CEO'
+        ? rawLogbookEntries
+        : rawLogbookEntries.filter((entry) =>
+            canReviewLogbookOwner(entry.owner, user, reviewDepartments),
+          )
+      ).filter((entry) => String(entry.entryStatus || "").toUpperCase() !== "DRAFT"), // Managers must never see draft logbook entries
     [rawLogbookEntries, user, reviewDepartments],
   );
 
@@ -331,7 +327,7 @@ export default function ApprovalsPage() {
   // Coordinators and above can access approvals
   // NORMAL users can only view their own submissions
   const canAccessApprovals =
-    guards.isEmployee || guards.canApprove || guards.isCoordinator;
+    user?.role === 'CEO' || guards.isEmployee || guards.canApprove || guards.isCoordinator;
 
   if (!canAccessApprovals) {
     return (
@@ -357,20 +353,22 @@ export default function ApprovalsPage() {
         {/* Page Content */}
         <div className="space-y-6">
           {/* Page Header */}
-          <div className="px-6">
-            <div className="flex items-center justify-between mb-2">
-              <h1 className="text-3xl font-semibold text-gray-900">
+          <div className="px-0 sm:px-6">
+            <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h1 className="text-2xl font-semibold text-gray-900 sm:text-3xl">
                 {isViewingOwnSubmissions
                   ? "My Submissions"
                   : user?.role === "DIRECTOR" || user?.role === "MANAGER"
                     ? "Approve Requests"
                     : "Approval Requests"}
               </h1>
-              {(guards.isAdmin || guards.isSuperAdmin) && (
-                <Button
-                  variant="outline"
-                  onClick={() => router.push("/dashboard/approvals/config")}
-                  className="gap-2"
+              <div className="flex flex-wrap items-center gap-2">
+                <SyncButton onSync={handleSyncApprovals} label="Sync Approvals" />
+                {(guards.isAdmin || guards.isSuperAdmin) && (
+                  <Button
+                    variant="outline"
+                    onClick={() => router.push("/dashboard/approvals/config")}
+                  className="w-full gap-2 sm:w-auto"
                 >
                   <svg
                     className="h-4 w-4"
@@ -392,8 +390,9 @@ export default function ApprovalsPage() {
                     />
                   </svg>
                   Configure Workflow
-                </Button>
-              )}
+                  </Button>
+                )}
+              </div>
             </div>
             <p className="text-gray-600">
               {isViewingOwnSubmissions
@@ -493,33 +492,37 @@ export default function ApprovalsPage() {
           </div>
 
           {/* Workflow Content - Tabbed View */}
-          <div className="px-6">
+          <div className="px-0 sm:px-6">
             <Tabs
-              value={activeTab}
+              value={user?.role === 'CEO' ? 'logbook' : activeTab}
               onValueChange={setActiveTab}
               className="w-full"
             >
-              <TabsList className="grid w-full max-w-md grid-cols-2">
-                <TabsTrigger value="objectives">Objectives & KPIs</TabsTrigger>
-                <TabsTrigger value="logbook">Logbook Entries</TabsTrigger>
+              <TabsList className="w-full max-w-md [&>button]:flex-1">
+                {user?.role !== 'CEO' && <TabsTrigger value="objectives" className="text-xs sm:text-sm">
+                  Objectives & KPIs
+                </TabsTrigger>}
+                <TabsTrigger value="logbook" className="text-xs sm:text-sm">
+                  Logbook Entries
+                </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="objectives" className="mt-6">
+              {user?.role !== 'CEO' && <TabsContent value="objectives" className="mt-6">
                 <SubmissionApprovalsTable listMode="inbound" />
-              </TabsContent>
+              </TabsContent>}
 
               <TabsContent value="logbook" className="mt-6 space-y-4">
                 {/* Logbook Filter */}
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm text-gray-600">
                     {logbookEntries.length} logbook{" "}
                     {logbookEntries.length === 1 ? "entry" : "entries"}
                   </p>
                   <Select
                     value={logbookStatusFilter}
-                    onValueChange={setLogbookStatusFilter}
+                    onValueChange={(value) => { setLogbookStatusFilter(value); setLogbookPage(1); }}
                   >
-                    <SelectTrigger className="w-40">
+                    <SelectTrigger className="w-full sm:w-40">
                       <SelectValue placeholder="All Status" />
                     </SelectTrigger>
                     <SelectContent>
@@ -527,13 +530,14 @@ export default function ApprovalsPage() {
                       <SelectItem value="submitted">Pending</SelectItem>
                       <SelectItem value="approved">Approved</SelectItem>
                       <SelectItem value="rejected">Rejected</SelectItem>
-                      <SelectItem value="draft">Draft</SelectItem>
-                    </SelectContent>
+                      </SelectContent>
                   </Select>
                 </div>
 
                 {/* Logbook Table */}
-                {logbookLoading || departmentsLoading ? (
+                {user?.role === 'CEO' && logbookError ? (
+                  <p role="alert" className="text-destructive">Could not load leadership approvals. {logbookError.message}</p>
+                ) : logbookLoading || departmentsLoading ? (
                   <div className="bg-white dark:bg-[#18181b] rounded-xl border border-gray-200 dark:border-gray-800 p-12 text-center">
                     <div className="text-gray-500">Loading...</div>
                   </div>
@@ -641,13 +645,16 @@ export default function ApprovalsPage() {
                                   className="text-blue-600 border-blue-600 hover:bg-blue-50"
                                 >
                                   <Eye className="mr-1.5 h-4 w-4" />
-                                  View
+                                  View achievement
                                 </Button>
                                 <LogbookApprovalActions
                                   logbookEntryId={entry.logbookEntryId}
                                   activityDescription={
                                     entry.activityDescription || ""
                                   }
+                                  linkedKpiName={entry.linkedKpi?.name}
+                                  achievementDetails={entry}
+                                  showAchievementButton={false}
                                   currentStatus={entry.entryStatus || ""}
                                   onSuccess={() => refetchLogbook()}
                                 />
@@ -657,6 +664,15 @@ export default function ApprovalsPage() {
                         ))}
                       </TableBody>
                     </Table>
+                  </div>
+                )}
+                {user?.role === 'CEO' && (
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm text-muted-foreground">Page {logbookPage} · {logbookData?.logbookEntries?.meta?.totalItems ?? 0} leadership entries</p>
+                    <div className="flex gap-2">
+                      <Button variant="outline" disabled={logbookLoading || logbookPage === 1} onClick={() => setLogbookPage(logbookPage - 1)}>Previous</Button>
+                      <Button variant="outline" disabled={logbookLoading || logbookPage >= (logbookData?.logbookEntries?.meta?.totalPages || 1)} onClick={() => setLogbookPage(logbookPage + 1)}>Next</Button>
+                    </div>
                   </div>
                 )}
               </TabsContent>
@@ -717,6 +733,11 @@ export default function ApprovalsPage() {
                   </p>
                 </div>
               </div>
+
+              <LogbookAchievementDetails
+                entry={selectedLogbookEntry}
+                summaryOnly
+              />
 
               {/* Activity Description */}
               <div className="space-y-2">
@@ -915,12 +936,12 @@ export default function ApprovalsPage() {
                 </div>
               )}
 
-              {/* Evidence Description */}
+              {/* Performance Description */}
               {selectedLogbookEntry.evidenceDescription && (
                 <div className="space-y-2">
                   <Label className="text-sm font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                     <FileText className="w-4 h-4" />
-                    Evidence of Performance
+                    Performance Description
                   </Label>
                   <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                     <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
@@ -930,24 +951,94 @@ export default function ApprovalsPage() {
                 </div>
               )}
 
-              {/* Evidence URL */}
-              {selectedLogbookEntry.evidenceUrl && (
+              {/* Evidence of Performance */}
+              {selectedLogbookEntry.evidenceApprovalStatus?.toUpperCase() ===
+              "APPROVED" ? (
                 <div className="space-y-2">
                   <Label className="text-sm font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-                    <LinkIcon className="w-4 h-4" />
-                    Evidence Link
+                    <FileText className="w-4 h-4" />
+                    Evidence of Performance
                   </Label>
-                  <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
-                    <a
-                      href={selectedLogbookEntry.evidenceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sm text-blue-600 hover:text-blue-700 underline break-all"
-                    >
-                      {selectedLogbookEntry.evidenceUrl}
-                    </a>
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <span className="text-sm font-semibold text-emerald-900 dark:text-emerald-100">
+                        Evidence Verified & Approved
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
+                      Performance evidence was verified and approved by{" "}
+                      {selectedLogbookEntry.evidenceApprover?.fullName ||
+                        "the designated Evidence Approver"}
+                      .
+                    </p>
                   </div>
                 </div>
+              ) : (
+                <>
+                  {Boolean(selectedLogbookEntry.evidenceItems?.length) && (
+                    <div className="space-y-2">
+                      <Label className="text-sm font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
+                        <FileText className="w-4 h-4" />
+                        Evidence of Performance
+                      </Label>
+                      <div className="space-y-2 rounded-lg bg-gray-50 p-4 dark:bg-gray-900">
+                        {selectedLogbookEntry.evidenceItems?.map(
+                          (evidence, index) => (
+                            <div
+                              key={`${evidence.type}-${evidence.value}-${index}`}
+                              className="rounded-md border bg-white p-3 dark:bg-gray-950"
+                            >
+                              <p className="text-xs font-semibold text-gray-500">
+                                {evidence.type.replaceAll("_", " ")}
+                              </p>
+                              {evidence.type === "EMAIL" ? (
+                                <p className="mt-1 whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">
+                                  {evidence.value}
+                                </p>
+                              ) : (
+                                <AttachmentTrigger
+                                  url={evidence.value}
+                                  name={evidence.name || evidence.value}
+                                  mimeType={evidence.mimeType}
+                                  evidenceType={evidence.type}
+                                  variant="link"
+                                  className="mt-1"
+                                />
+                              )}
+                              {evidence.mimeType && (
+                                <p className="mt-1 text-xs text-gray-500">
+                                  {evidence.mimeType}
+                                  {evidence.size != null
+                                    ? ` · ${(evidence.size / 1024).toFixed(1)} KB`
+                                    : ""}
+                                </p>
+                              )}
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Legacy Evidence URL */}
+                  {selectedLogbookEntry.evidenceUrl &&
+                    !selectedLogbookEntry.evidenceItems?.length && (
+                      <div className="space-y-2">
+                        <Label className="text-sm font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
+                          <LinkIcon className="w-4 h-4" />
+                          Evidence Link
+                        </Label>
+                        <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                          <AttachmentTrigger
+                            url={selectedLogbookEntry.evidenceUrl}
+                            name={selectedLogbookEntry.evidenceUrl}
+                            variant="link"
+                          />
+                        </div>
+                      </div>
+                    )}
+                </>
               )}
 
               {/* Decisions Made / Remark */}
@@ -1089,6 +1180,9 @@ export default function ApprovalsPage() {
                     activityDescription={
                       selectedLogbookEntry.activityDescription || ""
                     }
+                    linkedKpiName={selectedLogbookEntry.linkedKpi?.name}
+                    achievementDetails={selectedLogbookEntry}
+                    showAchievementButton={false}
                     currentStatus={selectedLogbookEntry.entryStatus || ""}
                     onSuccess={() => {
                       refetchLogbook();

@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useMutation, useQuery } from "@apollo/client";
 import {
   CREATE_CHECKINOUT_TASK,
   UPDATE_CHECKINOUT_TASK,
 } from "@/lib/graphql/mutations/checkins";
 
-import { GET_MY_KPIS } from "@/lib/graphql/queries/kpis";
+import { linkedKpiLabel, useLinkedKpis } from "@/hooks/kpis/useLinkedKpis";
 import { GET_INITIATIVES } from "@/lib/graphql/queries/initiatives";
 import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
-import { useAuthStore } from "@/stores";
+import { useAuthStore, useOrgUnitStore, useStrategicPeriodStore } from "@/stores";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +23,11 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { showErrorToast, showSuccessToast } from "@/utils/error-handling";
+import {
+  EVIDENCE_ACCEPT,
+  uploadFile,
+  validateEvidenceFile,
+} from "@/utils/fileUpload";
 import { Calendar } from "@/components/ui/calendar";
 import { format } from "date-fns";
 import {
@@ -32,6 +37,7 @@ import {
   SearchIcon,
   ClockIcon,
   LinkIcon,
+  AlertCircle,
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -42,11 +48,25 @@ import {
 import { TimePicker } from "@/components/ui/time-picker";
 import { CheckboxSelect } from "@/components/ui/checkbox-select";
 import { cn } from "@/lib/utils";
+import { TimeAvailabilityView } from "./TimeAvailabilityView";
 import {
   DEFAULT_TASK_TYPE,
   TASK_TYPES,
+  getCheckoutStatusOptions,
+  getTaskEditMode,
+  getPlanningCollaborationFields,
+  getStatusAfterTaskTypeChange,
+  isKpiReadyForAchievementSubmission,
+  normalizeCheckoutStatus,
+  requiresCheckoutEvidence,
+  requiresLinkedKpi,
   type TaskType,
 } from "./task-form";
+import {
+  getTaskOverlapFeedback,
+  validateTaskTimeRange,
+} from "./task-schedule-validation";
+import { upsertCheckinTask } from "./checkin-cache";
 
 interface AddTaskDialogProps {
   open: boolean;
@@ -55,16 +75,22 @@ interface AddTaskDialogProps {
   sessionId?: string;
   editingTask?: any;
   session?: any; // Add session prop to check lock status
+  initialIsMidWeek?: boolean;
 }
 
-const CHECKOUT_STATUS = [
-  { value: "NOT_DONE", label: "Not Done" },
-  { value: "DONE", label: "Done" },
-  { value: "POSTPONED", label: "Postponed" },
-  { value: "CANCELLED", label: "Cancelled" },
-];
 
 type TimeValue = { hour: string; minute: string; period: "AM" | "PM" };
+
+const addOneHour = (time: TimeValue): TimeValue => {
+  let hour = Number(time.hour) % 12;
+  if (time.period === "PM") hour += 12;
+  hour = (hour + 1) % 24;
+  return {
+    hour: String(hour % 12 || 12).padStart(2, "0"),
+    minute: time.minute,
+    period: hour >= 12 ? "PM" : "AM",
+  };
+};
 
 export function AddTaskDialog({
   open,
@@ -73,51 +99,108 @@ export function AddTaskDialog({
   sessionId,
   editingTask,
   session,
+  initialIsMidWeek = false,
 }: AddTaskDialogProps) {
   const user = useAuthStore((state) => state.user);
+  const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
+  const uploadDivisionId =
+    selectedUnit?.type === "division"
+      ? selectedUnit.id
+      : selectedUnit?.type === "department"
+        ? (selectedUnit.data as { division?: { divisionId?: string } })?.division
+            ?.divisionId
+        : (user?.departments?.[0] as { division?: { divisionId?: string } } | undefined)
+            ?.division?.divisionId;
+  const editMode = editingTask
+    ? getTaskEditMode(editingTask.submissionStatus)
+    : "PLANNING";
+  const isPlanningForm = !editingTask || editMode === "PLANNING";
+  const isCheckoutOnlyEdit = Boolean(editingTask) && editMode === "CHECKOUT";
+  const sessionReadOnly =
+    Boolean(session?.isLocked) ||
+    String(session?.overallStatus || "").toUpperCase() === "CLOSED";
 
-  // Check if session is locked
   useEffect(() => {
-    if (open && session?.isLocked && !editingTask) {
-      toast.error("This session is locked. No tasks can be added or edited.");
+    if (open && sessionReadOnly) {
+      toast.error(
+        String(session?.overallStatus || "").toUpperCase() === "CLOSED"
+          ? "This session is closed. Tasks can no longer be changed."
+          : "This session is locked. No tasks can be added or edited.",
+      );
       onOpenChange(false);
     }
-  }, [open, session, editingTask, onOpenChange]);
+  }, [open, onOpenChange, session?.overallStatus, sessionReadOnly]);
 
   // Mutations
   const [createTaskMutation, { loading: creating }] = useMutation(
     CREATE_CHECKINOUT_TASK,
     {
-      refetchQueries: [
-        "GetCheckinoutSessions",
-        "GetCheckinoutTasks",
-        "TaskPoolSummary",
-      ],
-      awaitRefetchQueries: true,
       errorPolicy: "none",
+      update: (cache, { data }) => {
+        const createdTask = data?.createCheckinoutTask;
+        const createdSessionId =
+          createdTask?.session?.checkinoutSessionId || sessionId;
+        if (createdTask && createdSessionId) {
+          upsertCheckinTask(cache, createdSessionId, {
+            ...createdTask,
+            planningReviewHistory: createdTask.planningReviewHistory || [],
+          });
+        }
+      },
     },
   );
 
   const [updateTaskMutation, { loading: updating }] = useMutation(
     UPDATE_CHECKINOUT_TASK,
     {
-      refetchQueries: [
-        "GetCheckinoutSessions",
-        "GetCheckinoutTasks",
-        "TaskPoolSummary",
-      ],
-      awaitRefetchQueries: true,
       errorPolicy: "none",
+      update: (cache, { data }) => {
+        const updatedTask = data?.updateCheckinoutTask;
+        const updatedSessionId =
+          updatedTask?.session?.checkinoutSessionId ||
+          editingTask?.sessionId ||
+          sessionId;
+        if (updatedTask && updatedSessionId) {
+          upsertCheckinTask(cache, updatedSessionId, updatedTask);
+        }
+      },
     },
   );
 
   const mutationLoading = creating || updating;
-
-  // Queries
-  const { data: kpisData } = useQuery(GET_MY_KPIS, {
-    variables: { page: 1, limit: 100 },
-    skip: !open,
+  const selectedPeriod = useStrategicPeriodStore((state) => state.selectedPeriod);
+  const {
+    items: assignedKpis,
+    loading: kpisLoading,
+    error: kpisError,
+  } = useLinkedKpis<{
+    kpiId: string;
+    name: string;
+    status?: string;
+    quarterPlans?: Array<{ status?: string }>;
+  }>({
+    open,
+    userId: user?.employeeId,
+    strategicPeriodId: selectedPeriod?.strategicPeriodId,
+    status: "APPROVED",
   });
+
+  const linkedKpiOptions = useMemo(() => {
+    const options = assignedKpis.map((kpi) => ({
+        value: kpi.kpiId,
+        label: isKpiReadyForAchievementSubmission(kpi)
+          ? linkedKpiLabel(kpi, assignedKpis)
+          : `${linkedKpiLabel(kpi, assignedKpis)} — quarter plan not approved`,
+    }));
+    // Keep historical links visible without offering them as new assignments.
+    if (editingTask?.linkedKpiId && !options.some((option) => option.value === editingTask.linkedKpiId)) {
+      options.push({
+        value: editingTask.linkedKpiId,
+        label: `${editingTask.linkedKpi?.name || "Previously linked KPI"} — existing link`,
+      });
+    }
+    return options;
+  }, [assignedKpis, editingTask]);
 
   const { data: initiativesData } = useQuery(GET_INITIATIVES, {
     variables: { page: 1, limit: 100 },
@@ -128,14 +211,6 @@ export function AddTaskDialog({
     variables: { page: 1, limit: 500 },
     skip: !open,
   });
-
-  const getNextSaturday = (fromDate: Date = new Date()) => {
-    const date = new Date(fromDate);
-    const day = date.getDay();
-    const diff = day === 6 ? 7 : 6 - day;
-    date.setDate(date.getDate() + diff);
-    return date;
-  };
 
   const today = new Date();
 
@@ -152,24 +227,104 @@ export function AddTaskDialog({
     minute: "00",
     period: "AM",
   });
-  const [endDate, setEndDate] = useState<Date>(getNextSaturday(today));
+  const [endDate, setEndDate] = useState<Date>(new Date(today));
   const [endTime, setEndTime] = useState<TimeValue>({
-    hour: "07",
+    hour: "08",
     minute: "00",
     period: "AM",
   });
   const [checkoutStatus, setCheckoutStatus] = useState("");
   const [attachment, setAttachment] = useState<File | null>(null);
+  const [uploadedEvidenceUrl, setUploadedEvidenceUrl] = useState("");
   const [attachmentLink, setAttachmentLink] = useState("");
+  const [uploadingEvidence, setUploadingEvidence] = useState(false);
+  const [evidenceUploadError, setEvidenceUploadError] = useState<string | null>(
+    null,
+  );
   const [remark, setRemark] = useState("");
-  const [isMidWeekTask, setIsMidWeekTask] = useState(false);
+  const [isMidWeekTask, setIsMidWeekTask] = useState(initialIsMidWeek);
   const [midWeekTaskCount, setMidWeekTaskCount] = useState(0);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [showAvailability, setShowAvailability] = useState(false);
+  const evidenceUploadRequestId = useRef(0);
+
+  // Session date bounds to keep task dates strictly within [today, sessionEndDate]
+  const sessionStartDate = useMemo(() => {
+    if (!session) return null;
+    const raw = session.weekStartDate || session.startDate;
+    if (!raw) return null;
+    const match = typeof raw === "string" ? raw.match(/^(\d{4})-(\d{2})-(\d{2})/) : null;
+    const dt = match
+      ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 0, 0, 0, 0)
+      : new Date(raw);
+    if (!match) dt.setHours(0, 0, 0, 0);
+    return dt;
+  }, [session]);
+
+  const sessionEndDate = useMemo(() => {
+    if (!session) return null;
+    const raw = session.weekEndDate || session.endDate;
+    if (!raw) return null;
+    const match = typeof raw === "string" ? raw.match(/^(\d{4})-(\d{2})-(\d{2})/) : null;
+    const dt = match
+      ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 59, 999)
+      : new Date(raw);
+    if (!match) dt.setHours(23, 59, 59, 999);
+    return dt;
+  }, [session]);
+
+  const getInitialStartDate = useCallback(() => {
+    const now = new Date();
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+
+    if (sessionStartDate && todayMidnight < sessionStartDate.getTime()) {
+      return new Date(sessionStartDate);
+    }
+    if (sessionEndDate && todayMidnight > sessionEndDate.getTime()) {
+      return new Date(sessionEndDate);
+    }
+    return now;
+  }, [sessionStartDate, sessionEndDate]);
 
   // ✅ Track popover open states separately so they don't conflict
   const [startDateOpen, setStartDateOpen] = useState(false);
   const [endDateOpen, setEndDateOpen] = useState(false);
   const [startTimeOpen, setStartTimeOpen] = useState(false);
   const [endTimeOpen, setEndTimeOpen] = useState(false);
+
+  function resetForm() {
+    evidenceUploadRequestId.current += 1;
+    const initialDate = getInitialStartDate();
+    setTaskType(DEFAULT_TASK_TYPE);
+    setTask("");
+    setDescription("");
+    setRelatedTo("");
+    setCollaborationMessage("");
+    setLinkedKpi("");
+    setLinkedInitiative("");
+    setStartDate(initialDate);
+    setStartTime({ hour: "07", minute: "00", period: "AM" });
+    setEndDate(new Date(initialDate));
+    setEndTime({ hour: "08", minute: "00", period: "AM" });
+    setCheckoutStatus("");
+    setAttachment(null);
+    setUploadedEvidenceUrl("");
+    setAttachmentLink("");
+    setUploadingEvidence(false);
+    setEvidenceUploadError(null);
+    setRemark("");
+    setIsMidWeekTask(initialIsMidWeek);
+    setScheduleError(null);
+  }
+
+  // Ensure initial task date falls within valid bounds when opening for new task
+  useEffect(() => {
+    if (open && !editingTask) {
+      const initialDate = getInitialStartDate();
+      setStartDate(initialDate);
+      setEndDate(new Date(initialDate));
+    }
+  }, [open, editingTask, getInitialStartDate]);
 
   // Populate form when editing
   useEffect(() => {
@@ -178,6 +333,7 @@ export function AddTaskDialog({
       setTask(editingTask.task);
       setDescription(editingTask.description || "");
       setRelatedTo(editingTask.relatedToEmployeeId || "");
+      setCollaborationMessage("");
       setLinkedKpi(editingTask.linkedKpiId || "");
       setLinkedInitiative(editingTask.linkedInitiativeId || "");
 
@@ -203,20 +359,50 @@ export function AddTaskDialog({
         period: endDateTime.getHours() >= 12 ? "PM" : "AM",
       });
 
-      setCheckoutStatus(editingTask.checkoutStatus || "NOT_DONE");
-      setRemark(editingTask.remark || "");
-      setAttachmentLink(editingTask.evidenceUrl || "");
+      setCheckoutStatus(
+        normalizeCheckoutStatus(
+          editingTask.taskType,
+          editingTask.checkoutStatus,
+        ),
+      );
+      setRemark(editingTask.remark || editingTask.achievedDescription || "");
+      setAttachment(null);
+      setUploadedEvidenceUrl("");
+      setAttachmentLink(editingTask.evidenceUrl || editingTask.attachment || "");
+      setEvidenceUploadError(null);
+      setIsMidWeekTask(Boolean(editingTask.isMidWeekTask));
     } else if (!open) {
       // Reset form when dialog closes
       resetForm();
     }
-  }, [editingTask, open]);
+  }, [editingTask, initialIsMidWeek, open]);
+
+  const handleTaskTypeChange = (nextTaskType: TaskType) => {
+    if (!isPlanningForm) return;
+    setTaskType(nextTaskType);
+    setCheckoutStatus((currentStatus) =>
+      getStatusAfterTaskTypeChange(taskType, nextTaskType, currentStatus),
+    );
+  };
 
   const handleStartDateChange = (date: Date | undefined) => {
     if (date) {
       setStartDate(date);
-      setEndDate(getNextSaturday(date));
+      setEndDate(new Date(date));
+      setScheduleError(null);
       setStartDateOpen(false);
+      setShowAvailability(true); // Show availability when date changes
+    }
+  };
+
+  const handleStartTimeChange = (value: TimeValue) => {
+    setStartTime(value);
+    setScheduleError(null);
+    const nextStart = buildDateTime(startDate, value);
+    const currentEnd = buildDateTime(endDate, endTime);
+    if (currentEnd <= nextStart) {
+      setEndDate(new Date(startDate));
+      setEndTime(addOneHour(value));
     }
   };
 
@@ -238,13 +424,81 @@ export function AddTaskDialog({
     }
   };
 
+  const handleEvidenceFileSelect = async (file: File) => {
+    const requestId = evidenceUploadRequestId.current + 1;
+    evidenceUploadRequestId.current = requestId;
+    setAttachment(file);
+    setUploadedEvidenceUrl("");
+    setAttachmentLink("");
+    setEvidenceUploadError(null);
+
+    const validation = validateEvidenceFile(file);
+    if (!validation.valid) {
+      const message =
+        validation.error ||
+        "Only PDF, DOC, DOCX, JPEG, PNG, and WebP evidence files are allowed";
+      setEvidenceUploadError(message);
+      toast.error("Evidence upload failed", { description: message });
+      return;
+    }
+
+    setUploadingEvidence(true);
+
+    try {
+      const uploadResult = await uploadFile(file, {
+        category: "TaskEvidence",
+        divisionId: uploadDivisionId,
+        employeeId: user?.employeeId,
+      });
+      if (!uploadResult.url) {
+        throw new Error("The upload completed without returning a file URL.");
+      }
+      if (evidenceUploadRequestId.current === requestId) {
+        setUploadedEvidenceUrl(uploadResult.url);
+      }
+    } catch (error) {
+      if (evidenceUploadRequestId.current === requestId) {
+        const message =
+          error instanceof Error ? error.message : "Evidence upload failed.";
+        setEvidenceUploadError(message);
+        toast.error("Evidence upload failed", { description: message });
+      }
+    } finally {
+      if (evidenceUploadRequestId.current === requestId) {
+        setUploadingEvidence(false);
+      }
+    }
+  };
+
+  const normalizedCheckoutStatus = normalizeCheckoutStatus(
+    taskType,
+    checkoutStatus,
+  );
+  
+  // Evidence is only required during checkout (not during planning/creation)
+  const checkoutEvidenceRequired = !isPlanningForm && requiresCheckoutEvidence(
+    taskType,
+    normalizedCheckoutStatus,
+  );
+
   const handleSubmit = async () => {
+    if (sessionReadOnly) {
+      toast.error("This session is locked or closed. Tasks cannot be changed.");
+      return;
+    }
+
+    if (uploadingEvidence) {
+      toast.error("Wait for the evidence upload to finish before saving.");
+      return;
+    }
+
     console.log("🚀 [TASK CREATION] Starting task submission...");
     console.log("📋 [TASK CREATION] Session ID:", sessionId);
     console.log("📋 [TASK CREATION] Editing Task:", editingTask);
     
     // Frontend validation
     const QUALIFYING_VERBS = [
+      // Core task verbs
       'prepare', 'submit', 'review', 'complete', 'deliver',
       'meet', 'meeting', 'discuss', 'analyze', 'create',
       'develop', 'implement', 'test', 'deploy', 'present',
@@ -252,15 +506,56 @@ export function AddTaskDialog({
       'approve', 'finalize', 'update', 'monitor', 'evaluate',
       'conduct', 'schedule', 'send', 'follow-up', 'attend',
       'draft', 'compile', 'process', 'verify', 'confirm',
+      'validate', 'engage', 'execute', 'onboard', 'facilitate',
+      'provide',
+      // Technical development
+      'build', 'design', 'refactor', 'integrate', 'configure',
+      'optimize', 'debug', 'migrate', 'release', 'maintain',
+      'upgrade', 'automate', 'prototype', 'architect', 'troubleshoot',
+      'enhance', 'improve',
+      'code', 'program', 'script', 'scaffold', 'bootstrap',
+      'stub', 'mock', 'sandbox', 'modularize', 'decouple',
+      'encapsulate', 'benchmark', 'profile', 'instrument', 'fuzz',
+      'lint', 'audit', 'inspect', 'sanitize', 'trace',
+      'diagnose', 'reproduce', 'isolate', 'patch', 'hotfix',
+      'remediate', 'fix', 'commit', 'branch', 'merge',
+      'rebase', 'cherry-pick', 'sync', 'synchronize', 'stash',
+      'dockerize', 'containerize', 'provision', 'orchestrate', 'pipeline',
+      'publish', 'tag', 'seed', 'backfill', 'reconcile',
+      'persist', 'cache', 'flush', 'index', 'query',
+      'serialize', 'deserialize', 'normalize', 'denormalize', 'compile',
+      'transpile', 'bundle', 'minify', 'telemetry', 'log',
+      'throttle',
+      // Investment
+      'assess', 'appraise', 'underwrite', 'structure', 'negotiate',
+      'forecast', 'model', 'allocate', 'screen', 'value',
+      'price', 'acquire', 'close', 'originate', 'syndicate',
+      'diligence',
+      // Organizational development
+      'coach', 'mentor', 'train', 'align', 'define',
+      'cascade', 'redesign', 'transform', 'strengthen', 'enable',
+      'empower', 'induct', 'capacitate', 'workshop',
+      // Relations
+      'liaise', 'partner', 'collaborate', 'communicate', 'mediate',
+      'resolve', 'nurture', 'cultivate', 'represent', 'advocate',
+      'network', 'reconcile',
+      // Growth & strategy
+      'scale', 'expand', 'launch', 'grow', 'strategize',
+      'position', 'promote', 'pursue', 'identify', 'prioritize',
+      'drive', 'lead', 'establish', 'initiate', 'streamline',
+      'innovate', 'measure', 'track', 'report', 'synthesize',
+      'recommend', 'propose', 'advise', 'consult', 'support',
+      'manage', 'oversee', 'govern', 'steer', 'accelerate',
+      'capture', 'retain', 'activate',
     ];
     
-    if (!task || !startDate || !endDate) {
+    if (isPlanningForm && (!task || !startDate || !endDate)) {
       console.error("❌ [TASK CREATION] Validation failed: Missing required fields");
       toast.error("Please fill in all required fields");
       return;
     }
 
-    if (!editingTask) {
+    if (isPlanningForm) {
       const words = task.trim().split(/\s+/);
       const firstWord = words[0].toLowerCase();
       if (!QUALIFYING_VERBS.includes(firstWord)) {
@@ -286,8 +581,25 @@ export function AddTaskDialog({
       }
     }
 
-    // Validate remark is required when editing
-    if (editingTask && (!remark || remark.trim().length === 0)) {
+    if (isPlanningForm && requiresLinkedKpi(taskType) && !linkedKpi) {
+      toast.error(
+        taskType === "KPI_FULFILLED"
+          ? "Select the KPI this achievement fulfills."
+          : "Select the KPI this unmet outcome relates to.",
+      );
+      return;
+    }
+
+    const isInitiativeTask =
+      taskType === "INITIATIVE_FULFILLED" || taskType === "INITIATIVE_UNMET";
+    if (isPlanningForm && isInitiativeTask && !linkedInitiative) {
+      toast.error("Select the initiative this task relates to.");
+      return;
+    }
+
+    // Checkout-only edits require an outcome remark. Private planning edits use
+    // the same optional remark behavior as task creation.
+    if (isCheckoutOnlyEdit && (!remark || remark.trim().length === 0)) {
       console.error("❌ [TASK EDIT] Validation failed: Remark is required when editing");
       toast.error("Remark is required when updating task status");
       return;
@@ -306,50 +618,84 @@ export function AddTaskDialog({
       return;
     }
 
-    // Validate end date is within session range
-    if (session && !editingTask) {
-      const rawSessionEnd = session.weekEndDate || session.endDate;
-      const dateOnlyMatch =
-        typeof rawSessionEnd === "string"
-          ? rawSessionEnd.match(/^(\d{4})-(\d{2})-(\d{2})/)
-          : null;
-      const sessionEndDate = dateOnlyMatch
-        ? new Date(
-            Number(dateOnlyMatch[1]),
-            Number(dateOnlyMatch[2]) - 1,
-            Number(dateOnlyMatch[3]),
-            23,
-            59,
-            59,
-            999,
-          )
-        : new Date(rawSessionEnd);
-      if (!dateOnlyMatch) sessionEndDate.setHours(23, 59, 59, 999);
-      const taskEndDateTime = buildDateTime(endDate, endTime);
+    const taskStartDateTime = buildDateTime(startDate, startTime);
+    const taskEndDateTime = buildDateTime(endDate, endTime);
+    if (isPlanningForm) {
+      const localScheduleError = validateTaskTimeRange(
+        taskStartDateTime,
+        taskEndDateTime,
+      );
+      if (localScheduleError) {
+        setScheduleError(localScheduleError);
+        toast.warning("Check the task schedule", {
+          description: localScheduleError,
+        });
+        return;
+      }
+      setScheduleError(null);
+    }
 
-      if (taskEndDateTime > sessionEndDate) {
-        console.error("❌ [TASK CREATION] Validation failed: Task end date exceeds session end date");
-        toast.error(
-          `Task end date cannot be after session end date (${format(sessionEndDate, "MMM d, yyyy")})`,
-        );
+    // Draft and personal-to-do edits obey the same session date range as create.
+    if (session && isPlanningForm) {
+      if (!editingTask) {
+        const todayMidnight = new Date();
+        todayMidnight.setHours(0, 0, 0, 0);
+        if (taskStartDateTime < todayMidnight) {
+          const message = "Task start date cannot be in the past.";
+          setScheduleError(message);
+          toast.warning("Check the task schedule", { description: message });
+          return;
+        }
+      }
+
+      if (sessionStartDate && taskStartDateTime < sessionStartDate) {
+        const message = `Task start date cannot be before session start date (${format(sessionStartDate, "MMM d, yyyy")}).`;
+        setScheduleError(message);
+        toast.warning("Check the task schedule", { description: message });
+        return;
+      }
+
+      if (sessionEndDate && taskStartDateTime > sessionEndDate) {
+        const message = `Task start date cannot be after session end date (${format(sessionEndDate, "MMM d, yyyy")}).`;
+        setScheduleError(message);
+        toast.warning("Check the task schedule", { description: message });
+        return;
+      }
+
+      if (sessionEndDate && taskEndDateTime > sessionEndDate) {
+        const message = `Task end date cannot be after session end date (${format(sessionEndDate, "MMM d, yyyy")}).`;
+        setScheduleError(message);
+        toast.warning("Check the task schedule", { description: message });
         return;
       }
     }
 
-    // Validation for unmet tasks being marked as done
+    const evidenceUrl = attachmentLink.trim() || uploadedEvidenceUrl;
+    
+    // Evidence is only required during CHECKOUT (not during initial task creation)
+    if (
+      !isPlanningForm && // Only check during checkout/edit mode
+      requiresCheckoutEvidence(taskType, normalizedCheckoutStatus) &&
+      !evidenceUrl
+    ) {
+      console.error(
+        "❌ [TASK CHECKOUT] Validation failed: Checkout evidence is required",
+      );
+      toast.error("Evidence is required for this completed task.");
+      return;
+    }
+
     const isUnmetTask = [
       "KPI_UNMET",
       "INITIATIVE_UNMET",
       "SELF_DEVELOPMENT_UNMET",
     ].includes(taskType);
-    if (checkoutStatus === "DONE" && isUnmetTask) {
-      if ((!attachment && !attachmentLink.trim()) || !remark.trim()) {
-        console.error("❌ [TASK CREATION] Validation failed: Unmet task marked as done without attachment/remark");
-        toast.error(
-          "Attachment/Link and remark are required when marking unmet tasks as done",
-        );
-        return;
-      }
+    if (normalizedCheckoutStatus === "DONE" && isUnmetTask && !remark.trim()) {
+      console.error(
+        "❌ [TASK CREATION] Validation failed: Completed unmet task has no remark",
+      );
+      toast.error("A remark is required when marking an unmet task as done.");
+      return;
     }
 
     try {
@@ -367,16 +713,16 @@ export function AddTaskDialog({
           linkedInitiative
             ? linkedInitiative
             : null,
-        relatedToEmployeeId: relatedTo || null,
-        collaborationRequestMessage: relatedTo
-          ? collaborationMessage.trim() || null
-          : null,
+        ...(isPlanningForm
+          ? getPlanningCollaborationFields(editingTask, relatedTo, collaborationMessage)
+          : {}),
         plannedDescription: description.trim(),
-        taskStartDate: buildDateTime(startDate, startTime).toISOString(),
-        taskEndDate: buildDateTime(endDate, endTime).toISOString(),
-        taskStatus: checkoutStatus || "NOT_DONE",
-        evidenceUrl: attachmentLink.trim() || attachment?.name || null,
+        taskStartDate: taskStartDateTime.toISOString(),
+        taskEndDate: taskEndDateTime.toISOString(),
+        taskStatus: normalizedCheckoutStatus,
+        evidenceUrl: evidenceUrl || null,
         challenges: remark.trim() || null,
+        achievedDescription: remark.trim() || null,
         isMidWeekTask: isMidWeekTask,
       };
 
@@ -384,16 +730,20 @@ export function AddTaskDialog({
 
       if (editingTask) {
         console.log("✏️ [TASK CREATION] Updating existing task:", editingTask.id);
-        const result = await updateTaskMutation({
-          variables: {
-            input: {
+        const updateInput = isPlanningForm
+          ? {
               checkinoutTaskId: editingTask.id,
-              taskStatus: checkoutStatus || "NOT_DONE",
+              ...taskData,
+            }
+          : {
+              checkinoutTaskId: editingTask.id,
+              taskStatus: normalizedCheckoutStatus,
               achievedDescription: remark.trim() || null,
               challenges: remark.trim() || null,
-              evidenceUrl: attachmentLink.trim() || attachment?.name || null,
-            },
-          },
+              evidenceUrl: evidenceUrl || null,
+            };
+        const result = await updateTaskMutation({
+          variables: { input: updateInput },
         });
         if (!result.data?.updateCheckinoutTask) {
           throw new Error("The server did not confirm the task update.");
@@ -422,7 +772,9 @@ export function AddTaskDialog({
         showSuccessToast(
           submissionStatus === "PERSONAL_TODO"
             ? "Task saved as a private personal to-do"
-            : "Task saved privately as a draft",
+            : isMidWeekTask
+              ? "Midweek task saved as a draft. Submit it for planning approval from the task list."
+              : "Task saved privately as a draft",
         );
       }
 
@@ -432,50 +784,41 @@ export function AddTaskDialog({
       console.log("✅ [TASK CREATION] onSuccess callback completed");
       resetForm();
       console.log("✅ [TASK CREATION] Form reset completed");
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const overlapFeedback = getTaskOverlapFeedback(error);
+      if (overlapFeedback) {
+        setScheduleError(overlapFeedback.inlineMessage);
+        toast.warning("Time slot unavailable", {
+          description: overlapFeedback.toastDescription,
+          duration: 7000,
+        });
+        return;
+      }
+
       console.error("❌ [TASK CREATION] Error during task operation:", error);
-      
-      // Use the error handling utility to show user-friendly error
       showErrorToast(error);
     }
   };
 
-  const resetForm = () => {
-    const newToday = new Date();
-    setTaskType(DEFAULT_TASK_TYPE);
-    setTask("");
-    setDescription("");
-    setRelatedTo("");
-    setCollaborationMessage("");
-    setLinkedKpi("");
-    setLinkedInitiative("");
-    setStartDate(newToday);
-    setStartTime({ hour: "07", minute: "00", period: "AM" });
-    setEndDate(getNextSaturday(newToday));
-    setEndTime({ hour: "07", minute: "00", period: "AM" });
-    setCheckoutStatus("");
-    setAttachment(null);
-    setAttachmentLink("");
-    setRemark("");
-    setIsMidWeekTask(false);
-  };
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[95vw] lg:max-w-[90vw] xl:max-w-[85vw] p-0 gap-0">
-        <DialogHeader className="px-6 pt-6 pb-4 border-b border-gray-200 dark:border-gray-700">
+      <DialogContent className="max-h-[min(90dvh,900px)] max-w-[95vw] gap-0 overflow-hidden p-0 lg:max-w-[90vw] xl:max-w-[85vw]">
+        <DialogHeader className="border-b border-gray-200 px-4 pt-6 pb-4 dark:border-gray-700 sm:px-6">
           <DialogTitle className="text-xl font-semibold">
             {editingTask ? "Edit Task" : "Add a Task"}
           </DialogTitle>
-          {!editingTask && (
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              This task is saved privately as a draft. If this week was already
-              submitted, it is saved as a private personal to-do instead.
-            </p>
-          )}
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            {editingTask?.submissionStatus === "PENDING_APPROVAL"
+              ? "This plan is awaiting supervisor approval and cannot be edited."
+              : isCheckoutOnlyEdit
+                ? "This approved task is checkout-only. Planning details cannot be changed."
+                : editingTask
+                  ? "This draft is fully editable and can be resubmitted for planning approval."
+                  : "This task is saved privately as a draft. Midweek drafts can be submitted explicitly for approval from the task list."}
+          </p>
         </DialogHeader>
 
-        <div className="overflow-y-auto max-h-[80vh] px-6 py-6">
+        <div className="max-h-[min(70dvh,720px)] overflow-y-auto px-4 py-6 sm:px-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-5">
             {/* Task Type */}
             <div className="space-y-3">
@@ -488,7 +831,9 @@ export function AddTaskDialog({
                     key={type.value}
                     className={cn(
                       "flex items-center gap-2",
-                      editingTask ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                      !isPlanningForm
+                        ? "cursor-not-allowed opacity-60"
+                        : "cursor-pointer"
                     )}
                   >
                     <input
@@ -496,8 +841,10 @@ export function AddTaskDialog({
                       name="taskType"
                       value={type.value}
                       checked={taskType === type.value}
-                      onChange={(e) => setTaskType(e.target.value as TaskType)}
-                      disabled={!!editingTask}
+                      onChange={(e) =>
+                        handleTaskTypeChange(e.target.value as TaskType)
+                      }
+                      disabled={!isPlanningForm}
                       className="w-4 h-4 text-[#3838EC] border-gray-300 focus:ring-[#3838EC] disabled:cursor-not-allowed"
                     />
                     <span className="text-sm text-gray-700 dark:text-gray-300">
@@ -511,22 +858,47 @@ export function AddTaskDialog({
               {(taskType === "KPI_FULFILLED" || taskType === "KPI_UNMET") && (
                 <div className="pt-2">
                   <Label className="text-xs text-gray-500 mb-1 block">
-                    Linked KPI
+                    Linked KPI <span className="text-red-500">*</span>
                   </Label>
                   <CheckboxSelect
-                    options={
-                      kpisData?.myKpis?.items?.map((kpi: any) => ({
-                        value: kpi.kpiId,
-                        label: kpi.name,
-                      })) || []
-                    }
+                    options={linkedKpiOptions}
                     value={linkedKpi ? [linkedKpi] : []}
                     onChange={(vals) => setLinkedKpi(vals[0] || "")}
-                    placeholder="Select Linked KPI"
+                    placeholder={
+                      kpisLoading
+                        ? "Loading KPIs..."
+                        : linkedKpiOptions.length
+                          ? "Select Linked KPI"
+                          : "No approved KPIs available"
+                    }
                     searchable
                     searchPlaceholder="Search KPI..."
-                    disabled={!!editingTask}
+                    disabled={!isPlanningForm || kpisLoading}
                   />
+                  {kpisError && (
+                    <p className="mt-1 text-xs text-red-600">
+                      Could not load KPIs: {kpisError.message}
+                    </p>
+                  )}
+                  {!kpisLoading && !kpisError && linkedKpiOptions.length === 0 && (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                      No approved KPIs are assigned to you for the selected period.
+                    </p>
+                  )}
+                  {isPlanningForm && linkedKpiOptions.length > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Approved KPIs can be linked for weekly planning. Achievement
+                      submission requires an approved quarterly plan.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {taskType === "KPI_FULFILLED" && (
+                <div className="rounded-md border border-green-200 bg-green-50 p-3 text-xs text-green-900 dark:border-green-900/60 dark:bg-green-950/30 dark:text-green-200">
+                  KPI Fulfilled is always marked Done. Saving it creates a Draft
+                  logbook achievement that must be completed and submitted by
+                  session end.
                 </div>
               )}
 
@@ -534,7 +906,7 @@ export function AddTaskDialog({
                 taskType === "INITIATIVE_UNMET") && (
                 <div className="pt-2">
                   <Label className="text-xs text-gray-500 mb-1 block">
-                    Linked Initiative
+                    Linked Initiative <span className="text-red-500">*</span>
                   </Label>
                   <CheckboxSelect
                     options={
@@ -548,7 +920,7 @@ export function AddTaskDialog({
                     placeholder="Select Linked Initiative"
                     searchable
                     searchPlaceholder="Search Initiative..."
-                    disabled={!!editingTask}
+                    disabled={!isPlanningForm}
                   />
                 </div>
               )}
@@ -569,18 +941,19 @@ export function AddTaskDialog({
                 value={task}
                 onChange={(e) => setTask(e.target.value)}
                 required
-                disabled={!!editingTask}
+                disabled={!isPlanningForm}
                 className={cn(
                   "h-10 text-sm",
-                  editingTask && "bg-gray-50 cursor-not-allowed opacity-60"
+                  !isPlanningForm &&
+                    "bg-gray-50 cursor-not-allowed opacity-60",
                 )}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                💡 Start with an action verb: Prepare, Submit, Meet, Review, Complete, etc.
+                💡 Start with an action verb: Develop, Code, Refactor, Deploy, Review, Prepare, Test, etc.
               </p>
 
               {/* Mid-Week Task Checkbox */}
-              {!editingTask && (
+              {isPlanningForm && (
                 <div className="flex items-center space-x-2 pt-2">
                   <Checkbox
                     id="midWeekTask"
@@ -588,13 +961,18 @@ export function AddTaskDialog({
                     onCheckedChange={(checked) =>
                       setIsMidWeekTask(checked as boolean)
                     }
-                    disabled={!isMidWeekTask && midWeekTaskCount >= 3}
+                    disabled={
+                      initialIsMidWeek ||
+                      (!isMidWeekTask && midWeekTaskCount >= 3)
+                    }
                   />
                   <label
                     htmlFor="midWeekTask"
                     className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer"
                   >
-                    Mid-Week Task ({midWeekTaskCount}/3)
+                    {initialIsMidWeek
+                      ? `Additional approval task (${midWeekTaskCount}/3)`
+                      : `Mid-Week Task (${midWeekTaskCount}/3)`}
                   </label>
                 </div>
               )}
@@ -611,10 +989,11 @@ export function AddTaskDialog({
                 onChange={(e) => setDescription(e.target.value)}
                 required
                 minLength={10}
-                disabled={!!editingTask}
+                disabled={!isPlanningForm}
                 className={cn(
                   "min-h-[100px] text-sm resize-none",
-                  editingTask && "bg-gray-50 cursor-not-allowed opacity-60"
+                  !isPlanningForm &&
+                    "bg-gray-50 cursor-not-allowed opacity-60",
                 )}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -641,7 +1020,7 @@ export function AddTaskDialog({
                 placeholder="Search a person..."
                 searchable
                 searchPlaceholder="Search employees..."
-                disabled={!!editingTask}
+                disabled={!isPlanningForm}
               />
               <p className="text-xs text-muted-foreground">
                 Selecting a person sends them a collaboration request. Their task
@@ -664,7 +1043,12 @@ export function AddTaskDialog({
               <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
                 Start Date & Time
               </Label>
-              <div className="flex gap-2">
+              <div
+                className={cn(
+                  "flex gap-2 rounded-md",
+                  scheduleError && "ring-2 ring-red-300 ring-offset-2",
+                )}
+              >
                 {/* ✅ Calendar Popover */}
                 <Popover
                   open={startDateOpen}
@@ -674,10 +1058,11 @@ export function AddTaskDialog({
                   <PopoverTrigger asChild>
                     <Button
                       variant="outline"
-                      disabled={!!editingTask}
+                      disabled={!isPlanningForm}
                       className={cn(
                         "flex-1 h-10 justify-start text-sm font-normal",
-                        editingTask && "bg-gray-50 cursor-not-allowed opacity-60"
+                        !isPlanningForm &&
+                          "bg-gray-50 cursor-not-allowed opacity-60",
                       )}
                     >
                       <CalendarIcon className="mr-2 h-4 w-4 text-gray-500 shrink-0" />
@@ -695,9 +1080,24 @@ export function AddTaskDialog({
                       mode="single"
                       selected={startDate}
                       onSelect={handleStartDateChange}
-                      disabled={(d) =>
-                        d < new Date(new Date().setHours(0, 0, 0, 0))
-                      }
+                      disabled={(d) => {
+                        const dMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+                        const now = new Date();
+                        const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+                        const minTime = editingTask
+                          ? (sessionStartDate ? sessionStartDate.getTime() : 0)
+                          : (sessionStartDate ? Math.max(todayMidnight, sessionStartDate.getTime()) : todayMidnight);
+                        if (dMidnight < minTime) return true;
+                        if (sessionEndDate) {
+                          const sessionEndMidnight = new Date(
+                            sessionEndDate.getFullYear(),
+                            sessionEndDate.getMonth(),
+                            sessionEndDate.getDate(),
+                          ).getTime();
+                          if (dMidnight > sessionEndMidnight) return true;
+                        }
+                        return false;
+                      }}
                       initialFocus
                     />
                   </PopoverContent>
@@ -712,10 +1112,11 @@ export function AddTaskDialog({
                   <PopoverTrigger asChild>
                     <Button
                       variant="outline"
-                      disabled={!!editingTask}
+                      disabled={!isPlanningForm}
                       className={cn(
                         "w-28 h-10 justify-start text-sm font-normal shrink-0",
-                        editingTask && "bg-gray-50 cursor-not-allowed opacity-60"
+                        !isPlanningForm &&
+                          "bg-gray-50 cursor-not-allowed opacity-60",
                       )}
                     >
                       <ClockIcon className="mr-1.5 h-4 w-4 text-gray-500 shrink-0" />
@@ -731,7 +1132,7 @@ export function AddTaskDialog({
                   >
                     <TimePicker
                       value={startTime}
-                      onChange={setStartTime}
+                      onChange={handleStartTimeChange}
                       onClose={() => setStartTimeOpen(false)}
                     />
                   </PopoverContent>
@@ -744,7 +1145,12 @@ export function AddTaskDialog({
               <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
                 End Date & Time
               </Label>
-              <div className="flex gap-2">
+              <div
+                className={cn(
+                  "flex gap-2 rounded-md",
+                  scheduleError && "ring-2 ring-red-300 ring-offset-2",
+                )}
+              >
                 <Popover
                   open={endDateOpen}
                   onOpenChange={setEndDateOpen}
@@ -753,10 +1159,11 @@ export function AddTaskDialog({
                   <PopoverTrigger asChild>
                     <Button
                       variant="outline"
-                      disabled={!!editingTask}
+                      disabled={!isPlanningForm}
                       className={cn(
                         "flex-1 h-10 justify-start text-sm font-normal",
-                        editingTask && "bg-gray-50 cursor-not-allowed opacity-60"
+                        !isPlanningForm &&
+                          "bg-gray-50 cursor-not-allowed opacity-60",
                       )}
                     >
                       <CalendarIcon className="mr-2 h-4 w-4 text-gray-500 shrink-0" />
@@ -776,14 +1183,23 @@ export function AddTaskDialog({
                       onSelect={(d) => {
                         if (d) {
                           setEndDate(d);
+                          setScheduleError(null);
                           setEndDateOpen(false);
                         }
                       }}
                       disabled={(d) => {
-                        // Allow same day or future dates
-                        const startDateOnly = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-                        const checkDateOnly = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-                        return checkDateOnly < startDateOnly;
+                        const dMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+                        const startDateMidnight = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()).getTime();
+                        if (dMidnight < startDateMidnight) return true;
+                        if (sessionEndDate) {
+                          const sessionEndMidnight = new Date(
+                            sessionEndDate.getFullYear(),
+                            sessionEndDate.getMonth(),
+                            sessionEndDate.getDate(),
+                          ).getTime();
+                          if (dMidnight > sessionEndMidnight) return true;
+                        }
+                        return false;
                       }}
                       initialFocus
                     />
@@ -798,10 +1214,11 @@ export function AddTaskDialog({
                   <PopoverTrigger asChild>
                     <Button
                       variant="outline"
-                      disabled={!!editingTask}
+                      disabled={!isPlanningForm}
                       className={cn(
                         "w-28 h-10 justify-start text-sm font-normal shrink-0",
-                        editingTask && "bg-gray-50 cursor-not-allowed opacity-60"
+                        !isPlanningForm &&
+                          "bg-gray-50 cursor-not-allowed opacity-60",
                       )}
                     >
                       <ClockIcon className="mr-1.5 h-4 w-4 text-gray-500 shrink-0" />
@@ -817,7 +1234,10 @@ export function AddTaskDialog({
                   >
                     <TimePicker
                       value={endTime}
-                      onChange={setEndTime}
+                      onChange={(value) => {
+                        setEndTime(value);
+                        setScheduleError(null);
+                      }}
                       onClose={() => setEndTimeOpen(false)}
                     />
                   </PopoverContent>
@@ -825,10 +1245,75 @@ export function AddTaskDialog({
               </div>
             </div>
 
+            {scheduleError && (
+              <div
+                role="alert"
+                className="flex gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-red-900 sm:col-span-2 lg:col-span-3 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200"
+              >
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <p className="text-sm font-semibold">Time slot unavailable</p>
+                  <div className="text-sm whitespace-pre-line">{scheduleError}</div>
+                  {scheduleError.includes("Available times:") && (
+                    <div className="mt-3 rounded-md border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-800 dark:bg-emerald-950/50">
+                      <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-100">
+                        💡 Quick Tip
+                      </p>
+                      <p className="mt-1 text-xs text-emerald-800 dark:text-emerald-200">
+                        Click on any green time slot below to automatically select an available time.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Time Availability View - Shows existing tasks and available slots */}
+            {isPlanningForm && (showAvailability || scheduleError) && (
+              <div className="sm:col-span-2 lg:col-span-3">
+                <TimeAvailabilityView
+                  date={startDate}
+                  existingTasks={(session?.tasks || []).filter(
+                    (t: any) =>
+                      t.checkinoutTaskId !== editingTask?.id &&
+                      !t.isDeleted &&
+                      new Date(t.taskStartDate).toDateString() === startDate.toDateString()
+                  )}
+                  selectedStart={buildDateTime(startDate, startTime)}
+                  selectedEnd={buildDateTime(endDate, endTime)}
+                  onTimeSlotClick={(hour) => {
+                    // Quick-select available time slot
+                    const newStart = new Date(startDate);
+                    newStart.setHours(hour, 0, 0, 0);
+                    setStartTime({
+                      hour: String(hour % 12 || 12).padStart(2, "0"),
+                      minute: "00",
+                      period: hour >= 12 ? "PM" : "AM",
+                    });
+                    
+                    const newEnd = new Date(startDate);
+                    newEnd.setHours(hour + 1, 0, 0, 0);
+                    setEndDate(newStart);
+                    setEndTime({
+                      hour: String((hour + 1) % 12 || 12).padStart(2, "0"),
+                      minute: "00",
+                      period: (hour + 1) >= 12 ? "PM" : "AM",
+                    });
+                    setScheduleError(null);
+                  }}
+                />
+              </div>
+            )}
+
             {/* Attachment */}
             <div className="space-y-2">
               <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                Attachment (Optional)
+                {checkoutEvidenceRequired ? "Evidence" : "Attachment"}{" "}
+                {checkoutEvidenceRequired ? (
+                  <span className="text-red-500">*</span>
+                ) : (
+                  <span className="text-gray-500">(Optional)</span>
+                )}
               </Label>
               
               {/* File Upload */}
@@ -838,24 +1323,31 @@ export function AddTaskDialog({
                   "flex flex-col items-center justify-center gap-2 p-4 rounded-lg cursor-pointer transition-colors",
                   "border-2 border-dashed border-gray-300 dark:border-gray-600",
                   "hover:border-[#3838EC] hover:bg-blue-50/30 dark:hover:bg-blue-950/10",
+                  uploadingEvidence && "cursor-not-allowed opacity-60",
                 )}
               >
                 <input
                   id="file-upload"
                   type="file"
+                  accept={EVIDENCE_ACCEPT}
                   className="hidden"
+                  disabled={uploadingEvidence}
                   onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      setAttachment(e.target.files[0]);
-                      setAttachmentLink(""); // Clear link when file is selected
-                    }
+                    const file = e.target.files?.[0];
+                    if (file) void handleEvidenceFileSelect(file);
+                    e.target.value = "";
                   }}
                 />
                 <div className="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
                   <UploadIcon className="w-5 h-5 text-gray-400" />
                 </div>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                  Click or drag here to upload
+                  {uploadingEvidence
+                    ? "Uploading evidence..."
+                    : "Click or drag here to upload"}
+                </span>
+                <span className="text-[11px] text-gray-400 dark:text-gray-500">
+                  PDF, DOC, DOCX, JPEG, PNG, or WebP · max 10MB
                 </span>
               </label>
               
@@ -863,15 +1355,32 @@ export function AddTaskDialog({
                 <div className="flex items-center gap-2 bg-gray-50 dark:bg-gray-800 px-3 py-2 rounded-md border border-gray-200 dark:border-gray-700">
                   <span className="text-xs text-gray-600 dark:text-gray-400 truncate flex-1">
                     {attachment.name}
+                    {uploadingEvidence
+                      ? " — uploading"
+                      : uploadedEvidenceUrl
+                        ? " — uploaded"
+                        : ""}
                   </span>
                   <button
                     type="button"
-                    onClick={() => setAttachment(null)}
-                    className="text-red-400 hover:text-red-600 shrink-0"
+                    disabled={uploadingEvidence}
+                    onClick={() => {
+                      evidenceUploadRequestId.current += 1;
+                      setAttachment(null);
+                      setUploadedEvidenceUrl("");
+                      setEvidenceUploadError(null);
+                    }}
+                    className="text-red-400 hover:text-red-600 shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <XIcon className="w-4 h-4" />
                   </button>
                 </div>
+              )}
+
+              {evidenceUploadError && (
+                <p role="alert" className="text-xs text-red-500">
+                  {evidenceUploadError} Select the file again to retry.
+                </p>
               )}
               
               {/* Or divider */}
@@ -889,10 +1398,14 @@ export function AddTaskDialog({
                     type="url"
                     placeholder="Paste Google Drive link or any file URL..."
                     value={attachmentLink}
+                    disabled={uploadingEvidence}
                     onChange={(e) => {
                       setAttachmentLink(e.target.value);
                       if (e.target.value.trim()) {
-                        setAttachment(null); // Clear file when link is entered
+                        evidenceUploadRequestId.current += 1;
+                        setAttachment(null);
+                        setUploadedEvidenceUrl("");
+                        setEvidenceUploadError(null);
                       }
                     }}
                     className={cn(
@@ -922,16 +1435,25 @@ export function AddTaskDialog({
                   Checkout Status
                 </Label>
                 <CheckboxSelect
-                  options={CHECKOUT_STATUS}
-                  value={checkoutStatus ? [checkoutStatus] : ["NOT_DONE"]}
+                  options={[...getCheckoutStatusOptions(taskType)]}
+                  value={[
+                    normalizeCheckoutStatus(taskType, checkoutStatus),
+                  ]}
                   onChange={(vals) =>
-                    setCheckoutStatus(vals[vals.length - 1] || "NOT_DONE")
+                    setCheckoutStatus(
+                      normalizeCheckoutStatus(
+                        taskType,
+                        vals[vals.length - 1],
+                      ),
+                    )
                   }
                   placeholder="Select checkout status"
+                  disabled={taskType === "KPI_FULFILLED"}
                 />
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  When editing your task, you can change its status to Not Done,
-                  Done, Postponed, or Cancelled.
+                  {taskType === "KPI_FULFILLED"
+                    ? "KPI Fulfilled tasks must remain Done."
+                    : "Choose Not Done, Done, Postponed, or Cancelled."}
                 </p>
               </div>
             )}
@@ -939,18 +1461,24 @@ export function AddTaskDialog({
             {/* Remark */}
             <div className="space-y-2 sm:col-span-2 lg:col-span-1">
               <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                Remark {editingTask && <span className="text-red-500">*</span>}
-                {!editingTask && <span className="text-gray-500">(Optional)</span>}
+                Remark {isCheckoutOnlyEdit && <span className="text-red-500">*</span>}
+                {!isCheckoutOnlyEdit && (
+                  <span className="text-gray-500">(Optional)</span>
+                )}
               </Label>
               <Textarea
-                placeholder={editingTask ? "Remark is required when editing task status..." : "Write remark..."}
+                placeholder={
+                  isCheckoutOnlyEdit
+                    ? "Remark is required when updating task status..."
+                    : "Write remark..."
+                }
                 value={remark}
                 onChange={(e) => setRemark(e.target.value)}
                 className="min-h-[100px] text-sm resize-none"
               />
-              {editingTask && (
+              {isCheckoutOnlyEdit && (
                 <p className="text-xs text-red-500">
-                  ⚠️ Remark is mandatory when updating task status
+                  ⚠️ Remark is mandatory when updating a submitted task status
                 </p>
               )}
             </div>
@@ -969,10 +1497,12 @@ export function AddTaskDialog({
           </Button>
           <Button
             onClick={handleSubmit}
-            disabled={mutationLoading}
+            disabled={mutationLoading || uploadingEvidence || sessionReadOnly}
             className="sm:w-auto bg-[#3838EC] hover:bg-[#2d2dbd] text-white"
           >
-            {mutationLoading
+            {uploadingEvidence
+              ? "Uploading evidence..."
+              : mutationLoading
               ? editingTask
                 ? "Updating..."
                 : "Saving privately..."

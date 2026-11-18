@@ -1,12 +1,15 @@
 "use client";
 
 import { useState, useMemo } from "react";
+import { useAuthStore } from '@/stores';
+import { CeoLogbookMonitor } from '@/components/logbook/CeoLogbookMonitor';
 import { useQuery } from "@apollo/client";
 import { GET_LOGBOOK_ENTRIES } from "@/lib/graphql/queries/logbook";
 import { GET_ME } from "@/lib/graphql/queries/auth";
 import { LogbookTable } from "@/components/logbook/LogbookTable";
 import { LogbookEntryDialog } from "@/components/logbook/LogbookEntryDialog";
 import { Button } from "@/components/ui/button";
+import SyncButton from "@/components/shared/SyncButton";
 import { PlusIcon, SearchIcon, FilterIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { FrontendLogbookItem } from "@/types/logbook";
@@ -19,6 +22,7 @@ const mapEntryToFrontend = (entry: any): FrontendLogbookItem => ({
   outcome: entry.decisionsMade || entry.lessonsLearned || "",
   entryDate: entry.entryDate,
   attachmentUrl: entry.evidenceUrl || null,
+  evidenceItems: entry.evidenceItems || [],
   status: entry.entryStatus,
   linkedKpiId: entry.linkedKpiId || "",
   linkedKpi: entry.linkedKpi || null,
@@ -35,12 +39,24 @@ const mapEntryToFrontend = (entry: any): FrontendLogbookItem => ({
   contributionUnit: entry.contributionUnit || "",
   strategicPeriodId: entry.strategicPeriod?.strategicPeriodId || "",
   rejectionReason: entry.rejectionReason || "",
+  evidenceApprovalRequired: entry.evidenceApprovalRequired ?? false,
+  evidenceApprovalStatus: entry.evidenceApprovalStatus ?? null,
+  evidenceApproverId: entry.evidenceApproverId ?? null,
+  evidenceApprover: entry.evidenceApprover ?? null,
+  evidenceApprovalRevision: entry.evidenceApprovalRevision ?? 0,
+  evidenceReviewedAt: entry.evidenceReviewedAt ?? null,
+  evidenceRejectionReason: entry.evidenceRejectionReason ?? null,
   createdAt: entry.createdAt,
   updatedAt: entry.updatedAt,
   employee: entry.owner,
 });
 
 export default function LogbookPage() {
+  const role = useAuthStore((state) => state.user?.role);
+  return role === 'CEO' ? <CeoLogbookMonitor /> : <PersonalLogbookPage />;
+}
+
+function PersonalLogbookPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [isAddEntryOpen, setIsAddEntryOpen] = useState(false);
@@ -60,6 +76,8 @@ export default function LogbookPage() {
       page: 1,
     },
     skip: !currentUser?.employeeId,
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
   });
 
   // Map entries to frontend format
@@ -109,12 +127,21 @@ export default function LogbookPage() {
   };
 
   const handleEditEntry = (entry: FrontendLogbookItem) => {
-    if (entry.status === "SUBMITTED" || entry.status === "APPROVED") return;
+    const status = String(entry.status || "DRAFT").toUpperCase();
+    const isLocked =
+      entry.evidenceApprovalStatus === "PENDING" ||
+      status === "SUBMITTED" ||
+      status === "APPROVED";
+    if (isLocked) return;
     setEditingEntry(entry);
     setIsAddEntryOpen(true);
   };
 
   const hasEntries = entries.length > 0;
+
+  const handleSyncLogbook = async () => {
+    await refetch();
+  };
 
   return (
     <div className="h-full flex flex-col">
@@ -128,17 +155,20 @@ export default function LogbookPage() {
             Track your fulfilled tasks and achievements
           </p>
         </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditingEntry(null);
-            setIsAddEntryOpen(true);
-          }}
-          className="gap-2"
-        >
-          <PlusIcon className="h-4 w-4" />
-          Add entry
-        </Button>
+        <div className="flex items-center gap-2">
+          <SyncButton onSync={handleSyncLogbook} label="Sync" />
+          <Button
+            type="button"
+            onClick={() => {
+              setEditingEntry(null);
+              setIsAddEntryOpen(true);
+            }}
+            className="gap-2"
+          >
+            <PlusIcon className="h-4 w-4" />
+            Add entry
+          </Button>
+        </div>
       </div>
 
       {loading ? (
@@ -217,6 +247,17 @@ export default function LogbookPage() {
             done with fulfilled status (KPI Fulfilled, Initiative Fulfilled, or
             Self Development Fulfilled)
           </p>
+          <Button
+            type="button"
+            onClick={() => {
+              setEditingEntry(null);
+              setIsAddEntryOpen(true);
+            }}
+            className="gap-2"
+          >
+            <PlusIcon className="h-4 w-4" />
+            Add entry
+          </Button>
         </div>
       ) : (
         <div className="flex-1 flex flex-col">

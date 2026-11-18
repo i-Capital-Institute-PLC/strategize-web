@@ -6,17 +6,13 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   PencilIcon,
-  TrashIcon,
-  FileIcon,
   CalendarIcon,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useMutation } from "@apollo/client";
-import { REMOVE_LOGBOOK_ENTRY } from "@/lib/graphql/mutations/logbook";
 import { SubmitApprovalDialog } from "./SubmitApprovalDialog";
-import { toast } from "sonner";
 import { format } from "date-fns";
 import type { FrontendLogbookItem } from "@/types/logbook";
+import { AttachmentList } from "@/components/files/AttachmentTrigger";
 
 interface LogbookTableCardProps {
   item: FrontendLogbookItem;
@@ -35,27 +31,6 @@ export function LogbookTableCard({
 }: LogbookTableCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isSubmitDialogOpen, setIsSubmitDialogOpen] = useState(false);
-  const [deleteEntry, { loading }] = useMutation(REMOVE_LOGBOOK_ENTRY, {
-    refetchQueries: ["GetLogbookEntries"],
-  });
-
-  const handleDelete = async () => {
-    if (!confirm("Are you sure you want to delete this entry?")) {
-      return;
-    }
-
-    try {
-      await deleteEntry({
-        variables: { logbookEntryId: item.id },
-      });
-      toast.success("Entry deleted successfully");
-      onRefetch();
-    } catch (error: any) {
-      toast.error(error.message || "Failed to delete entry");
-      console.error(error);
-    }
-  };
-
   const handleEdit = () => {
     if (onEditEntry) {
       onEditEntry(item);
@@ -63,9 +38,16 @@ export function LogbookTableCard({
   };
 
   const normalizedStatus = String(item.status || "DRAFT").toUpperCase();
+  const isRejected = normalizedStatus === "REJECTED";
+  const evidencePending = item.evidenceApprovalStatus === "PENDING";
   const canSubmit =
-    ["DRAFT", "REJECTED"].includes(normalizedStatus) || !item.status;
-  const isLocked = ["SUBMITTED", "APPROVED"].includes(normalizedStatus);
+    !evidencePending &&
+    (["DRAFT", "REJECTED"].includes(normalizedStatus) || !item.status);
+  const isLocked =
+    evidencePending || ["SUBMITTED", "APPROVED"].includes(normalizedStatus);
+  const canEdit =
+    !isLocked &&
+    (["DRAFT", "REJECTED"].includes(normalizedStatus) || !item.status);
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
@@ -83,8 +65,20 @@ export function LogbookTableCard({
               <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-2">
                 {item.activity}
               </h3>
+              {item.linkedKpi && (
+                <div className="mb-2 flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 dark:bg-blue-900/20 px-2 py-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
+                    </svg>
+                    <span className="font-medium">KPI:</span> {item.linkedKpi.name}
+                  </span>
+                </div>
+              )}
               <span className="inline-flex mb-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                {normalizedStatus === "SUBMITTED"
+                {evidencePending
+                  ? "Evidence Review Pending"
+                  : normalizedStatus === "SUBMITTED"
                   ? "Pending Approval"
                   : normalizedStatus}
               </span>
@@ -98,9 +92,9 @@ export function LogbookTableCard({
           </div>
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             onClick={() => setIsExpanded(!isExpanded)}
-            className="ml-2"
+            className="ml-2 h-9 w-9 min-h-9 min-w-9 shrink-0 touch-manipulation"
           >
             {isExpanded ? (
               <ChevronUpIcon className="w-5 h-5" />
@@ -117,10 +111,22 @@ export function LogbookTableCard({
           </div>
         )}
 
-        {item.attachmentUrl && (
-          <div className="flex items-center gap-1 text-[#3838EC] text-xs mt-2">
-            <FileIcon className="w-3 h-3" />
-            <span>Attachment</span>
+        {(item.attachmentUrl || item.evidenceItems?.length) && (
+          <div className="mt-2">
+            <AttachmentList
+              items={
+                item.evidenceItems?.length
+                  ? item.evidenceItems.map((evidence) => ({
+                      url: evidence.value,
+                      name: evidence.name,
+                      mimeType: evidence.mimeType,
+                      evidenceType: evidence.type,
+                    }))
+                  : item.attachmentUrl
+                    ? [{ url: item.attachmentUrl }]
+                    : []
+              }
+            />
           </div>
         )}
       </div>
@@ -128,6 +134,17 @@ export function LogbookTableCard({
       {/* Expanded Details */}
       {isExpanded && (
         <div className="border-t border-gray-200 dark:border-gray-700 p-4 space-y-3 bg-gray-50 dark:bg-gray-900/50">
+          {item.linkedKpi && (
+            <div>
+              <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
+                Linked KPI
+              </label>
+              <p className="text-sm text-blue-600 dark:text-blue-400 font-medium mt-1">
+                {item.linkedKpi.name}
+              </p>
+            </div>
+          )}
+          
           {item.description && (
             <div>
               <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
@@ -146,6 +163,17 @@ export function LogbookTableCard({
               </label>
               <p className="text-sm text-red-600 dark:text-red-300 mt-1">
                 {item.rejectionReason}
+              </p>
+            </div>
+          )}
+
+          {item.evidenceApprovalStatus === "REJECTED" && item.evidenceRejectionReason && (
+            <div className="rounded-md border border-red-200 bg-red-50 p-3">
+              <label className="text-xs font-medium uppercase text-red-700">
+                Evidence correction requested
+              </label>
+              <p className="mt-1 text-sm text-red-700">
+                {item.evidenceRejectionReason}
               </p>
             </div>
           )}
@@ -196,38 +224,28 @@ export function LogbookTableCard({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-2 pt-2">
+          <div className="flex items-center gap-2 pt-2 [&_button]:min-h-9 [&_button]:touch-manipulation">
             {canSubmit && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setIsSubmitDialogOpen(true)}
-                disabled={loading}
-                className="flex-1 text-green-600 border-green-600 hover:bg-green-50"
+                className="min-h-9 flex-1 text-green-600 border-green-600 hover:bg-green-50"
               >
                 Submit
               </Button>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleEdit}
-              disabled={loading || isLocked}
-              className="flex-1 text-[#3838EC] border-[#3838EC] hover:bg-[#ECECFF]"
-            >
-              <PencilIcon className="w-4 h-4 mr-2" />
-              Edit
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleDelete}
-              disabled={loading || isLocked}
-              className="flex-1 text-red-600 border-red-600 hover:bg-red-50"
-            >
-              <TrashIcon className="w-4 h-4 mr-2" />
-              Delete
-            </Button>
+            {canEdit && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleEdit}
+                className="min-h-9 flex-1 text-[#3838EC] border-[#3838EC] hover:bg-[#ECECFF]"
+              >
+                <PencilIcon className="w-4 h-4 mr-2" />
+                Edit
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -235,6 +253,12 @@ export function LogbookTableCard({
         open={isSubmitDialogOpen}
         onOpenChange={setIsSubmitDialogOpen}
         item={item}
+        onEditAchievement={() => {
+          setIsSubmitDialogOpen(false);
+          setTimeout(() => {
+            handleEdit();
+          }, 100);
+        }}
         onSuccess={() => {
           setIsSubmitDialogOpen(false);
           onRefetch();

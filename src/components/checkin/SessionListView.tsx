@@ -7,16 +7,37 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
-import { Calendar, Users, Search, Plus, Eye, Trash2, Lock, Unlock } from "lucide-react";
+import {
+  Calendar,
+  Users,
+  Search,
+  Plus,
+  Eye,
+  Trash2,
+  Lock,
+  Unlock,
+  Pencil,
+} from "lucide-react";
 import { useQuery, useMutation } from "@apollo/client";
 import { GET_CHECKINOUT_SESSIONS } from "@/lib/graphql/queries/checkins";
-import { REMOVE_CHECKINOUT_SESSION, UPDATE_CHECKINOUT_SESSION } from "@/lib/graphql/mutations/checkins";
+import {
+  REMOVE_CHECKINOUT_SESSION,
+  UPDATE_CHECKINOUT_SESSION,
+} from "@/lib/graphql/mutations/checkins";
 import { toast } from "sonner";
 import {
+  getSuperAdminCheckinoutSessions,
   groupCheckinoutSessionsByWeek,
   type CheckinoutSessionWeekGroup,
   type CheckinoutSessionLike,
 } from "@/utils/checkin-session-groups";
+import {
+  deduplicateCheckinoutSessions,
+  getEffectiveCheckinoutSessionStatus,
+  isClosedCheckinoutSession,
+  isHistoricalCheckinoutSession,
+} from "@/utils/checkin-session-history";
+import { RescheduleSessionDialog } from "./RescheduleSessionDialog";
 
 interface SessionListViewProps {
   currentUser: any;
@@ -32,14 +53,22 @@ export default function SessionListView({
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState("my-team");
+  const [employeeTab, setEmployeeTab] = useState("active");
+  const today = useMemo(() => new Date(), []);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(
     null,
   );
+  const [reschedulingSessions, setReschedulingSessions] = useState<
+    CheckinoutSessionLike[]
+  >([]);
 
   const isManager = ["MANAGER", "DIRECTOR", "ADMIN", "SUPER_ADMIN"].includes(
     currentUser?.role,
   );
-  const isAdminOrHR = ["ADMIN", "SUPER_ADMIN", "HR"].includes(currentUser?.role);
+  const isAdminOrHR = ["ADMIN", "SUPER_ADMIN", "HR"].includes(
+    currentUser?.role,
+  );
+  const isSuperAdmin = currentUser?.role === "SUPER_ADMIN";
 
   // Query for team sessions (as supervisor)
   const {
@@ -53,7 +82,8 @@ export default function SessionListView({
       limit: 100,
     },
     skip: !isManager || !currentUser?.employeeId,
-    fetchPolicy: "cache-and-network",
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-first",
     errorPolicy: "all", // Return partial data even if there are errors
   });
 
@@ -69,7 +99,8 @@ export default function SessionListView({
       limit: 100,
     },
     skip: !currentUser?.employeeId,
-    fetchPolicy: "cache-and-network",
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-first",
     errorPolicy: "all", // Return partial data even if there are errors
   });
 
@@ -81,10 +112,11 @@ export default function SessionListView({
   } = useQuery(GET_CHECKINOUT_SESSIONS, {
     variables: {
       page: 1,
-      limit: 100,
+      limit: 1000,
     },
     skip: !isAdminOrHR,
-    fetchPolicy: "cache-and-network",
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-first",
     errorPolicy: "all", // Return partial data even if there are errors
   });
 
@@ -134,7 +166,7 @@ export default function SessionListView({
     },
   });
 
-  const teamSessions = useMemo(
+  const teamSessions = useMemo<CheckinoutSessionLike[]>(
     () =>
       (teamData?.checkinoutSessions?.items || []).filter(
         (session: CheckinoutSessionLike) =>
@@ -142,36 +174,87 @@ export default function SessionListView({
       ),
     [currentUser?.employeeId, teamData],
   );
-  const ownSessions = useMemo(
+  const ownSessions = useMemo<CheckinoutSessionLike[]>(
     () =>
       (ownData?.checkinoutSessions?.items || []).filter(
         (session: CheckinoutSessionLike) => session.employee,
       ),
     [ownData],
   );
-  const allSessions = useMemo(
+  const allSessions = useMemo<CheckinoutSessionLike[]>(() => {
+    const sessions = (allData?.checkinoutSessions?.items || []).filter(
+      (session: CheckinoutSessionLike) => session.employee,
+    );
+    return isSuperAdmin
+      ? getSuperAdminCheckinoutSessions(sessions, currentUser?.employeeId)
+      : sessions;
+  }, [allData, isSuperAdmin, currentUser?.employeeId]);
+  const activeTeamSessions = useMemo(
     () =>
-      (allData?.checkinoutSessions?.items || []).filter(
-        (session: CheckinoutSessionLike) => session.employee,
+      teamSessions.filter(
+        (session) => !isHistoricalCheckinoutSession(session, today),
       ),
-    [allData],
+    [teamSessions, today],
   );
+  const activeOwnSessions = useMemo(
+    () =>
+      ownSessions.filter(
+        (session) => !isHistoricalCheckinoutSession(session, today),
+      ),
+    [ownSessions, today],
+  );
+  const historicalOwnSessions = useMemo(
+    () =>
+      ownSessions.filter((session) =>
+        isHistoricalCheckinoutSession(session, today),
+      ),
+    [ownSessions, today],
+  );
+  const activeAllSessions = useMemo(
+    () =>
+      allSessions.filter(
+        (session) => !isHistoricalCheckinoutSession(session, today),
+      ),
+    [allSessions, today],
+  );
+  const historicalScopedSessions = useMemo(() => {
+    const scopedSessions = isAdminOrHR
+      ? [...allSessions, ...teamSessions, ...ownSessions]
+      : [...teamSessions, ...ownSessions];
+    return deduplicateCheckinoutSessions(scopedSessions).filter((session) =>
+      isHistoricalCheckinoutSession(session, today),
+    );
+  }, [allSessions, isAdminOrHR, ownSessions, teamSessions, today]);
+  const activeLeadershipSessions = useMemo(
+    () =>
+      activeAllSessions.filter(
+        (session) => session.employee?.employeeId !== currentUser?.employeeId,
+      ),
+    [activeAllSessions, currentUser?.employeeId],
+  );
+  const visibleTeamSessions = isSuperAdmin
+    ? activeLeadershipSessions
+    : activeTeamSessions;
   const teamWeekGroups = useMemo(
-    () => groupCheckinoutSessionsByWeek(teamSessions),
-    [teamSessions],
+    () => groupCheckinoutSessionsByWeek(visibleTeamSessions),
+    [visibleTeamSessions],
+  );
+  const historyWeekGroups = useMemo(
+    () => groupCheckinoutSessionsByWeek(historicalScopedSessions),
+    [historicalScopedSessions],
   );
 
   // Filter peer managers' sessions (managers who are employees in sessions)
   const peerManagerSessions = useMemo(() => {
     if (!isManager) return [];
-    return allSessions.filter((session: any) => {
+    return activeAllSessions.filter((session: any) => {
       const employeeRole = session.employee?.role;
       return (
         ["MANAGER", "DIRECTOR"].includes(employeeRole) &&
         session.employee?.employeeId !== currentUser?.employeeId
       );
     });
-  }, [allSessions, isManager, currentUser?.employeeId]);
+  }, [activeAllSessions, isManager, currentUser?.employeeId]);
 
   const getSprintTitle = (session: any, index: number) => {
     // Use custom title if available, otherwise generate from dates
@@ -185,9 +268,11 @@ export default function SessionListView({
   };
 
   const getStatusColor = (status: string) => {
-    switch (status) {
+    switch (String(status || "").toUpperCase()) {
       case "OPEN":
         return "bg-blue-100 text-blue-700";
+      case "LOCKED":
+        return "bg-amber-100 text-amber-800";
       case "SUBMITTED":
         return "bg-amber-100 text-amber-700";
       case "REVIEWED":
@@ -196,6 +281,10 @@ export default function SessionListView({
         return "bg-green-100 text-green-700";
       case "REJECTED":
         return "bg-red-100 text-red-700";
+      case "CLOSED":
+        return "bg-slate-200 text-slate-800";
+      case "MIXED":
+        return "bg-gray-100 text-gray-700";
       default:
         return "bg-gray-100 text-gray-700";
     }
@@ -270,7 +359,10 @@ export default function SessionListView({
     }
   };
 
-  const handleToggleLock = async (sessionId: string, currentLockState: boolean) => {
+  const handleToggleLock = async (
+    sessionId: string,
+    currentLockState: boolean,
+  ) => {
     try {
       await updateSession({
         variables: {
@@ -283,6 +375,10 @@ export default function SessionListView({
     } catch (error) {
       console.error("Failed to toggle lock:", error);
     }
+  };
+
+  const refreshSessionLists = async () => {
+    await Promise.all([refetchTeam(), refetchOwn(), refetchAll()]);
   };
 
   const filterSessions = (sessions: any[]) => {
@@ -329,8 +425,17 @@ export default function SessionListView({
     // Handle null employee gracefully
     const employeeName = session.employee?.fullName || "Unknown Employee";
     const supervisorName = session.supervisor?.fullName || "Unknown Supervisor";
-    const isSessionOwner = session.supervisor?.employeeId === currentUser?.employeeId;
-    const isLocked = session.isLocked || false;
+    const isSessionOwner =
+      session.supervisor?.employeeId === currentUser?.employeeId;
+    const isClosed = isClosedCheckinoutSession(session);
+    const isHistorical = isHistoricalCheckinoutSession(session, today);
+    const isLocked = Boolean(session.isLocked) || isClosed;
+    const displayStatus = getEffectiveCheckinoutSessionStatus(session);
+    const canReschedule =
+      (isAdminOrHR || isSessionOwner) &&
+      !isHistorical &&
+      !isClosed &&
+      !session.scheduleWeekId;
 
     return (
       <Card
@@ -344,11 +449,6 @@ export default function SessionListView({
                 <h3 className="text-lg font-semibold text-gray-900">
                   {sprintTitle}
                 </h3>
-                {isLocked && (
-                  <div title="Session is locked">
-                    <Lock className="h-4 w-4 text-amber-600" />
-                  </div>
-                )}
               </div>
               {showEmployee && (
                 <p className="text-sm text-gray-600">
@@ -359,12 +459,15 @@ export default function SessionListView({
                 </p>
               )}
               <p className="text-sm text-gray-600">
-                Supervisor:{" "}
+                Session creator / supervisor:{" "}
                 <span className="font-medium">{supervisorName}</span>
               </p>
             </div>
-            <Badge className={getStatusColor(session.overallStatus)}>
-              {session.overallStatus}
+            <Badge className={`${getStatusColor(displayStatus)} gap-1`}>
+              {(displayStatus === "LOCKED" || displayStatus === "CLOSED") && (
+                <Lock className="h-3 w-3" />
+              )}
+              {displayStatus}
             </Badge>
           </div>
 
@@ -372,7 +475,9 @@ export default function SessionListView({
             <div className="mb-4 p-2 bg-amber-50 border border-amber-200 rounded-md">
               <p className="text-xs text-amber-800 flex items-center gap-1">
                 <Lock className="h-3 w-3" />
-                This session is locked. No tasks can be added or edited.
+                {isClosed
+                  ? "This session is closed and cannot be changed."
+                  : "This session is locked. No tasks can be added or edited."}
               </p>
             </div>
           )}
@@ -404,14 +509,46 @@ export default function SessionListView({
               <Eye className="h-4 w-4 mr-2" />
               View Session
             </Button>
-            {isSessionOwner && (
+            {canReschedule && (
               <Button
                 size="sm"
                 variant="outline"
-                className={isLocked ? "text-green-600 hover:text-green-700 hover:bg-green-50" : "text-amber-600 hover:text-amber-700 hover:bg-amber-50"}
-                onClick={() => handleToggleLock(session.checkinoutSessionId, isLocked)}
+                onClick={() => setReschedulingSessions([session])}
+                disabled={Boolean(session.hasApprovedTasks)}
+                title={
+                  session.hasApprovedTasks
+                    ? "Dates are fixed because this session contains an approved task"
+                    : "Edit session dates"
+                }
               >
-                {isLocked ? (
+                {session.hasApprovedTasks ? (
+                  <Lock className="h-4 w-4" />
+                ) : (
+                  <Pencil className="h-4 w-4" />
+                )}
+              </Button>
+            )}
+            {isSessionOwner && !isHistorical && (
+              <Button
+                size="sm"
+                variant="outline"
+                className={
+                  Boolean(session.isLocked)
+                    ? "text-green-600 hover:text-green-700 hover:bg-green-50"
+                    : "text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+                }
+                onClick={() =>
+                  handleToggleLock(
+                    session.checkinoutSessionId,
+                    Boolean(session.isLocked),
+                  )
+                }
+                title={
+                  Boolean(session.isLocked) ? "Unlock session" : "Lock session"
+                }
+                disabled={isClosed}
+              >
+                {Boolean(session.isLocked) ? (
                   <Unlock className="h-4 w-4" />
                 ) : (
                   <Lock className="h-4 w-4" />
@@ -448,14 +585,31 @@ export default function SessionListView({
     const session = group.representativeSession;
     const sprintTitle = getSprintTitle(session, index);
     const statuses = new Set(
-      group.participantSessions.map(
-        (participant) => participant.overallStatus || "OPEN",
+      group.participantSessions.map((participant) =>
+        getEffectiveCheckinoutSessionStatus(participant),
       ),
     );
     const groupStatus = statuses.size === 1 ? Array.from(statuses)[0] : "MIXED";
     const lockedCount = group.participantSessions.filter(
-      (participant) => participant.isLocked,
+      (participant) =>
+        getEffectiveCheckinoutSessionStatus(participant) === "LOCKED" ||
+        getEffectiveCheckinoutSessionStatus(participant) === "CLOSED",
     ).length;
+    const groupIsHistorical = group.participantSessions.some((participant) =>
+      isHistoricalCheckinoutSession(participant, today),
+    );
+    const groupIsClosed = group.participantSessions.some((participant) =>
+      isClosedCheckinoutSession(participant),
+    );
+    const groupHasApprovedTasks = group.participantSessions.some(
+      (participant) => participant.hasApprovedTasks,
+    );
+    const ownsEverySession = group.participantSessions.every(
+      (participant) =>
+        participant.supervisor?.employeeId === currentUser?.employeeId,
+    );
+    const canRescheduleGroup =
+      (isAdminOrHR || ownsEverySession) && !groupIsHistorical && !groupIsClosed;
 
     return (
       <Card key={group.key} className="hover:shadow-md transition-shadow">
@@ -466,14 +620,9 @@ export default function SessionListView({
                 <h3 className="text-lg font-semibold text-gray-900">
                   {sprintTitle}
                 </h3>
-                {lockedCount > 0 && (
-                  <div title={`${lockedCount} participant session(s) locked`}>
-                    <Lock className="h-4 w-4 text-amber-600" />
-                  </div>
-                )}
               </div>
               <p className="text-sm text-gray-600">
-                Supervisor:{" "}
+                Session creator / supervisor:{" "}
                 <span className="font-medium">
                   {session.supervisor?.fullName || "Unknown Supervisor"}
                 </span>
@@ -483,9 +632,17 @@ export default function SessionListView({
                 {group.participantSessions.length === 1
                   ? "participant"
                   : "participants"}
+                {groupStatus === "MIXED" && lockedCount > 0
+                  ? ` · ${lockedCount} locked/closed`
+                  : ""}
               </p>
             </div>
-            <Badge className={getStatusColor(groupStatus)}>{groupStatus}</Badge>
+            <Badge className={`${getStatusColor(groupStatus)} gap-1`}>
+              {(groupStatus === "LOCKED" || groupStatus === "CLOSED") && (
+                <Lock className="h-3 w-3" />
+              )}
+              {groupStatus}
+            </Badge>
           </div>
 
           <div className="flex items-center gap-1 text-sm text-gray-600 mb-4">
@@ -510,7 +667,14 @@ export default function SessionListView({
                 participant.employee?.fullName || "Unknown Employee";
               const isSessionOwner =
                 participant.supervisor?.employeeId === currentUser?.employeeId;
-              const isLocked = Boolean(participant.isLocked);
+              const isClosed = isClosedCheckinoutSession(participant);
+              const isHistorical = isHistoricalCheckinoutSession(
+                participant,
+                today,
+              );
+              const isLocked = Boolean(participant.isLocked) || isClosed;
+              const displayStatus =
+                getEffectiveCheckinoutSessionStatus(participant);
 
               return (
                 <div
@@ -521,18 +685,21 @@ export default function SessionListView({
                     <p className="truncate text-sm font-medium text-gray-900">
                       {participantName}
                     </p>
-                    <div className="flex items-center gap-2 text-xs text-gray-500">
-                      <span>{participant.overallStatus || "OPEN"}</span>
-                      {isLocked && (
-                        <span className="flex items-center gap-1 text-amber-700">
-                          <Lock className="h-3 w-3" /> Locked
-                        </span>
-                      )}
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium ${getStatusColor(displayStatus)}`}
+                      >
+                        {(displayStatus === "LOCKED" ||
+                          displayStatus === "CLOSED") && (
+                          <Lock className="h-3 w-3" />
+                        )}
+                        {displayStatus}
+                      </span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-1">
-                    {isSessionOwner && (
+                    {isSessionOwner && !isHistorical && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -544,12 +711,17 @@ export default function SessionListView({
                         onClick={() =>
                           handleToggleLock(
                             participant.checkinoutSessionId,
-                            isLocked,
+                            Boolean(participant.isLocked),
                           )
                         }
-                        title={isLocked ? "Unlock session" : "Lock session"}
+                        title={
+                          Boolean(participant.isLocked)
+                            ? "Unlock session"
+                            : "Lock session"
+                        }
+                        disabled={isClosed}
                       >
-                        {isLocked ? (
+                        {Boolean(participant.isLocked) ? (
                           <Unlock className="h-4 w-4" />
                         ) : (
                           <Lock className="h-4 w-4" />
@@ -586,18 +758,45 @@ export default function SessionListView({
             })}
           </div>
 
-          <Button
-            size="sm"
-            className="w-full bg-indigo-600 hover:bg-indigo-700"
-            onClick={() => onSelectSession(session.checkinoutSessionId)}
-          >
-            <Eye className="h-4 w-4 mr-2" />
-            View Week
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              className="flex-1 bg-indigo-600 hover:bg-indigo-700"
+              onClick={() => onSelectSession(session.checkinoutSessionId)}
+            >
+              <Eye className="h-4 w-4 mr-2" />
+              View Week
+            </Button>
+            {canRescheduleGroup && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setReschedulingSessions(group.participantSessions)
+                }
+                disabled={groupHasApprovedTasks}
+                title={
+                  groupHasApprovedTasks
+                    ? "Dates are fixed because this week contains an approved task"
+                    : "Edit dates for every participant in this week"
+                }
+              >
+                {groupHasApprovedTasks ? (
+                  <Lock className="mr-2 h-4 w-4" />
+                ) : (
+                  <Pencil className="mr-2 h-4 w-4" />
+                )}
+                Edit dates
+              </Button>
+            )}
+          </div>
         </CardContent>
       </Card>
     );
   };
+
+  const historyLoading =
+    teamLoading || ownLoading || (isAdminOrHR && allLoading);
 
   const renderEmptyState = (message: string, showCreateButton = false) => (
     <div className="flex flex-col items-center justify-center h-64">
@@ -619,19 +818,34 @@ export default function SessionListView({
     return <div>Loading...</div>;
   }
 
-  // Regular employee view (no tabs)
+  // Regular employee view
   if (!isManager) {
-    const filteredSessions = filterSessions(ownSessions);
+    const filteredActiveSessions = filterSessions(activeOwnSessions);
+    const filteredHistoricalSessions = filterSessions(historicalOwnSessions);
+
+    const renderEmployeeSessions = (
+      sessions: CheckinoutSessionLike[],
+      emptyMessage: string,
+    ) =>
+      sessions.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {sessions.map((session, index) =>
+            renderSessionCard(session, index, false),
+          )}
+        </div>
+      ) : (
+        renderEmptyState(emptyMessage)
+      );
 
     return (
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">
               My Check-In Sessions
             </h1>
-            <p className="text-sm text-gray-600 mt-1">
+            <p className="mt-1 text-sm text-gray-600">
               View and manage your weekly check-in sessions
             </p>
           </div>
@@ -648,23 +862,58 @@ export default function SessionListView({
           />
         </div>
 
-        {/* Sessions Grid */}
-        {ownLoading ? (
-          <div className="flex items-center justify-center h-64">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
-              <p className="mt-2 text-sm text-gray-600">Loading sessions...</p>
-            </div>
-          </div>
-        ) : filteredSessions.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredSessions.map((session: any, index: number) =>
-              renderSessionCard(session, index, false),
+        <Tabs value={employeeTab} onValueChange={setEmployeeTab}>
+          <TabsList className="bg-white border border-gray-200">
+            <TabsTrigger
+              value="active"
+              className="data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600"
+            >
+              Active ({activeOwnSessions.length})
+            </TabsTrigger>
+            <TabsTrigger
+              value="history"
+              className="data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600"
+            >
+              History ({historicalOwnSessions.length})
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="active" className="mt-6">
+            {ownLoading ? (
+              <div className="flex items-center justify-center h-64">
+                <div className="text-center">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto" />
+                  <p className="mt-2 text-sm text-gray-600">
+                    Loading sessions...
+                  </p>
+                </div>
+              </div>
+            ) : (
+              renderEmployeeSessions(
+                filteredActiveSessions,
+                "No active check-in sessions found",
+              )
             )}
-          </div>
-        ) : (
-          renderEmptyState("No check-in sessions found")
-        )}
+          </TabsContent>
+
+          <TabsContent value="history" className="mt-6">
+            {ownLoading ? (
+              <div className="flex items-center justify-center h-64">
+                <div className="text-center">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto" />
+                  <p className="mt-2 text-sm text-gray-600">
+                    Loading session history...
+                  </p>
+                </div>
+              </div>
+            ) : (
+              renderEmployeeSessions(
+                filteredHistoricalSessions,
+                "No historical check-in sessions found",
+              )
+            )}
+          </TabsContent>
+        </Tabs>
       </div>
     );
   }
@@ -672,22 +921,30 @@ export default function SessionListView({
   // Manager/Admin view (with tabs)
   return (
     <div className="space-y-6">
+      <RescheduleSessionDialog
+        open={reschedulingSessions.length > 0}
+        sessions={reschedulingSessions}
+        onOpenChange={(open) => {
+          if (!open) setReschedulingSessions([]);
+        }}
+        onUpdated={refreshSessionLists}
+      />
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">
             Check-In Sessions
           </h1>
-          <p className="text-sm text-gray-600 mt-1">
+          <p className="mt-1 text-sm text-gray-600">
             Manage check-in sessions for your team
           </p>
         </div>
         {isManager && (
           <Button
             onClick={onCreateSession}
-            className="bg-indigo-600 hover:bg-indigo-700"
+            className="w-full shrink-0 bg-indigo-600 hover:bg-indigo-700 sm:w-auto"
           >
-            <Plus className="h-4 w-4 mr-2" />
+            <Plus className="mr-2 h-4 w-4" />
             Create Check-In Period
           </Button>
         )}
@@ -706,23 +963,29 @@ export default function SessionListView({
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="bg-white border border-gray-200">
+        <TabsList className="w-full border border-gray-200 bg-white p-1">
           <TabsTrigger
             value="my-team"
-            className="data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600"
+            className="text-xs data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600 sm:text-sm"
           >
             My Team ({teamWeekGroups.length})
           </TabsTrigger>
           <TabsTrigger
             value="my-sessions"
-            className="data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600"
+            className="text-xs data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600 sm:text-sm"
           >
-            My Sessions ({ownSessions.length})
+            My Sessions ({activeOwnSessions.length})
+          </TabsTrigger>
+          <TabsTrigger
+            value="history"
+            className="text-xs data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600 sm:text-sm"
+          >
+            History ({historyWeekGroups.length})
           </TabsTrigger>
           {isManager && (
             <TabsTrigger
               value="peer-managers"
-              className="data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600"
+              className="text-xs data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600 sm:text-sm"
             >
               Peer Managers ({peerManagerSessions.length})
             </TabsTrigger>
@@ -730,16 +993,16 @@ export default function SessionListView({
           {isAdminOrHR && (
             <TabsTrigger
               value="all-sessions"
-              className="data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600"
+              className="text-xs data-[state=active]:bg-indigo-50 data-[state=active]:text-indigo-600 sm:text-sm"
             >
-              All Sessions ({allSessions.length})
+              All Sessions ({activeAllSessions.length})
             </TabsTrigger>
           )}
         </TabsList>
 
         {/* My Team Tab */}
         <TabsContent value="my-team" className="mt-6">
-          {teamLoading ? (
+          {(isSuperAdmin ? allLoading : teamLoading) ? (
             <div className="flex items-center justify-center h-64">
               <div className="text-center">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
@@ -770,14 +1033,37 @@ export default function SessionListView({
                 </p>
               </div>
             </div>
-          ) : filterSessions(ownSessions).length > 0 ? (
+          ) : filterSessions(activeOwnSessions).length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filterSessions(ownSessions).map((session: any, index: number) =>
-                renderSessionCard(session, index, false),
+              {filterSessions(activeOwnSessions).map(
+                (session: any, index: number) =>
+                  renderSessionCard(session, index, false),
               )}
             </div>
           ) : (
             renderEmptyState("No personal sessions found")
+          )}
+        </TabsContent>
+
+        {/* History Tab */}
+        <TabsContent value="history" className="mt-6">
+          {historyLoading ? (
+            <div className="flex items-center justify-center h-64">
+              <div className="text-center">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto" />
+                <p className="mt-2 text-sm text-gray-600">
+                  Loading session history...
+                </p>
+              </div>
+            </div>
+          ) : filterWeekGroups(historyWeekGroups).length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filterWeekGroups(historyWeekGroups).map((group, index) =>
+                renderWeekGroupCard(group, index),
+              )}
+            </div>
+          ) : (
+            renderEmptyState("No historical sessions found")
           )}
         </TabsContent>
 
@@ -818,9 +1104,9 @@ export default function SessionListView({
                   </p>
                 </div>
               </div>
-            ) : filterSessions(allSessions).length > 0 ? (
+            ) : filterSessions(activeAllSessions).length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filterSessions(allSessions).map(
+                {filterSessions(activeAllSessions).map(
                   (session: any, index: number) =>
                     renderSessionCard(session, index),
                 )}

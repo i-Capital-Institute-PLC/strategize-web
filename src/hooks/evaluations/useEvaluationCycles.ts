@@ -24,6 +24,7 @@ export const useEvaluationCycles = (
   const { data, loading, error, refetch } = useQuery(GET_EVALUATION_CYCLES, {
     variables: { page, limit, search, status },
     fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first',
   });
 
   return {
@@ -40,6 +41,7 @@ export const useEvaluationCycle = (evaluationCycleId: string) => {
     variables: { evaluationCycleId },
     skip: !evaluationCycleId,
     fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first',
   });
 
   return {

@@ -24,6 +24,7 @@ export function useNodeTypes() {
     variables: { organizationId },
     skip: !organizationId,
     fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first',
   });
 
   const [createMutation, { loading: creating }] = useMutation(CREATE_NODE_TYPE, {

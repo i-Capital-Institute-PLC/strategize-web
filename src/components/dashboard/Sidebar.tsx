@@ -1,18 +1,24 @@
 "use client";
 import Logo from "@/components/Logo";
+import { canCeoAccessRoute } from '@/lib/rbac/routePolicy';
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useUIStore } from "@/stores";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
-import StrategySelector from "./StrategySelector";
+
 import Image from "next/image";
 import type { Permission } from "@/lib/rbac/permissions";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useAuthStore } from "@/stores";
-import { usePendingApprovalsCount } from "@/hooks/submissions/usePendingApprovalsCount";
+import { usePendingApprovalsBadge } from "@/providers/PendingApprovalsProvider";
 import { useFlaggedKpiCount } from "@/hooks/kpis/useFlaggedKpiCount";
 import { usePendingTaskCollaborationCount } from "@/hooks/tasks/usePendingTaskCollaborationCount";
+import { useQuery } from "@apollo/client";
+import {
+  GET_EVIDENCE_APPROVAL_INBOX,
+  GET_MY_EVIDENCE_APPROVER_AUTHORIZATION,
+} from "@/lib/graphql/queries/logbook";
 
 interface NavLink {
   label: string;
@@ -23,6 +29,8 @@ interface NavLink {
   managerOnly?: boolean;
   /** Shown only for specific roles */
   rolesOnly?: string[];
+  /** Shown only to users explicitly authorized to review logbook evidence. */
+  evidenceApproverOnly?: boolean;
 }
 
 interface NavCategory {
@@ -208,6 +216,36 @@ const navCategories: NavCategory[] = [
         ),
       },
       {
+        label: "Units",
+        href: "/dashboard/units",
+        permission: "nav:departments",
+        icon: (
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            className="text-current"
+          >
+            <path
+              d="M3 4C3 3.44772 3.44772 3 4 3H8C8.55228 3 9 3.44772 9 4V8C9 8.55228 8.55228 9 8 9H4C3.44772 9 3 8.55228 3 8V4Z"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
+            <path
+              d="M11 4C11 3.44772 11.4477 3 12 3H16C16.5523 3 17 3.44772 17 4V8C17 8.55228 16.5523 9 16 9H12C11.4477 9 11 8.55228 11 8V4Z"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
+            <path
+              d="M7 12C7 11.4477 7.44772 11 8 11H12C12.5523 11 13 11.4477 13 12V16C13 16.5523 12.5523 17 12 17H8C7.44772 17 7 16.5523 7 16V12Z"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
+          </svg>
+        ),
+      },
+      {
         label: "Positions",
         href: "/dashboard/positions",
         permission: "nav:dashboard",
@@ -339,7 +377,7 @@ const navCategories: NavCategory[] = [
       {
         label: "Task Requests",
         href: "/dashboard/task-requests",
-        permission: "nav:checkin",
+        permission: "nav:dashboard", // Changed from nav:checkin - everyone should see collaboration requests
         icon: (
           <svg
             width="16"
@@ -402,6 +440,18 @@ const navCategories: NavCategory[] = [
               stroke="currentColor"
               strokeWidth="1.5"
             />
+          </svg>
+        ),
+      },
+      {
+        label: "Evidence Requests",
+        href: "/dashboard/evidence-requests",
+        permission: "nav:dashboard",
+        evidenceApproverOnly: true,
+        icon: (
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" className="text-current">
+            <path d="M6 2.5H14A1.5 1.5 0 0115.5 4v12A1.5 1.5 0 0114 17.5H6A1.5 1.5 0 014.5 16V4A1.5 1.5 0 016 2.5Z" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M7 7h6M7 10h3M8 14l1.3 1.3L12.5 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         ),
       },
@@ -599,7 +649,7 @@ const navCategories: NavCategory[] = [
       },
       {
         label: "My Submissions",
-        href: "/dashboard/reports?tab=my-submissions",
+        href: "/dashboard/reports?tab=submissions",
         permission: "nav:reports",
         icon: (
           <Image
@@ -672,6 +722,18 @@ const navCategories: NavCategory[] = [
         ),
       },
       {
+        label: "Evidence Approvers",
+        href: "/dashboard/admin/evidence-approvers",
+        permission: "nav:admin",
+        rolesOnly: ["SUPER_ADMIN"],
+        icon: (
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" className="text-current">
+            <path d="M10 10a3 3 0 100-6 3 3 0 000 6ZM4 17a6 6 0 0112 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="m13.5 12.5 1.2 1.2 2.3-2.7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ),
+      },
+      {
         label: "Semi-Annual Config",
         href: "/dashboard/semi-annual-config",
         permission: "nav:admin",
@@ -738,31 +800,43 @@ function CollapsibleCategory({
   open: sidebarOpen,
   onLinkClick,
   badgeCounts,
+  pathname,
+  currentSearch,
+  can,
+  userRole,
+  isEvidenceApprover,
+  openSidebar,
 }: {
   category: NavCategory;
   open: boolean;
   onLinkClick?: () => void;
   badgeCounts?: Record<string, number>;
+  pathname: string;
+  currentSearch: string;
+  can: (permission: Permission) => boolean;
+  userRole?: string;
+  isEvidenceApprover: boolean;
+  openSidebar: () => void;
 }) {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const { can } = usePermissions();
-  const { openSidebar } = useUIStore();
-  const user = useAuthStore((state) => state.user);
-
-  const isManagerRole = user?.role === "DIRECTOR" || user?.role === "MANAGER";
+  const searchParams = new URLSearchParams(currentSearch);
+  const isManagerRole = userRole === "DIRECTOR" || userRole === "MANAGER";
 
   // Filter links based on permissions
   const filteredLinks = category.links
     .filter((link) => {
+      if (userRole === 'CEO' && !canCeoAccessRoute(link.href)) return false;
       if (!can(link.permission)) return false;
       if (link.managerOnly && !isManagerRole) return false;
-      if (link.rolesOnly && !link.rolesOnly.includes(user?.role || "")) return false;
+      if (link.rolesOnly && !link.rolesOnly.includes(userRole || "")) return false;
+      if (link.evidenceApproverOnly && !isEvidenceApprover && userRole !== "CEO") return false;
       return true;
     })
     .map((link) =>
+      link.href === '/dashboard/approvals' && userRole === 'CEO'
+        ? { ...link, label: 'Leadership Logbook Approvals' }
+        :
       link.href === "/dashboard/approvals" &&
-      (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN")
+      (userRole === "ADMIN" || userRole === "SUPER_ADMIN")
         ? { ...link, label: "Approvals" }
         : link,
     );
@@ -791,13 +865,7 @@ function CollapsibleCategory({
   );
 
   const [isExpanded, setIsExpanded] = useState(isCategoryActive);
-
-  // Sync expanded state with active state when category becomes active
-  useEffect(() => {
-    if (isCategoryActive) {
-      setIsExpanded(true);
-    }
-  }, [isCategoryActive]);
+  const categoryExpanded = isExpanded || isCategoryActive;
 
   if (filteredLinks.length === 0) return null;
 
@@ -806,7 +874,7 @@ function CollapsibleCategory({
       openSidebar();
       setIsExpanded(true);
     } else {
-      setIsExpanded(!isExpanded);
+      setIsExpanded((expanded) => !expanded);
     }
   };
 
@@ -824,7 +892,7 @@ function CollapsibleCategory({
         {sidebarOpen && (
           <>
             <span className="flex-1 text-left">{category.label}</span>
-            {isExpanded ? (
+            {categoryExpanded ? (
               <ChevronDown className="h-4 w-4" />
             ) : (
               <ChevronRight className="h-4 w-4" />
@@ -833,7 +901,7 @@ function CollapsibleCategory({
         )}
       </button>
 
-      {sidebarOpen && isExpanded && (
+      {sidebarOpen && categoryExpanded && (
         <div className="mt-1 ml-4 pl-4 border-l border-gray-100 dark:border-gray-800 space-y-1">
           {filteredLinks.map((link) => (
             <Link
@@ -864,20 +932,46 @@ function CollapsibleCategory({
   );
 }
 
-export default function Sidebar({ onLinkClick }: { onLinkClick?: () => void }) {
+export default function Sidebar({
+  onLinkClick,
+  forceExpanded = false,
+}: {
+  onLinkClick?: () => void;
+  /** When true (mobile drawer), always show labels — ignore collapse state */
+  forceExpanded?: boolean;
+}) {
   const pathname = usePathname();
-  const { sidebarOpen, openSidebar } = useUIStore();
+  const currentSearch = useSearchParams().toString();
+  const storeSidebarOpen = useUIStore((state) => state.sidebarOpen);
+  const sidebarOpen = forceExpanded || storeSidebarOpen;
+  const openSidebar = useUIStore((state) => state.openSidebar);
   const { can } = usePermissions();
-  const user = useAuthStore((state) => state.user);
-  const { count: pendingApprovalsCount } = usePendingApprovalsCount();
+  const userRole = useAuthStore((state) => state.user?.role);
+  const { count: pendingApprovalsCount } = usePendingApprovalsBadge();
   const { count: flaggedKpiCount } = useFlaggedKpiCount();
   const { pendingCount: pendingTaskRequestCount } =
-    usePendingTaskCollaborationCount();
+    usePendingTaskCollaborationCount({ skip: !userRole });
+  const { data: evidenceAuthorizationData } = useQuery(
+    GET_MY_EVIDENCE_APPROVER_AUTHORIZATION,
+    { skip: !userRole, fetchPolicy: "cache-and-network" },
+  );
+  const isEvidenceApprover =
+    userRole === "CEO" ||
+    Boolean(
+      evidenceAuthorizationData?.myEvidenceApproverAuthorization?.isActive,
+    );
+  const { data: evidenceInboxData } = useQuery(GET_EVIDENCE_APPROVAL_INBOX, {
+    variables: { page: 1, limit: 1, status: "PENDING" },
+    skip: !isEvidenceApprover,
+    fetchPolicy: "cache-and-network",
+  });
 
   const badgeCounts: Record<string, number> = {
     "/dashboard/approvals": pendingApprovalsCount,
     "/dashboard/flagged-kpis": flaggedKpiCount,
     "/dashboard/task-requests": pendingTaskRequestCount,
+    "/dashboard/evidence-requests":
+      evidenceInboxData?.evidenceApprovalInbox?.meta?.totalItems || 0,
   };
 
   const isLinkActive = (href: string) => {
@@ -889,7 +983,7 @@ export default function Sidebar({ onLinkClick }: { onLinkClick?: () => void }) {
     <div
       className={`
         flex flex-col h-full bg-white dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 transition-all duration-300
-        ${sidebarOpen ? "w-64" : "w-20"}
+        ${forceExpanded ? "w-full border-r-0" : sidebarOpen ? "w-64" : "w-20"}
       `}
     >
       <div className={`p-6 mb-2 ${!sidebarOpen && "flex justify-center"}`}>
@@ -930,6 +1024,12 @@ export default function Sidebar({ onLinkClick }: { onLinkClick?: () => void }) {
             open={sidebarOpen}
             onLinkClick={onLinkClick}
             badgeCounts={badgeCounts}
+            pathname={pathname}
+            currentSearch={currentSearch}
+            can={can}
+            userRole={userRole}
+            isEvidenceApprover={isEvidenceApprover}
+            openSidebar={openSidebar}
           />
         ))}
       </div>

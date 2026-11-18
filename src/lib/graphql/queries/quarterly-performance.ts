@@ -36,11 +36,16 @@ export const GET_KPI_QUARTER_PERFORMANCE_REPORT = gql`
         effectiveTarget
         actual
         averageAchievementRate
+        weightedAchievementRate
+        plannedContributionWeight
+        achievedContributionWeight
+        resultCoverageRate
         annualContribution
         carryOut
         finalCount
         provisionalCount
         pendingResultCount
+        notDueCount
       }
       quarterSummaries {
         quarterNumber
@@ -51,11 +56,16 @@ export const GET_KPI_QUARTER_PERFORMANCE_REPORT = gql`
         effectiveTarget
         actual
         averageAchievementRate
+        weightedAchievementRate
+        plannedContributionWeight
+        achievedContributionWeight
+        resultCoverageRate
         annualContribution
         carryOut
         finalCount
         provisionalCount
         pendingResultCount
+        notDueCount
       }
       rollups {
         level
@@ -68,17 +78,133 @@ export const GET_KPI_QUARTER_PERFORMANCE_REPORT = gql`
         effectiveTarget
         actual
         averageAchievementRate
+        weightedAchievementRate
+        plannedContributionWeight
+        achievedContributionWeight
+        resultCoverageRate
         annualContribution
         carryOut
         finalCount
         provisionalCount
         pendingResultCount
+        notDueCount
+      }
+      kpiRollups {
+        kpiId
+        kpiName
+        objectiveId
+        objectiveTitle
+        objectiveWeight
+        cascadeType
+        parentKpiId
+        measurementUnit
+        unitType
+        customUnitLabel
+        quarterlyAggregationMethod
+        calculationType
+        annualTarget
+        weight
+        target
+        actual
+        achievementRate
+        plannedContributionWeight
+        achievedContributionWeight
+        resultCoverageRate
+        planCount
+        resultCount
+        notDueCount
+      }
+      entityQuarterRollups {
+        quarterNumber
+        level
+        entityId
+        entityName
+        rowCount
+        kpiCount
+        originalTarget
+        carryIn
+        effectiveTarget
+        actual
+        averageAchievementRate
+        weightedAchievementRate
+        plannedContributionWeight
+        achievedContributionWeight
+        resultCoverageRate
+        annualContribution
+        carryOut
+        finalCount
+        provisionalCount
+        pendingResultCount
+        notDueCount
+      }
+      kpiQuarterRollups {
+        quarterNumber
+        kpiId
+        kpiName
+        objectiveId
+        objectiveTitle
+        objectiveWeight
+        cascadeType
+        parentKpiId
+        measurementUnit
+        unitType
+        customUnitLabel
+        quarterlyAggregationMethod
+        calculationType
+        annualTarget
+        weight
+        target
+        actual
+        achievementRate
+        plannedContributionWeight
+        achievedContributionWeight
+        resultCoverageRate
+        planCount
+        resultCount
+        notDueCount
+      }
+      entityKpiRollups {
+        quarterNumber
+        kpiId
+        kpiName
+        objectiveId
+        objectiveTitle
+        objectiveWeight
+        cascadeType
+        parentKpiId
+        measurementUnit
+        unitType
+        customUnitLabel
+        quarterlyAggregationMethod
+        calculationType
+        annualTarget
+        weight
+        target
+        actual
+        achievementRate
+        plannedContributionWeight
+        achievedContributionWeight
+        resultCoverageRate
+        planCount
+        resultCount
+        notDueCount
+        level
+        entityId
+        entityName
+        divisionId
+        divisionName
+        departmentId
+        departmentName
       }
       rows {
         kpiQuarterPlanId
         kpiId
         kpiName
+        objectiveId
         objectiveTitle
+        objectiveWeight
+        cascadeType
+        parentKpiId
         level
         entityId
         entityName
@@ -97,6 +223,8 @@ export const GET_KPI_QUARTER_PERFORMANCE_REPORT = gql`
         customUnitLabel
         annualTarget
         weight
+        quarterlyAggregationMethod
+        plannedContributionWeight
         quarterNumber
         timeline
         originalTarget
@@ -110,6 +238,7 @@ export const GET_KPI_QUARTER_PERFORMANCE_REPORT = gql`
         teamCarryIn
         teamEffectiveTarget
         planStatus
+        isNotDue
         directActual
         directAchievementRate
         directAchievementRateExact

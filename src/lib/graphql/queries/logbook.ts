@@ -145,11 +145,13 @@ export const GET_LOGBOOK_FORMULA_FOR_CONTEXT = gql`
     $organizationId: ID!
     $kpiId: ID!
     $entryDate: String!
+    $strategicPeriodId: ID
   ) {
     logbookFormulaForContext(
       organizationId: $organizationId
       kpiId: $kpiId
       entryDate: $entryDate
+      strategicPeriodId: $strategicPeriodId
     ) {
       ...LogbookFormulaContextFields
     }
@@ -157,8 +159,8 @@ export const GET_LOGBOOK_FORMULA_FOR_CONTEXT = gql`
 `;
 
 export const GET_KPI_RESULT_ENTRY_CONTEXT = gql`
-  query GetKpiResultEntryContext($kpiId: ID!, $entryDate: String!) {
-    kpiResultEntryContext(kpiId: $kpiId, entryDate: $entryDate) {
+  query GetKpiResultEntryContext($kpiId: ID!, $entryDate: String!, $strategicPeriodId: ID) {
+    kpiResultEntryContext(kpiId: $kpiId, entryDate: $entryDate, strategicPeriodId: $strategicPeriodId) {
       quarterPlanId
       quarterNumber
       actualBasisSource
@@ -245,6 +247,13 @@ export const GET_LOGBOOK_ENTRIES = gql`
         kpiCompletionPercent
         contributionUnit
         evidenceUrl
+        evidenceItems {
+          type
+          value
+          name
+          mimeType
+          size
+        }
         evidenceDescription
         decisionsMade
         risksIssues
@@ -252,10 +261,22 @@ export const GET_LOGBOOK_ENTRIES = gql`
         submittedAt
         approvedAt
         rejectionReason
+        evidenceApprovalRequired
+        evidenceApprovalStatus
+        evidenceApproverId
+        evidenceApprovalRevision
+        evidenceReviewedAt
+        evidenceRejectionReason
+        evidenceApprover {
+          employeeId
+          fullName
+          title
+        }
         createdAt
         updatedAt
         owner {
           employeeId
+          managerId
           fullName
           email
           title
@@ -290,6 +311,36 @@ export const GET_LOGBOOK_ENTRIES = gql`
         totalItems
         itemsPerPage
         itemCount
+      }
+    }
+  }
+`;
+
+/**
+ * Minimal fields for sidebar/topbar pending-approval badges.
+ */
+export const GET_LOGBOOK_PENDING_BADGE = gql`
+  query GetLogbookPendingBadge(
+    $approverUserId: ID
+    $entryStatus: LogbookEntryStatus
+    $limit: Int!
+    $page: Int!
+  ) {
+    logbookEntries(
+      entryStatus: $entryStatus
+      approverUserId: $approverUserId
+      limit: $limit
+      page: $page
+    ) {
+      items {
+        logbookEntryId
+        entryStatus
+        owner {
+          employeeId
+        }
+      }
+      meta {
+        totalItems
       }
     }
   }
@@ -355,6 +406,17 @@ export const GET_LOGBOOK_ENTRY = gql`
       submittedAt
       approvedAt
       rejectionReason
+      evidenceApprovalRequired
+      evidenceApprovalStatus
+      evidenceApproverId
+      evidenceApprovalRevision
+      evidenceReviewedAt
+      evidenceRejectionReason
+      evidenceApprover {
+        employeeId
+        fullName
+        title
+      }
       createdAt
       updatedAt
       owner {
@@ -385,6 +447,119 @@ export const GET_LOGBOOK_ENTRY = gql`
       strategicPeriod {
         strategicPeriodId
         name
+      }
+    }
+  }
+`;
+
+export const GET_ELIGIBLE_EVIDENCE_APPROVERS = gql`
+  query GetEligibleEvidenceApprovers {
+    eligibleEvidenceApprovers {
+      evidenceApproverAuthorizationId
+      isActive
+      employee {
+        employeeId
+        fullName
+        email
+        title
+        role
+      }
+    }
+  }
+`;
+
+export const GET_EVIDENCE_APPROVER_AUTHORIZATIONS = gql`
+  query GetEvidenceApproverAuthorizations {
+    evidenceApproverAuthorizations {
+      evidenceApproverAuthorizationId
+      isActive
+      revokedAt
+      createdAt
+      updatedAt
+      employee {
+        employeeId
+        fullName
+        email
+        title
+        role
+      }
+      configuredBy {
+        employeeId
+        fullName
+      }
+    }
+  }
+`;
+
+export const GET_MY_EVIDENCE_APPROVER_AUTHORIZATION = gql`
+  query GetMyEvidenceApproverAuthorization {
+    myEvidenceApproverAuthorization {
+      evidenceApproverAuthorizationId
+      isActive
+    }
+  }
+`;
+
+export const GET_EVIDENCE_APPROVAL_INBOX = gql`
+  query GetEvidenceApprovalInbox(
+    $page: Int!
+    $limit: Int!
+    $status: EvidenceApprovalStatus
+  ) {
+    evidenceApprovalInbox(page: $page, limit: $limit, status: $status) {
+      items {
+        logbookEvidenceApprovalId
+        revision
+        status
+        rejectionReason
+        evidenceDescriptionSnapshot
+        evidenceUrlSnapshot
+        evidenceItemsSnapshot {
+          type
+          value
+          name
+          mimeType
+          size
+        }
+        submittedAt
+        reviewedAt
+        submittedBy {
+          employeeId
+          fullName
+          title
+        }
+        assignedApprover {
+          employeeId
+          fullName
+        }
+        reviewedBy {
+          employeeId
+          fullName
+        }
+        logbookEntry {
+          logbookEntryId
+          entryDate
+          activityDescription
+          decisionsMade
+          entryStatus
+          linkedKpi {
+            kpiId
+            name
+          }
+          owner {
+            employeeId
+            fullName
+            email
+            title
+          }
+        }
+      }
+      meta {
+        currentPage
+        totalPages
+        totalItems
+        itemsPerPage
+        itemCount
       }
     }
   }

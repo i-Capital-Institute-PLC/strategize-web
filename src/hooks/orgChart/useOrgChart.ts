@@ -11,6 +11,7 @@ export interface OrgChartEmployee {
 
 export interface OrgChartNode {
   id: string;
+  legacyId?: string | null;
   name: string;
   subtitle?: string | null;
   color?: string | null;
@@ -30,6 +31,7 @@ export function useOrgChart() {
     variables: { organizationId },
     skip: !organizationId,
     fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first',
   });
 
   // API returns a flat array of root nodes; we take the first as the tree root

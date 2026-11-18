@@ -111,6 +111,7 @@ export interface LogbookFormulaForContextQueryData {
 }
 
 export interface LogbookFormulaForContextQueryVariables {
+  strategicPeriodId?: string;
   organizationId: string;
   kpiId: string;
   entryDate: string;
@@ -119,6 +120,8 @@ export interface LogbookFormulaForContextQueryVariables {
 export interface LogbookKpiOption {
   kpiId: string;
   name: string;
+  status?: string | null;
+  targetStatus?: string | null;
   targetValue?: number | null;
   unitType?: string | null;
   measurementUnit?: string | null;
@@ -130,12 +133,23 @@ export interface LogbookKpiOption {
   calculationBasisSource?: "NONE" | "DIRECT_VALUE" | "LINKED_KPI" | null;
   actualBasisSource?: KpiActualBasisSource | null;
   directBasisValue?: string | null;
+  directBasisTargets?: Array<{
+    timeline: string;
+    value: string;
+  }> | null;
+  targets?: Array<{
+    timeline: string;
+    target: number;
+  }> | null;
   numeratorLabel?: string | null;
   denominatorLabel?: string | null;
   basisUnitType?: string | null;
   quarterPlans?: Array<{
     quarterNumber: number;
+    timeline?: string | null;
+    effectiveTarget?: number | null;
     directBasisTarget?: string | null;
+    status?: string | null;
   }>;
   objective?: {
     type?: string | null;
@@ -175,6 +189,7 @@ export interface KpiResultEntryContextQueryData {
 }
 
 export interface KpiResultEntryContextQueryVariables {
+  strategicPeriodId?: string;
   kpiId: string;
   entryDate: string;
 }
@@ -410,6 +425,74 @@ export interface LogbookMetricObservation {
   };
 }
 
+export type LogbookEvidenceType =
+  | "FILE"
+  | "IMAGE"
+  | "LINK"
+  | "EMAIL"
+  | "CERTIFICATE";
+
+export interface LogbookEvidence {
+  type: LogbookEvidenceType;
+  value: string;
+  name?: string | null;
+  mimeType?: string | null;
+  size?: number | null;
+}
+
+/**
+ * Achievement fields shown to a hierarchy approver before a logbook decision.
+ * This intentionally mirrors the fields returned by GET_LOGBOOK_ENTRIES so the
+ * review UI never recalculates or invents an achievement in the browser.
+ */
+export interface LogbookApprovalAchievementEntry {
+  logbookEntryId: string;
+  entryDate?: string | null;
+  activityDescription?: string | null;
+  evidenceDescription?: string | null;
+  kpiAchievedValue?: number | null;
+  kpiTargetValue?: number | null;
+  kpiCompletionPercent?: number | null;
+  contributionUnit?: string | null;
+  kpiResultInputMode?: string | null;
+  kpiActualDenominator?: number | null;
+  kpiActualNumeratorExact?: string | null;
+  kpiActualRateExact?: string | null;
+  kpiActualBasisExact?: string | null;
+  evidenceUrl?: string | null;
+  evidenceItems?: LogbookEvidence[] | null;
+  evidenceApprovalRequired?: boolean | null;
+  evidenceApprovalStatus?: string | null;
+  evidenceApproverId?: string | null;
+  evidenceApprover?: {
+    employeeId?: string | null;
+    fullName?: string | null;
+    title?: string | null;
+  } | null;
+  metricObservations?: LogbookMetricObservation[] | null;
+  linkedKpi?: {
+    kpiId?: string | null;
+    name?: string | null;
+    targetValue?: number | null;
+    unitType?: string | null;
+    measurementUnit?: string | null;
+    calculationType?: LogbookKpiCalculationType | null;
+    numeratorLabel?: string | null;
+    denominatorLabel?: string | null;
+    basisUnitType?: string | null;
+  } | null;
+  quarterPlan?: {
+    quarterNumber?: number | null;
+    timeline?: string | null;
+    status?: string | null;
+  } | null;
+  owner?: {
+    employeeId?: string | null;
+    fullName?: string | null;
+    title?: string | null;
+  } | null;
+}
+
 export interface FrontendLogbookItem {
   id: string;
   activity: string;
@@ -417,8 +500,20 @@ export interface FrontendLogbookItem {
   outcome: string;
   entryDate: string;
   attachmentUrl?: string | null;
+  evidenceItems?: LogbookEvidence[];
   status?: string;
   rejectionReason?: string;
+  evidenceApprovalRequired?: boolean;
+  evidenceApprovalStatus?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | null;
+  evidenceApproverId?: string | null;
+  evidenceApprover?: {
+    employeeId: string;
+    fullName: string;
+    title?: string | null;
+  } | null;
+  evidenceApprovalRevision?: number;
+  evidenceReviewedAt?: string | null;
+  evidenceRejectionReason?: string | null;
   createdAt: string;
   updatedAt: string;
   employee?: {

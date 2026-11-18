@@ -1,7 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { useQuery, gql } from "@apollo/client";
+import { useMemo, useState } from "react";
+import { useQuery } from "@apollo/client";
+import {
+  AlertCircle,
+  Building2,
+  CheckCircle2,
+  Download,
+  Loader2,
+  Target,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -9,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -16,927 +27,609 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import {
-  Download,
-  Target,
-  TrendingUp,
-  AlertCircle,
-  Building2,
-  Users,
-  User,
-  ChevronRight,
-  ArrowUpRight,
-  Layers,
-  Activity,
-} from "lucide-react";
-import { useAuthStore } from "@/stores";
-
-// GraphQL Queries for real-time scorecards
-const GET_CORPORATE_SCORECARD = gql`
-  query GetCorporateScorecard($organizationId: ID!, $periodId: ID!, $capFinalScore: Boolean) {
-    realtimeCorporateScorecard(
-      organizationId: $organizationId
-      periodId: $periodId
-      capFinalScore: $capFinalScore
-    ) {
-      totalScore
-      maxPossibleScore
-      percentageAchieved
-      kpiScores {
-        kpi {
-          kpiId
-          name
-          measurementUnit
-        }
-        actualValue
-        targetValue
-        score
-        weight
-        achievementRate
-      }
-    }
-  }
-`;
-
-// Query to get division assignments with parent weights
-const GET_DIVISION_ASSIGNMENTS = gql`
-  query GetDivisionAssignments($divisionId: ID!, $periodId: ID!) {
-    kpiAssignmentsDivision(
-      divisionId: $divisionId
-      strategicPeriodId: $periodId
-      page: 1
-      limit: 100
-    ) {
-      items {
-        kpiAssignmentDivisionId
-        weight
-        parentWeightAllocation
-        kpi {
-          kpiId
-          name
-        }
-      }
-    }
-  }
-`;
-
-// Query to get department assignments with parent weights
-const GET_DEPARTMENT_ASSIGNMENTS = gql`
-  query GetDepartmentAssignments($departmentId: ID!, $periodId: ID!) {
-    kpiAssignmentsDepartment(
-      departmentId: $departmentId
-      strategicPeriodId: $periodId
-      page: 1
-      limit: 100
-    ) {
-      items {
-        kpiAssignmentDepartmentId
-        weight
-        parentWeightAllocation
-        kpi {
-          kpiId
-          name
-        }
-      }
-    }
-  }
-`;
-
-const GET_DIVISIONS = gql`
-  query GetDivisions {
-    divisions {
-      items {
-        divisionId
-        name
-        description
-      }
-    }
-  }
-`;
-
-const GET_DIVISION_SCORECARD = gql`
-  query GetDivisionScorecard($divisionId: ID!, $periodId: ID!, $capFinalScore: Boolean) {
-    realtimeDivisionScorecard(
-      divisionId: $divisionId
-      periodId: $periodId
-      capFinalScore: $capFinalScore
-    ) {
-      totalScore
-      maxPossibleScore
-      percentageAchieved
-      kpiScores {
-        kpi {
-          kpiId
-          name
-          measurementUnit
-        }
-        actualValue
-        targetValue
-        score
-        weight
-        achievementRate
-      }
-    }
-  }
-`;
-
-const GET_DEPARTMENTS = gql`
-  query GetDepartments($divisionId: ID) {
-    departments(divisionId: $divisionId) {
-      items {
-        departmentId
-        name
-        description
-        division {
-          divisionId
-          name
-        }
-      }
-    }
-  }
-`;
-
-const GET_DEPARTMENT_SCORECARD = gql`
-  query GetDepartmentScorecard($departmentId: ID!, $periodId: ID!, $capFinalScore: Boolean) {
-    realtimeDepartmentScorecard(
-      departmentId: $departmentId
-      periodId: $periodId
-      capFinalScore: $capFinalScore
-    ) {
-      totalScore
-      maxPossibleScore
-      percentageAchieved
-      kpiScores {
-        kpi {
-          kpiId
-          name
-          measurementUnit
-        }
-        actualValue
-        targetValue
-        score
-        weight
-        achievementRate
-      }
-    }
-  }
-`;
-
-const GET_PERIODS = gql`
-  query GetStrategicPeriods($page: Int!, $limit: Int!) {
-    strategicPeriods(page: $page, limit: $limit) {
-      items {
-        strategicPeriodId
-        name
-        periodType
-        startDate
-        endDate
-        status
-      }
-    }
-  }
-`;
-
-const GET_EMPLOYEES = gql`
-  query GetEmployees($page: Int, $limit: Int, $search: String) {
-    employees(page: $page, limit: $limit, search: $search) {
-      items {
-        employeeId
-        fullName
-        email
-        title
-      }
-    }
-  }
-`;
-
-const GET_EMPLOYEE_KPI_PERFORMANCE = gql`
-  query GetEmployeeKpiPerformance($filters: UnifiedPerformanceFilters!) {
-    unifiedEmployeePerformance(filters: $filters) {
-      employeeId
-      employee {
-        employeeId
-        fullName
-        email
-        title
-      }
-      strategicPeriodId
-      totalScore
-      maxPossibleScore
-      overallPercentage
-      rating
-      breakdown {
-        kpiScore {
-          rawScore
-          maxScore
-          percentageAchieved
-          weight
-          weightedScore
-        }
-        competencyScore {
-          rawScore
-          maxScore
-          percentageAchieved
-          weight
-          weightedScore
-        }
-        activityScore {
-          rawScore
-          maxScore
-          percentageAchieved
-          weight
-          weightedScore
-        }
-      }
-    }
-  }
-`;
+import { useActiveStrategicPlanPeriods } from "@/hooks/strategic-periods/useActiveStrategicPlanPeriods";
+import { GET_KPI_QUARTER_PERFORMANCE_REPORT } from "@/lib/graphql/queries/quarterly-performance";
+import { resolveReportingPeriodContext } from "@/lib/reports/reportingPeriodContext";
+import { useAuthStore, useStrategicPeriodStore } from "@/stores";
+import type {
+  KpiQuarterPerformanceReport,
+  KpiQuarterReportFilterOption,
+  KpiQuarterReportKpiRollup,
+  ScorecardLevel,
+} from "@/types/graphql";
 
 interface KPIPerformanceAnalyticsProps {
-  onExport?: (data: any) => void;
+  onExport?: (data: unknown) => void;
 }
 
-export default function KPIPerformanceAnalytics({ onExport }: KPIPerformanceAnalyticsProps) {
-  const user = useAuthStore((state) => state.user);
-  const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
-  const [selectedDivisionId, setSelectedDivisionId] = useState<string>("all");
-  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>("all");
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("all");
+type PerformanceTone = {
+  label: string;
+  badge: string;
+  text: string;
+};
 
-  // Check if user has full access
-  const fullAccessRoles = new Set(["SUPER_ADMIN", "ADMIN", "HR", "CEO"]);
-  const hasFullAccess = !!user?.role && fullAccessRoles.has(user.role as string);
+const ALL = "all";
 
-  // Fetch periods
-  const { data: periodsData } = useQuery(GET_PERIODS, {
-    variables: { page: 1, limit: 100 },
-  });
-  const periods = periodsData?.strategicPeriods?.items || [];
-  const activePeriod = periods.find((p: any) => {
-    // Check if period is currently active based on dates
-    const now = new Date();
-    const start = new Date(p.startDate);
-    const end = new Date(p.endDate);
-    return now >= start && now <= end;
-  });
-
-  // Auto-select active period (only once)
-  if (!selectedPeriodId && activePeriod && activePeriod.strategicPeriodId) {
-    setSelectedPeriodId(activePeriod.strategicPeriodId);
+function performanceTone(
+  percentage: number,
+  hasResults: boolean,
+): PerformanceTone {
+  if (!hasResults) {
+    return {
+      label: "Awaiting results",
+      badge: "border-slate-200 bg-slate-100 text-slate-700",
+      text: "text-slate-600 dark:text-slate-300",
+    };
   }
+  if (percentage > 90) {
+    return {
+      label: "On track",
+      badge: "border-emerald-200 bg-emerald-100 text-emerald-700",
+      text: "text-emerald-600 dark:text-emerald-400",
+    };
+  }
+  if (percentage >= 75) {
+    return {
+      label: "Watch",
+      badge: "border-amber-200 bg-amber-100 text-amber-800",
+      text: "text-amber-600 dark:text-amber-400",
+    };
+  }
+  return {
+    label: "Needs attention",
+    badge: "border-rose-200 bg-rose-100 text-rose-700",
+    text: "text-rose-600 dark:text-rose-400",
+  };
+}
 
-  // Fetch corporate scorecard
-  const { data: corporateData, loading: corporateLoading } = useQuery(GET_CORPORATE_SCORECARD, {
-    variables: {
-      organizationId: user?.organizationId,
-      periodId: selectedPeriodId,
-      capFinalScore: false,
-    },
-    skip: !user?.organizationId || !selectedPeriodId,
-    fetchPolicy: "cache-and-network",
-  });
+function percent(value: number) {
+  return `${(value * 100).toFixed(1)}%`;
+}
 
-  // Fetch divisions
-  const { data: divisionsData } = useQuery(GET_DIVISIONS);
-  const divisions = divisionsData?.divisions?.items || [];
+function number(value: number) {
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 2,
+  }).format(value);
+}
 
-  // Fetch division scorecard
-  const { data: divisionData, loading: divisionLoading } = useQuery(GET_DIVISION_SCORECARD, {
-    variables: {
-      divisionId: selectedDivisionId,
-      periodId: selectedPeriodId,
-      capFinalScore: false,
-    },
-    skip: selectedDivisionId === "all" || !selectedPeriodId,
-    fetchPolicy: "cache-and-network",
-  });
+function filterByParent(
+  options: KpiQuarterReportFilterOption[],
+  parentId: string,
+) {
+  if (parentId === ALL) return options;
+  return options.filter(
+    (option) =>
+      option.parentId === parentId || option.parentIds.includes(parentId),
+  );
+}
 
-  // Fetch division assignments for parent weights
-  const { data: divisionAssignmentsData } = useQuery(GET_DIVISION_ASSIGNMENTS, {
-    variables: {
-      divisionId: selectedDivisionId,
-      periodId: selectedPeriodId,
-    },
-    skip: selectedDivisionId === "all" || !selectedPeriodId,
-  });
+function levelForSelection(
+  divisionId: string,
+  departmentId: string,
+  employeeId: string,
+): ScorecardLevel {
+  if (employeeId !== ALL) return "INDIVIDUAL";
+  if (departmentId !== ALL) return "DEPARTMENT";
+  if (divisionId !== ALL) return "DIVISION";
+  return "CORPORATE";
+}
 
-  // Fetch departments
-  const { data: departmentsData } = useQuery(GET_DEPARTMENTS, {
-    variables: {
-      divisionId: selectedDivisionId !== "all" ? selectedDivisionId : undefined,
-    },
-  });
-  const departments = departmentsData?.departments?.items || [];
+function scopeTitle(
+  level: ScorecardLevel,
+  report: KpiQuarterPerformanceReport,
+  selectedId: string,
+) {
+  const lookup =
+    level === "DIVISION"
+      ? report.availableFilters.divisions
+      : level === "DEPARTMENT"
+        ? report.availableFilters.departments
+        : level === "INDIVIDUAL"
+          ? report.availableFilters.employees
+          : [];
+  const name = lookup.find((item) => item.id === selectedId)?.name;
+  if (level === "DIVISION") return name || "Division performance";
+  if (level === "DEPARTMENT") return name || "Department performance";
+  if (level === "INDIVIDUAL") return name || "Employee performance";
+  return "Corporate Level Performance";
+}
 
-  // Fetch employees (for full access users)
-  const { data: employeesData } = useQuery(GET_EMPLOYEES, {
-    variables: {
+function kpiUnit(kpi: KpiQuarterReportKpiRollup) {
+  return kpi.customUnitLabel || kpi.measurementUnit || "";
+}
+
+export default function KPIPerformanceAnalytics({
+  onExport,
+}: KPIPerformanceAnalyticsProps) {
+  const user = useAuthStore((state) => state.user);
+  const selectedPeriod = useStrategicPeriodStore(
+    (state) => state.selectedPeriod,
+  );
+  const { strategicPeriods, loading: periodsLoading } =
+    useActiveStrategicPlanPeriods();
+  const globalContext = useMemo(
+    () => resolveReportingPeriodContext(selectedPeriod, strategicPeriods),
+    [selectedPeriod, strategicPeriods],
+  );
+  const selectedAnnualId =
+    globalContext?.annualPeriod.strategicPeriodId || "";
+  const [selectedQuarterOverride, setSelectedQuarterOverride] = useState<
+    string | null
+  >(null);
+  const selectedQuarter =
+    selectedQuarterOverride ??
+    (globalContext?.quarterNumber ? String(globalContext.quarterNumber) : ALL);
+  const [selectedDivisionId, setSelectedDivisionId] = useState(ALL);
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState(ALL);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState(ALL);
+
+  const reportLevel = levelForSelection(
+    selectedDivisionId,
+    selectedDepartmentId,
+    selectedEmployeeId,
+  );
+  const reportFilters = useMemo(
+    () => ({
+      annualStrategicPeriodId: selectedAnnualId,
+      ...(selectedQuarter === ALL
+        ? {}
+        : { quarterNumber: Number(selectedQuarter) }),
+      ...(selectedDivisionId === ALL
+        ? {}
+        : { divisionId: selectedDivisionId }),
+      ...(selectedDepartmentId === ALL
+        ? {}
+        : { departmentId: selectedDepartmentId }),
+      ...(selectedEmployeeId === ALL
+        ? {}
+        : { employeeId: selectedEmployeeId }),
+      level: reportLevel,
+      cascadeType: "TARGET_ALLOCATION",
       page: 1,
-      limit: 500,
-    },
-    skip: !hasFullAccess,
-  });
-  const employees = employeesData?.employees?.items || [];
-
-  // Fetch individual employee KPI performance
-  const { data: employeeKpiData, loading: employeeKpiLoading } = useQuery(GET_EMPLOYEE_KPI_PERFORMANCE, {
-    variables: {
-      filters: {
-        employeeId: selectedEmployeeId,
-        strategicPeriodId: selectedPeriodId,
-        organizationId: user?.organizationId,
-      },
-    },
-    skip: selectedEmployeeId === "all" || !selectedPeriodId || !hasFullAccess,
-    fetchPolicy: "cache-and-network",
-  });
-
-  // Fetch department scorecard
-  const { data: departmentData, loading: departmentLoading } = useQuery(GET_DEPARTMENT_SCORECARD, {
-    variables: {
-      departmentId: selectedDepartmentId,
-      periodId: selectedPeriodId,
-      capFinalScore: false,
-    },
-    skip: selectedDepartmentId === "all" || !selectedPeriodId,
-    fetchPolicy: "cache-and-network",
-  });
-
-  // Fetch department assignments for parent weights
-  const { data: departmentAssignmentsData } = useQuery(GET_DEPARTMENT_ASSIGNMENTS, {
-    variables: {
-      departmentId: selectedDepartmentId,
-      periodId: selectedPeriodId,
-    },
-    skip: selectedDepartmentId === "all" || !selectedPeriodId,
-  });
-
-  const corporateScorecard = corporateData?.realtimeCorporateScorecard;
-  const divisionScorecard = divisionData?.realtimeDivisionScorecard;
-  const departmentScorecard = departmentData?.realtimeDepartmentScorecard;
-  const employeePerformance = employeeKpiData?.unifiedEmployeePerformance;
-
-  // Create maps for assignments
-  const divisionAssignmentMap = new Map(
-    (divisionAssignmentsData?.kpiAssignmentsDivision?.items || []).map((a: any) => [
-      a.kpi.kpiId,
-      a,
-    ])
+      limit: 200,
+    }),
+    [
+      reportLevel,
+      selectedAnnualId,
+      selectedDepartmentId,
+      selectedDivisionId,
+      selectedEmployeeId,
+      selectedQuarter,
+    ],
   );
 
-  const departmentAssignmentMap = new Map(
-    (departmentAssignmentsData?.kpiAssignmentsDepartment?.items || []).map((a: any) => [
-      a.kpi.kpiId,
-      a,
-    ])
+  const { data, loading, error } = useQuery<{
+    kpiQuarterPerformanceReport: KpiQuarterPerformanceReport;
+  }>(GET_KPI_QUARTER_PERFORMANCE_REPORT, {
+    variables: { filters: reportFilters },
+    skip: !selectedAnnualId,
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
+    notifyOnNetworkStatusChange: true,
+  });
+  const report = data?.kpiQuarterPerformanceReport;
+
+  const departments = useMemo(
+    () =>
+      filterByParent(
+        report?.availableFilters.departments || [],
+        selectedDivisionId,
+      ),
+    [report?.availableFilters.departments, selectedDivisionId],
   );
+  const employees = useMemo(() => {
+    const parentId =
+      selectedDepartmentId !== ALL
+        ? selectedDepartmentId
+        : selectedDivisionId;
+    return filterByParent(report?.availableFilters.employees || [], parentId);
+  }, [
+    report?.availableFilters.employees,
+    selectedDepartmentId,
+    selectedDivisionId,
+  ]);
 
-  const getPerformanceColor = (percentage: number) => {
-    if (percentage >= 90) return "text-emerald-600 dark:text-emerald-400";
-    if (percentage >= 70) return "text-blue-600 dark:text-blue-400";
-    if (percentage >= 50) return "text-amber-600 dark:text-amber-400";
-    return "text-rose-600 dark:text-rose-400";
-  };
+  if (periodsLoading && !globalContext) {
+    return (
+      <div className="flex h-56 items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (!globalContext || !selectedAnnualId) {
+    return (
+      <Message
+        title="Select a reporting period"
+        detail="Choose an annual period or quarter from the dashboard header to load KPI performance."
+      />
+    );
+  }
+  if (error) {
+    return (
+      <Message
+        title="KPI performance is unavailable"
+        detail={error.message}
+        warning
+      />
+    );
+  }
+  if (loading && !report) {
+    return (
+      <div className="flex h-56 items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (!report) return null;
 
-  const getPerformanceStatus = (percentage: number) => {
-    if (percentage >= 90) return { label: "Exceptional", color: "bg-emerald-100 text-emerald-700 border-emerald-200" };
-    if (percentage >= 70) return { label: "On Track", color: "bg-blue-100 text-blue-700 border-blue-200" };
-    if (percentage >= 50) return { label: "Needs Attention", color: "bg-amber-100 text-amber-700 border-amber-200" };
-    return { label: "Critical", color: "bg-rose-100 text-rose-700 border-rose-200" };
-  };
+  const summary = report.summary;
+  const hasResults = summary.finalCount + summary.provisionalCount > 0;
+  const achievement = summary.weightedAchievementRate * 100;
+  const tone = performanceTone(achievement, hasResults);
+  const selectedEntityId =
+    selectedEmployeeId !== ALL
+      ? selectedEmployeeId
+      : selectedDepartmentId !== ALL
+        ? selectedDepartmentId
+        : selectedDivisionId;
+  const title = scopeTitle(reportLevel, report, selectedEntityId);
+  const reportedKpis = report.kpiRollups.filter(
+    (item) => item.resultCount > 0,
+  );
+  const notDue = report.kpiRollups.reduce(
+    (sum, item) => sum + (item.notDueCount || 0),
+    0,
+  );
 
   const handleExport = () => {
-    const reportData = {
-      period: periods.find((p: any) => p.strategicPeriodId === selectedPeriodId)?.name,
-      corporate: corporateScorecard,
-      division: divisionScorecard,
-      department: departmentScorecard,
+    onExport?.({
+      period: report.annualStrategicPeriodName,
+      quarter:
+        selectedQuarter === ALL ? "Annual" : `Q${selectedQuarter}`,
+      scope: report.scope,
+      level: reportLevel,
+      filters: reportFilters,
+      summary: report.summary,
+      kpis: report.kpiRollups,
       generatedAt: new Date().toISOString(),
       generatedBy: user?.fullName,
-    };
-    onExport?.(reportData);
+    });
   };
-
-  // Show loading only on initial load, not when period changes
-  if (corporateLoading && !corporateScorecard) {
-    return (
-      <div className="space-y-4">
-        <div className="flex items-center justify-center h-64">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
-            <p className="text-gray-600 dark:text-gray-400">Loading KPI performance data...</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!selectedPeriodId) {
-    return (
-      <div className="space-y-6">
-        {/* Show period selector when no period is selected */}
-        <Card className="border-2 border-amber-200 dark:border-amber-900/40">
-          <CardHeader className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/20 dark:to-orange-950/20">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-amber-500 rounded-lg">
-                <AlertCircle className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <CardTitle className="text-xl">Select a Period</CardTitle>
-                <CardDescription>Choose a strategic period to view KPI performance data</CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-6">
-            <div className="space-y-4">
-              <div className="flex flex-col gap-2">
-                <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Strategic Period
-                </label>
-                <Select value={selectedPeriodId} onValueChange={setSelectedPeriodId}>
-                  <SelectTrigger className="w-full max-w-md">
-                    <SelectValue placeholder="Select a strategic period" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {periods.map((period: any) => (
-                      <SelectItem key={period.strategicPeriodId} value={period.strategicPeriodId}>
-                        {period.name} ({new Date(period.startDate).toLocaleDateString()} - {new Date(period.endDate).toLocaleDateString()})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                {periods.length === 0 
-                  ? "No strategic periods available. Please create a strategic period first."
-                  : "Select a period above to view comprehensive KPI performance analytics across all organizational levels."}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  if (!corporateScorecard) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <p className="text-gray-600 dark:text-gray-400">
-          No KPI performance data available for the selected period.
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
-      {/* Header & Filters */}
-      <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between">
-        <div className="flex flex-wrap gap-3">
-          <Select value={selectedPeriodId} onValueChange={setSelectedPeriodId}>
-            <SelectTrigger className="w-[200px]">
-              <SelectValue placeholder="Select period" />
-            </SelectTrigger>
-            <SelectContent>
-              {periods.map((period: any) => (
-                <SelectItem key={period.strategicPeriodId} value={period.strategicPeriodId}>
-                  {period.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      {/* Scope & Filter Console */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white/70 p-4 shadow-2xs backdrop-blur-md dark:border-white/[0.08] dark:bg-zinc-900/70 sm:p-5">
+        <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-center">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="flex items-center gap-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3 py-1.5 text-xs font-bold text-indigo-700 shadow-2xs dark:border-indigo-800/60 dark:bg-indigo-950/40 dark:text-indigo-300">
+              <Building2 className="h-3.5 w-3.5" />
+              {globalContext.annualPeriod.name}
+            </span>
 
-          <Select value={selectedDivisionId} onValueChange={setSelectedDivisionId}>
-            <SelectTrigger className="w-[200px]">
-              <SelectValue placeholder="All Divisions" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Divisions</SelectItem>
-              {divisions.map((div: any) => (
-                <SelectItem key={div.divisionId} value={div.divisionId}>
-                  {div.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={selectedDepartmentId}
-            onValueChange={(val) => {
-              setSelectedDepartmentId(val);
-              setSelectedEmployeeId("all"); // Reset employee when department changes
-            }}
-          >
-            <SelectTrigger className="w-[200px]">
-              <SelectValue placeholder="All Departments" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Departments</SelectItem>
-              {departments.map((dept: any) => (
-                <SelectItem key={dept.departmentId} value={dept.departmentId}>
-                  {dept.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {/* Employee Selector - Only for full access users */}
-          {hasFullAccess && (
             <Select
-              value={selectedEmployeeId}
-              onValueChange={setSelectedEmployeeId}
+              value={selectedQuarter}
+              onValueChange={setSelectedQuarterOverride}
             >
-              <SelectTrigger className="w-[200px]">
-                <SelectValue placeholder="All Employees" />
+              <SelectTrigger className="h-9 w-36 rounded-xl border border-slate-200/90 bg-white/80 px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:border-slate-300 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-200">
+                <SelectValue placeholder="All quarters" />
               </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Employees</SelectItem>
-                {employees.map((emp: any) => (
-                  <SelectItem key={emp.employeeId} value={emp.employeeId}>
-                    {emp.fullName}
+              <SelectContent className="rounded-xl border border-slate-200/80 bg-white/95 shadow-xl backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95">
+                <SelectItem value={ALL} className="rounded-lg text-xs font-medium">All quarters</SelectItem>
+                {[1, 2, 3, 4].map((quarter) => (
+                  <SelectItem key={quarter} value={String(quarter)} className="rounded-lg text-xs font-medium">
+                    Quarter {quarter}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          )}
-        </div>
 
-        <Button onClick={handleExport} variant="outline">
-          <Download className="mr-2 h-4 w-4" />
-          Export Report
-        </Button>
+            <Select
+              value={selectedDivisionId}
+              onValueChange={(value) => {
+                setSelectedDivisionId(value);
+                setSelectedDepartmentId(ALL);
+                setSelectedEmployeeId(ALL);
+              }}
+            >
+              <SelectTrigger className="h-9 w-48 rounded-xl border border-slate-200/90 bg-white/80 px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:border-slate-300 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-200">
+                <SelectValue placeholder="All divisions" />
+              </SelectTrigger>
+              <SelectContent className="rounded-xl border border-slate-200/80 bg-white/95 shadow-xl backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95">
+                <SelectItem value={ALL} className="rounded-lg text-xs font-medium">All divisions</SelectItem>
+                {report.availableFilters.divisions.map((division) => (
+                  <SelectItem key={division.id} value={division.id} className="rounded-lg text-xs font-medium">
+                    {division.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={selectedDepartmentId}
+              onValueChange={(value) => {
+                setSelectedDepartmentId(value);
+                setSelectedEmployeeId(ALL);
+              }}
+            >
+              <SelectTrigger className="h-9 w-48 rounded-xl border border-slate-200/90 bg-white/80 px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:border-slate-300 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-200">
+                <SelectValue placeholder="All departments" />
+              </SelectTrigger>
+              <SelectContent className="rounded-xl border border-slate-200/80 bg-white/95 shadow-xl backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95">
+                <SelectItem value={ALL} className="rounded-lg text-xs font-medium">All departments</SelectItem>
+                {departments.map((department) => (
+                  <SelectItem key={department.id} value={department.id} className="rounded-lg text-xs font-medium">
+                    {department.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={selectedEmployeeId}
+              onValueChange={setSelectedEmployeeId}
+            >
+              <SelectTrigger className="h-9 w-48 rounded-xl border border-slate-200/90 bg-white/80 px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:border-slate-300 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-200">
+                <SelectValue placeholder="All employees" />
+              </SelectTrigger>
+              <SelectContent className="rounded-xl border border-slate-200/80 bg-white/95 shadow-xl backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95">
+                <SelectItem value={ALL} className="rounded-lg text-xs font-medium">All employees</SelectItem>
+                {employees.map((employee) => (
+                  <SelectItem key={employee.id} value={employee.id} className="rounded-lg text-xs font-medium">
+                    {employee.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Button
+            onClick={handleExport}
+            variant="outline"
+            className="h-9 rounded-xl border-slate-200/90 text-xs font-bold shadow-2xs transition-all hover:bg-slate-50 dark:border-zinc-800"
+          >
+            <Download className="mr-2 h-3.5 w-3.5 text-slate-500" />
+            Export Scope Data
+          </Button>
+        </div>
       </div>
 
-      {/* Corporate Level Performance */}
-      {corporateScorecard && (
-        <Card className="border-2 border-blue-200 dark:border-blue-900/40 shadow-lg">
-          <CardHeader className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20 border-b border-blue-100 dark:border-blue-900/30">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-500 rounded-lg">
-                  <Building2 className="h-5 w-5 text-white" />
-                </div>
-                <div>
-                  <CardTitle className="text-xl">Corporate Level Performance</CardTitle>
-                  <CardDescription>Organization-wide KPI achievement</CardDescription>
-                </div>
+      {/* Primary Scope Performance Card */}
+      <Card className="relative overflow-hidden rounded-3xl border border-indigo-200/80 bg-white shadow-sm dark:border-indigo-500/20 dark:bg-zinc-900/90">
+        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400" />
+        <CardHeader className="border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-indigo-50/20 to-slate-50/80 p-6 dark:border-zinc-800 dark:from-zinc-900/90 dark:via-indigo-950/20 dark:to-zinc-900/90 sm:p-7">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-md shadow-indigo-600/20">
+                <Building2 className="h-5 w-5" />
               </div>
-              <Badge className={`text-lg py-1 px-4 ${getPerformanceStatus(corporateScorecard.percentageAchieved).color}`}>
-                {getPerformanceStatus(corporateScorecard.percentageAchieved).label}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-6">
-            {/* Overall Score */}
-            <div className="mb-6">
-              <div className="flex items-baseline justify-between mb-2">
-                <span className="text-sm font-medium text-gray-600 dark:text-gray-400">Overall Achievement</span>
-                <span className={`text-4xl font-bold ${getPerformanceColor(corporateScorecard.percentageAchieved)}`}>
-                  {corporateScorecard.percentageAchieved.toFixed(1)}%
-                </span>
-              </div>
-              <Progress 
-                value={corporateScorecard.percentageAchieved} 
-                className="h-3"
-              />
-              <div className="flex justify-between text-xs text-gray-500 mt-1">
-                <span>Score: {corporateScorecard.totalScore.toFixed(2)}</span>
-                <span>Max: {corporateScorecard.maxPossibleScore.toFixed(2)}</span>
+              <div>
+                <CardTitle className="text-xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">
+                  {title}
+                </CardTitle>
+                <CardDescription className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+                  Target-allocation quarter plans and calculated results
+                  {selectedQuarter === ALL
+                    ? " across the entire annual period"
+                    : ` for Quarter ${selectedQuarter}`}
+                  .
+                </CardDescription>
               </div>
             </div>
+            {summary.kpiCount > 0 && (
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${tone.badge}`}>
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                {tone.label}
+              </span>
+            )}
+          </div>
+        </CardHeader>
 
-            {/* KPI Breakdown */}
-            <div className="space-y-3">
-              <h4 className="font-semibold text-sm text-gray-700 dark:text-gray-300 flex items-center gap-2">
-                <Target className="h-4 w-4" />
-                Corporate KPIs Breakdown
-              </h4>
-              <div className="grid gap-3">
-                {corporateScorecard.kpiScores.map((kpiScore: any, index: number) => (
+        <CardContent className="space-y-7 p-6 sm:p-7">
+          {summary.kpiCount === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 p-10 text-center dark:border-zinc-800">
+              <Target className="mx-auto mb-3 h-8 w-8 text-slate-400" />
+              <p className="font-bold text-slate-800 dark:text-zinc-200">No applicable KPI plans</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+                No target-allocation KPI quarter plans exist for this level and filter selection.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Primary Score Progress */}
+              <div className="rounded-2xl border border-slate-200/70 bg-slate-50/50 p-5 dark:border-zinc-800 dark:bg-zinc-800/30">
+                <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                      Weighted Achievement
+                    </span>
+                    <p className="mt-1 text-xs font-medium text-slate-500 dark:text-zinc-400">
+                      <span className="font-bold text-slate-700 dark:text-zinc-200">{number(summary.achievedContributionWeight)}</span> of <span className="font-bold text-slate-700 dark:text-zinc-200">{number(summary.plannedContributionWeight)}</span> planned score weight
+                    </p>
+                  </div>
+                  <span className={`text-4xl font-black tracking-tight tabular-nums sm:text-5xl ${tone.text}`}>
+                    {hasResults ? `${achievement.toFixed(1)}%` : "—"}
+                  </span>
+                </div>
+                <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200/70 dark:bg-zinc-800">
                   <div
-                    key={index}
-                    className="p-4 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900/20 hover:shadow-md transition-shadow"
-                  >
-                    <div className="flex items-start justify-between mb-3">
-                      <div className="flex-1">
-                        <h5 className="font-semibold text-gray-900 dark:text-gray-100">
-                          {kpiScore.kpi.name}
-                        </h5>
-                        <div className="flex items-center gap-4 mt-1 text-xs text-gray-600 dark:text-gray-400">
-                          <span>Weight: {kpiScore.weight.toFixed(1)}%</span>
-                          <span>Target: {kpiScore.targetValue} {kpiScore.kpi.measurementUnit}</span>
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            Actual: {kpiScore.actualValue.toFixed(2)} {kpiScore.kpi.measurementUnit}
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-700"
+                    style={{
+                      width: `${hasResults ? Math.min(100, Math.max(0, achievement)) : 0}%`,
+                    }}
+                  />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+                  <span className="flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-indigo-500" />
+                    {percent(summary.resultCoverageRate)} result coverage
+                  </span>
+                  <span>
+                    {summary.pendingResultCount} pending · {summary.notDueCount || 0} not due
+                  </span>
+                </div>
+              </div>
+
+              {/* KPI Breakdown Matrix */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-zinc-100">
+                    <Target className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    Strategic KPI Breakdown
+                  </h3>
+                  <Badge variant="secondary" className="rounded-full text-xs font-semibold">
+                    {report.kpiRollups.length} KPIs
+                  </Badge>
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {report.kpiRollups.map((kpi) => {
+                    const kpiHasResults = kpi.resultCount > 0;
+                    const kpiAchievement = kpi.achievementRate * 100;
+                    const kpiTone = performanceTone(
+                      kpiAchievement,
+                      kpiHasResults,
+                    );
+                    return (
+                      <article
+                        key={kpi.kpiId}
+                        className="group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/80 dark:hover:border-zinc-700"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-bold text-slate-900 group-hover:text-indigo-600 dark:text-zinc-100 dark:group-hover:text-indigo-400">
+                              {kpi.kpiName}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+                              {kpi.objectiveTitle || "Strategic Priority KPI"}
+                            </p>
+                          </div>
+                          <span className={`text-lg font-extrabold tabular-nums ${kpiTone.text}`}>
+                            {kpiHasResults
+                              ? `${kpiAchievement.toFixed(1)}%`
+                              : "—"}
                           </span>
                         </div>
-                      </div>
-                      <span className={`text-lg font-bold ${getPerformanceColor((kpiScore.achievementRate * 100))}`}>
-                        {(kpiScore.achievementRate * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                    <Progress value={kpiScore.achievementRate * 100} className="h-2" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
-      {/* Division Level Performance */}
-      {selectedDivisionId !== "all" && divisionScorecard && (
-        <Card className="border-2 border-purple-200 dark:border-purple-900/40">
-          <CardHeader className="bg-gradient-to-r from-purple-50 to-pink-50 dark:from-purple-950/20 dark:to-pink-950/20 border-b border-purple-100 dark:border-purple-900/30">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-purple-500 rounded-lg">
-                  <Layers className="h-5 w-5 text-white" />
-                </div>
-                <div>
-                  <CardTitle className="text-xl">Division Level Performance</CardTitle>
-                  <CardDescription>
-                    {divisions.find((d: any) => d.divisionId === selectedDivisionId)?.name || "Selected Division"}
-                  </CardDescription>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <ArrowUpRight className="h-4 w-4 text-purple-500" />
-                <span className="text-xs text-gray-600 dark:text-gray-400">Contributing to Corporate</span>
-                <Badge className={`text-lg py-1 px-4 ${getPerformanceStatus(divisionScorecard.percentageAchieved).color}`}>
-                  {divisionScorecard.percentageAchieved.toFixed(1)}%
-                </Badge>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-6">
-            <div className="mb-4">
-              <Progress value={divisionScorecard.percentageAchieved} className="h-3" />
-            </div>
-            <div className="grid gap-2">
-              {divisionScorecard.kpiScores.map((kpiScore: any, index: number) => {
-                const assignment = divisionAssignmentMap.get(kpiScore.kpi.kpiId);
-                const hasParentWeight = Boolean(
-                  assignment &&
-                  (assignment as any).parentWeightAllocation !== null &&
-                  (assignment as any).parentWeightAllocation !== (assignment as any).weight
-                );
+                        <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
+                          <Metric
+                            label="Target"
+                            value={`${number(kpi.target)} ${kpiUnit(kpi)}`.trim()}
+                          />
+                          <Metric
+                            label="Actual"
+                            value={
+                              kpi.actual == null
+                                ? "Pending"
+                                : `${number(kpi.actual)} ${kpiUnit(kpi)}`.trim()
+                            }
+                          />
+                          <Metric
+                            label="Contribution"
+                            value={number(kpi.achievedContributionWeight)}
+                          />
+                        </div>
 
-                return (
-                  <div key={index} className="p-3 rounded border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/40">
-                    <div className="flex justify-between items-start mb-2">
-                      <span className="font-medium text-sm">{kpiScore.kpi.name}</span>
-                      <span className={`font-bold ${getPerformanceColor((kpiScore.achievementRate * 100))}`}>
-                        {(kpiScore.achievementRate * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                      {kpiScore.actualValue.toFixed(2)} / {kpiScore.targetValue} {kpiScore.kpi.measurementUnit}
-                    </div>
-                    {hasParentWeight && assignment ? (
-                      <div className="mt-2 flex items-center gap-2 text-xs">
-                        <Badge variant="outline" className="text-xs">
-                          {(assignment as any).weight.toFixed(1)}% Local
-                        </Badge>
-                        <ArrowUpRight className="w-3 h-3 text-purple-500" />
-                        <Badge variant="secondary" className="text-xs bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
-                          {(assignment as any).parentWeightAllocation.toFixed(1)}% to Corporate
-                        </Badge>
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-zinc-800/80 dark:text-zinc-400">
+                          <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                            {percent(kpi.resultCoverageRate)} coverage
+                          </span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-zinc-800 dark:text-zinc-400">
+                            {kpi.resultCount}/{Math.max(0, kpi.planCount - (kpi.notDueCount || 0))} results
+                          </span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
-      {/* Department Level Performance */}
-      {selectedDepartmentId !== "all" && departmentScorecard && (
-        <Card className="border-2 border-amber-200 dark:border-amber-900/40">
-          <CardHeader className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/20 dark:to-orange-950/20 border-b border-amber-100 dark:border-amber-900/30">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-amber-500 rounded-lg">
-                  <Users className="h-5 w-5 text-white" />
-                </div>
-                <div>
-                  <CardTitle className="text-xl">Department Level Performance</CardTitle>
-                  <CardDescription>
-                    {departments.find((d: any) => d.departmentId === selectedDepartmentId)?.name || "Selected Department"}
-                  </CardDescription>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <ArrowUpRight className="h-4 w-4 text-amber-500" />
-                <span className="text-xs text-gray-600 dark:text-gray-400">Contributing to Division</span>
-                <Badge className={`text-lg py-1 px-4 ${getPerformanceStatus(departmentScorecard.percentageAchieved).color}`}>
-                  {departmentScorecard.percentageAchieved.toFixed(1)}%
-                </Badge>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-6">
-            <div className="mb-4">
-              <Progress value={departmentScorecard.percentageAchieved} className="h-3" />
-            </div>
-            <div className="grid gap-2">
-              {departmentScorecard.kpiScores.map((kpiScore: any, index: number) => {
-                const assignment = departmentAssignmentMap.get(kpiScore.kpi.kpiId);
-                const hasParentWeight = Boolean(
-                  assignment &&
-                  (assignment as any).parentWeightAllocation !== null &&
-                  (assignment as any).parentWeightAllocation !== (assignment as any).weight
-                );
-
-                return (
-                  <div key={index} className="p-3 rounded border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/40">
-                    <div className="flex justify-between items-start mb-2">
-                      <span className="font-medium text-sm">{kpiScore.kpi.name}</span>
-                      <span className={`font-bold ${getPerformanceColor((kpiScore.achievementRate * 100))}`}>
-                        {(kpiScore.achievementRate * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                      {kpiScore.actualValue.toFixed(2)} / {kpiScore.targetValue} {kpiScore.kpi.measurementUnit}
-                    </div>
-                    {hasParentWeight && assignment ? (
-                      <div className="mt-2 flex items-center gap-2 text-xs">
-                        <Badge variant="outline" className="text-xs">
-                          {(assignment as any).weight.toFixed(1)}% Local
-                        </Badge>
-                        <ArrowUpRight className="w-3 h-3 text-amber-500" />
-                        <Badge variant="secondary" className="text-xs bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-                          {(assignment as any).parentWeightAllocation.toFixed(1)}% to Division
-                        </Badge>
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Individual Employee KPI Performance */}
-      {hasFullAccess && selectedEmployeeId !== "all" && employeePerformance && (
-        <Card className="border-2 border-indigo-200 dark:border-indigo-900/40 shadow-lg">
-          <CardHeader className="bg-gradient-to-r from-indigo-50 to-blue-50 dark:from-indigo-950/20 dark:to-blue-950/20 border-b border-indigo-100 dark:border-indigo-900/30">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-indigo-500 rounded-lg">
-                  <User className="h-5 w-5 text-white" />
-                </div>
-                <div>
-                  <CardTitle className="text-xl">Individual Employee Performance</CardTitle>
-                  <CardDescription>
-                    {employeePerformance.employee.fullName} • {employeePerformance.employee.title}
-                  </CardDescription>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <ArrowUpRight className="h-4 w-4 text-indigo-500" />
-                <span className="text-xs text-gray-600 dark:text-gray-400">Contributing to Department</span>
-                <Badge className={`text-lg py-1 px-4 ${getPerformanceStatus(employeePerformance.overallPercentage).color}`}>
-                  {employeePerformance.rating}
-                </Badge>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-6">
-            {/* Overall Score */}
-            <div className="mb-6">
-              <div className="flex items-baseline justify-between mb-3">
-                <span className="text-sm font-medium text-gray-600 dark:text-gray-400">
-                  Overall Performance Score
-                </span>
-                <span className={`text-4xl font-bold ${getPerformanceColor(employeePerformance.overallPercentage)}`}>
-                  {employeePerformance.overallPercentage.toFixed(1)}%
-                </span>
-              </div>
-              <Progress value={employeePerformance.overallPercentage} className="h-3 mb-2" />
-              <div className="flex justify-between text-sm text-gray-600 dark:text-gray-400">
-                <span>Score: {employeePerformance.totalScore.toFixed(2)}</span>
-                <span>Max: {employeePerformance.maxPossibleScore.toFixed(2)}</span>
-              </div>
-            </div>
-
-            {/* Performance Breakdown */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* KPI Score */}
-              <div className="p-4 rounded-lg border border-blue-200 dark:border-blue-900/30 bg-blue-50/30 dark:bg-blue-950/10">
-                <div className="flex items-center gap-2 mb-2">
-                  <Target className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                  <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">KPI Performance</span>
-                </div>
-                <div className="text-2xl font-bold text-blue-600 dark:text-blue-400 mb-2">
-                  {employeePerformance.breakdown.kpiScore.percentageAchieved.toFixed(1)}%
-                </div>
-                <Progress value={employeePerformance.breakdown.kpiScore.percentageAchieved} className="h-2 mb-1" />
-                <div className="text-xs text-gray-600 dark:text-gray-400">
-                  Weight: {employeePerformance.breakdown.kpiScore.weight}%
-                </div>
-              </div>
-
-              {/* Competency Score */}
-              <div className="p-4 rounded-lg border border-purple-200 dark:border-purple-900/30 bg-purple-50/30 dark:bg-purple-950/10">
-                <div className="flex items-center gap-2 mb-2">
-                  <Users className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                  <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Competency (360°)</span>
-                </div>
-                <div className="text-2xl font-bold text-purple-600 dark:text-purple-400 mb-2">
-                  {employeePerformance.breakdown.competencyScore.percentageAchieved.toFixed(1)}%
-                </div>
-                <Progress value={employeePerformance.breakdown.competencyScore.percentageAchieved} className="h-2 mb-1" />
-                <div className="text-xs text-gray-600 dark:text-gray-400">
-                  Weight: {employeePerformance.breakdown.competencyScore.weight}%
-                </div>
-              </div>
-
-              {/* Activity Score */}
-              <div className="p-4 rounded-lg border border-emerald-200 dark:border-emerald-900/30 bg-emerald-50/30 dark:bg-emerald-950/10">
-                <div className="flex items-center gap-2 mb-2">
-                  <Activity className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Activity Metrics</span>
-                </div>
-                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mb-2">
-                  {employeePerformance.breakdown.activityScore.percentageAchieved.toFixed(1)}%
-                </div>
-                <Progress value={employeePerformance.breakdown.activityScore.percentageAchieved} className="h-2 mb-1" />
-                <div className="text-xs text-gray-600 dark:text-gray-400">
-                  Weight: {employeePerformance.breakdown.activityScore.weight}%
-                </div>
-              </div>
-            </div>
-
-            {/* Cascade Visualization */}
-            <div className="mt-6 p-4 rounded-lg bg-gradient-to-r from-gray-50 to-gray-100 dark:from-gray-900/20 dark:to-gray-800/20 border border-gray-200 dark:border-gray-800">
-              <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-2">
-                <ChevronRight className="h-4 w-4" />
-                KPI Cascade Contribution
-              </h4>
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400">
-                  <User className="h-3 w-3" />
-                  <span>Individual Achievement</span>
-                  <ArrowUpRight className="h-3 w-3 ml-auto text-indigo-500" />
-                </div>
-                <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 pl-4">
-                  <Users className="h-3 w-3" />
-                  <span>Aggregates to Department KPIs</span>
-                  <ArrowUpRight className="h-3 w-3 ml-auto text-amber-500" />
-                </div>
-                <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 pl-8">
-                  <Layers className="h-3 w-3" />
-                  <span>Contributes to Division Goals</span>
-                  <ArrowUpRight className="h-3 w-3 ml-auto text-purple-500" />
-                </div>
-                <div className="flex items-center gap-2 text-gray-600 dark:text-gray-400 pl-12">
-                  <Building2 className="h-3 w-3" />
-                  <span>Impacts Corporate Objectives</span>
-                  <TrendingUp className="h-3 w-3 ml-auto text-blue-500" />
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Summary Insights */}
-      {corporateScorecard && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Performance Insights</CardTitle>
-            <CardDescription>Key takeaways from current performance data</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/30">
-                <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Total KPIs</div>
-                <div className="text-3xl font-bold text-blue-600 dark:text-blue-400">
-                  {corporateScorecard.kpiScores.length}
-                </div>
-              </div>
-              <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/30">
-                <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">On Target (&gt;70%)</div>
-                <div className="text-3xl font-bold text-emerald-600 dark:text-emerald-400">
-                  {corporateScorecard.kpiScores.filter((k: any) => (k.achievementRate * 100) >= 70).length}
-                </div>
-              </div>
-              <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30">
-                <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">Needs Attention (&lt;70%)</div>
-                <div className="text-3xl font-bold text-amber-600 dark:text-amber-400">
-                  {corporateScorecard.kpiScores.filter((k: any) => (k.achievementRate * 100) < 70).length}
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {/* Performance Insights */}
+      <Card className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-white/[0.08] dark:bg-zinc-900/90 sm:p-7">
+        <CardHeader className="p-0 pb-5">
+          <CardTitle className="text-base font-bold text-slate-900 dark:text-zinc-100">
+            Performance Insights & Health Check
+          </CardTitle>
+          <CardDescription className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">
+            Support relationships remain visible in the Support tab and are not mixed into the direct target-allocation score.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 p-0 sm:grid-cols-2 xl:grid-cols-5">
+          <Insight label="Applicable KPIs" value={summary.kpiCount} />
+          <Insight label="KPIs with results" value={reportedKpis.length} />
+          <Insight
+            label="On track (>90%)"
+            value={reportedKpis.filter((kpi) => kpi.achievementRate > 0.9).length}
+            positive
+          />
+          <Insight
+            label="Needs attention (<75%)"
+            value={reportedKpis.filter((kpi) => kpi.achievementRate < 0.75).length}
+          />
+          <Insight label="Quarter plans not due" value={notDue} />
+        </CardContent>
+      </Card>
     </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 dark:border-zinc-800/60 dark:bg-zinc-800/40">
+      <p className="text-[10px] font-semibold tracking-wide text-slate-400 uppercase dark:text-zinc-500">
+        {label}
+      </p>
+      <p className="mt-0.5 truncate text-xs font-bold tabular-nums text-slate-800 dark:text-zinc-200" title={value}>
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function Insight({
+  label,
+  value,
+  positive = false,
+}: {
+  label: string;
+  value: number;
+  positive?: boolean;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 transition-all hover:bg-slate-50 dark:border-zinc-800 dark:bg-zinc-800/30 dark:hover:bg-zinc-800/50">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-slate-500 dark:text-zinc-400">{label}</p>
+        {positive && <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
+      </div>
+      <p className="mt-2 text-2xl font-black tabular-nums text-slate-900 dark:text-zinc-100">{value}</p>
+    </div>
+  );
+}
+
+function Message({
+  title,
+  detail,
+  warning = false,
+}: {
+  title: string;
+  detail: string;
+  warning?: boolean;
+}) {
+  return (
+    <Card className="rounded-3xl border border-dashed border-slate-300 bg-white/60 p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/60">
+      <CardContent className="flex items-start gap-3.5 p-0">
+        {warning && (
+          <AlertCircle className="mt-0.5 h-5 w-5 text-amber-600 shrink-0" />
+        )}
+        <div>
+          <p className="text-sm font-bold text-slate-900 dark:text-zinc-100">{title}</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{detail}</p>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

@@ -23,6 +23,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { format } from "date-fns";
+import {
+  canReviewLogbookOwner,
+  type LogbookReviewDepartment as ReviewDepartment,
+  type LogbookReviewUser as ReviewEmployee,
+} from "@/lib/logbook/review-hierarchy";
+import type { LogbookApprovalAchievementEntry } from "@/types/logbook";
 
 /**
  * Logbook Approvals Page
@@ -47,84 +53,17 @@ const GET_LOGBOOK_REVIEW_DEPARTMENTS = gql`
   }
 `;
 
-type ReviewDepartment = {
-  departmentId?: string;
-  head?: { employeeId?: string | null } | null;
-  division?: {
-    divisionId?: string;
-    head?: { employeeId?: string | null } | null;
-  } | null;
-};
 
-type ReviewEmployee = {
-  employeeId?: string;
-  role?: string | null;
-  departments?: ReviewDepartment[] | null;
-};
-
-type ReviewLogbookEntry = {
-  logbookEntryId: string;
+type ReviewLogbookEntry = LogbookApprovalAchievementEntry & {
   entryDate: string;
-  activityDescription?: string | null;
   entryStatus?: string | null;
-  kpiCompletionPercent?: number | null;
   owner?:
     | (ReviewEmployee & { fullName?: string | null; title?: string | null })
     | null;
 };
 
-const MANAGEMENT_ROLES = new Set([
-  "MANAGER",
-  "DIRECTOR",
-  "ADMIN",
-  "SUPER_ADMIN",
-]);
-
 const normalizeStatus = (status?: string | null) =>
   String(status || "").toUpperCase();
-
-const canReviewEntry = (
-  entry: ReviewLogbookEntry,
-  currentUser: ReviewEmployee | null | undefined,
-  departments: ReviewDepartment[] = [],
-) => {
-  const owner = entry?.owner;
-  if (!owner || !currentUser || owner.employeeId === currentUser.employeeId) {
-    return false;
-  }
-
-  const currentUserRole = String(currentUser.role || "").toUpperCase();
-  const ownerRole = String(owner.role || "").toUpperCase();
-
-  // CEO/Super Admin/Admin approve division manager/director logbooks.
-  if (["SUPER_ADMIN", "ADMIN"].includes(currentUserRole)) {
-    return ownerRole === "DIRECTOR";
-  }
-
-  // Division manager/director approves department managers heading departments under their division.
-  if (currentUserRole === "DIRECTOR") {
-    return (
-      ownerRole === "MANAGER" &&
-      departments.some(
-        (department) =>
-          department.head?.employeeId === owner.employeeId &&
-          department.division?.head?.employeeId === currentUser.employeeId,
-      )
-    );
-  }
-
-  // Department manager approves non-management employees in departments they head.
-  if (currentUserRole === "MANAGER") {
-    return (
-      !MANAGEMENT_ROLES.has(ownerRole) &&
-      owner.departments?.some(
-        (department) => department.head?.employeeId === currentUser.employeeId,
-      )
-    );
-  }
-
-  return false;
-};
 
 export default function LogbookApprovalsPage() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -147,9 +86,11 @@ export default function LogbookApprovalsPage() {
   const { data, loading, refetch } = useQuery(GET_LOGBOOK_ENTRIES, {
     variables: {
       entryStatus: statusFilter !== "ALL" ? statusFilter : undefined,
+      approverUserId: currentUser?.employeeId,
       limit: 100,
       page: 1,
     },
+    skip: !currentUser?.employeeId,
   });
 
   const entries = useMemo<ReviewLogbookEntry[]>(
@@ -160,7 +101,7 @@ export default function LogbookApprovalsPage() {
   const approvableEntries = useMemo(
     () =>
       entries.filter((entry) =>
-        canReviewEntry(entry, currentUser, departments),
+        canReviewLogbookOwner(entry.owner, currentUser, departments),
       ),
     [entries, currentUser, departments],
   );
@@ -314,9 +255,19 @@ export default function LogbookApprovalsPage() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <p className="text-sm text-gray-900 dark:text-gray-100 max-w-md truncate">
-                      {entry.activityDescription}
-                    </p>
+                    <div>
+                      <p className="text-sm text-gray-900 dark:text-gray-100 max-w-md truncate">
+                        {entry.activityDescription}
+                      </p>
+                      {entry.linkedKpi?.name && (
+                        <p className="text-xs text-blue-600 dark:text-blue-400 mt-1 flex items-center gap-1">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                            <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
+                          </svg>
+                          <span>KPI: {entry.linkedKpi.name}</span>
+                        </p>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>
                     {entry.kpiCompletionPercent ? (
@@ -344,6 +295,8 @@ export default function LogbookApprovalsPage() {
                     <LogbookApprovalActions
                       logbookEntryId={entry.logbookEntryId}
                       activityDescription={entry.activityDescription || ""}
+                      linkedKpiName={entry.linkedKpi?.name}
+                      achievementDetails={entry}
                       currentStatus={entry.entryStatus || ""}
                       onSuccess={() => refetch()}
                     />

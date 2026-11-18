@@ -7,22 +7,27 @@ import { Button } from "@/components/ui/button";
 import {
   PencilIcon,
   TrashIcon,
-  FileIcon,
   LockIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   CalendarIcon,
+  AlertTriangleIcon,
+  SendIcon,
 } from "lucide-react";
 import { useMutation } from "@apollo/client";
 import { REMOVE_CHECKINOUT_TASK } from "@/lib/graphql/mutations/checkins";
 import { toast } from "sonner";
+import { AttachmentTrigger } from "@/components/files/AttachmentTrigger";
+import { removeCheckinTask } from "./checkin-cache";
 import {
   getTaskBorderStyle,
   getTaskCategory,
   getTaskColors,
 } from "@/utils/task-colors";
 import {
+  getLatestPlanningRejection,
   getSubmissionStatusMeta,
+  type TaskPlanningReview,
   type TaskSubmissionStatus,
 } from "./weekly-submission";
 
@@ -47,6 +52,13 @@ interface Task {
   createdAt: string;
   isMidWeekTask?: boolean;
   submissionStatus?: TaskSubmissionStatus;
+  logbookStatus?: string | null;
+  sessionId?: string | null;
+  planningRevision?: number;
+  planningReviewHistory?: TaskPlanningReview[];
+  carryoverGeneration?: number;
+  isCarryoverOverdue?: boolean;
+  carryoverEscalatedAt?: string | null;
 }
 
 interface CheckInTableCardProps {
@@ -57,6 +69,8 @@ interface CheckInTableCardProps {
   isSelectionEnabled?: boolean;
   isSelected?: boolean;
   onSelectionChange?: (taskId: string, selected: boolean) => void;
+  onSubmitForApproval?: (taskId: string) => void | Promise<void>;
+  submittingTaskForApproval?: boolean;
 }
 
 const TASK_TYPE_LABELS: Record<string, string> = {
@@ -81,16 +95,16 @@ const STATUS_COLORS: Record<string, string> = {
 export function CheckInTableCard({
   task,
   isEditable,
-  onRefetch,
   onEditTask,
   isSelectionEnabled = false,
   isSelected = false,
   onSelectionChange,
+  onRefetch,
+  onSubmitForApproval,
+  submittingTaskForApproval = false,
 }: CheckInTableCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [deleteCheckin, { loading }] = useMutation(REMOVE_CHECKINOUT_TASK, {
-    refetchQueries: ["GetCheckinoutSessions", "GetCheckinoutTasks"],
-  });
+  const [deleteCheckin, { loading }] = useMutation(REMOVE_CHECKINOUT_TASK);
 
   // Get color configuration for this task type
   const taskColors = getTaskColors(task.taskType);
@@ -98,11 +112,35 @@ export function CheckInTableCard({
   const borderStyle = getTaskBorderStyle(task.taskType);
   const submissionStatus = getSubmissionStatusMeta(task.submissionStatus);
   const canSelect =
-    isSelectionEnabled && task.submissionStatus === "DRAFT";
+    isSelectionEnabled &&
+    task.submissionStatus === "DRAFT" &&
+    !task.isMidWeekTask;
+  const latestRejection = getLatestPlanningRejection(task.planningReviewHistory);
+  const canSubmitIndividually =
+    (task.submissionStatus === "DRAFT" &&
+      (Boolean(task.isMidWeekTask) || Boolean(latestRejection))) ||
+    task.submissionStatus === "PERSONAL_TODO";
+  const planningIsLocked = task.submissionStatus === "PENDING_APPROVAL";
+  const isOverdueFulfilled =
+    task.taskType === "KPI_FULFILLED" &&
+    task.logbookStatus?.toUpperCase() === "OVERDUE";
+  const isRejectedFulfilled =
+    task.taskType === "KPI_FULFILLED" &&
+    task.logbookStatus?.toUpperCase() === "REJECTED";
 
   // Determine objective status based on task flags
   const getObjectiveStatus = () => {
-    if (task.taskType === "KPI_FULFILLED" || task.isKpiMet) {
+    if (isRejectedFulfilled) {
+      return {
+        label: "Achievement rejected",
+        color: "text-red-700 bg-red-50 dark:bg-red-900/20",
+      };
+    } else if (isOverdueFulfilled) {
+      return {
+        label: "Achievement overdue",
+        color: "text-red-700 bg-red-50 dark:bg-red-900/20",
+      };
+    } else if (task.taskType === "KPI_FULFILLED" || task.isKpiMet) {
       return {
         label: "KPI Fulfilled",
         color: "text-green-600 bg-green-50 dark:bg-green-900/20",
@@ -152,12 +190,26 @@ export function CheckInTableCard({
     try {
       await deleteCheckin({
         variables: { checkinoutTaskId: task.id },
+        update: (cache) => {
+          if (task.sessionId) {
+            removeCheckinTask(cache, task.sessionId, task.id);
+          }
+        },
       });
       toast.success("Task deleted successfully");
-      onRefetch();
+      onRefetch?.();
     } catch (error: any) {
-      toast.error(error.message || "Failed to delete task");
-      console.error(error);
+      const errStr = error?.message?.toLowerCase() || "";
+      if (
+        errStr.includes("not found") ||
+        errStr.includes("cannot return null for non-nullable field")
+      ) {
+        toast.success("Task deleted successfully");
+        onRefetch?.();
+      } else {
+        toast.error(error.message || "Failed to delete task");
+        console.error(error);
+      }
     }
   };
 
@@ -174,11 +226,10 @@ export function CheckInTableCard({
 
   return (
     <div
-      className={`rounded-lg border ${borderStyle} ${
-        !isEditable
+      className={`rounded-lg border ${borderStyle} ${!isEditable
           ? "border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/50 opacity-75"
           : `${taskColors.background} ${taskColors.border}`
-      } overflow-hidden shadow-sm hover:shadow-md transition-shadow`}
+        } overflow-hidden shadow-sm hover:shadow-md transition-shadow`}
     >
       {/* Card Header */}
       <div className="p-4">
@@ -218,6 +269,24 @@ export function CheckInTableCard({
               <span className="text-xs text-gray-500 dark:text-gray-400">
                 {submissionStatus.description}
               </span>
+              {(task.planningRevision ?? 0) > 0 && (
+                <Badge variant="outline">Revision {task.planningRevision}</Badge>
+              )}
+              {(task.carryoverGeneration ?? 0) > 0 && (
+                <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300">
+                  Carryover Week {Math.min((task.carryoverGeneration ?? 0) + 1, 2)} of 2
+                </Badge>
+              )}
+              {(task.isCarryoverOverdue || task.carryoverEscalatedAt) && (
+                <Badge className="gap-1 bg-red-600 text-white">
+                  <AlertTriangleIcon className="h-3 w-3" /> Critical carryover overdue
+                </Badge>
+              )}
+              {latestRejection && task.submissionStatus === "DRAFT" && (
+                <p className="basis-full text-xs font-medium text-red-700 dark:text-red-300">
+                  Revision {latestRejection.revision} rejected: {latestRejection.rejectionReason}
+                </p>
+              )}
             </div>
             {task.linkedKpiName || task.linkedInitiativeName ? (
               <span className="text-sm font-medium text-gray-900 dark:text-white">
@@ -231,9 +300,9 @@ export function CheckInTableCard({
           </div>
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             onClick={() => setIsExpanded(!isExpanded)}
-            className="ml-2"
+            className="ml-2 h-9 w-9 min-h-9 min-w-9 shrink-0 touch-manipulation"
             aria-label={isExpanded ? "Collapse task details" : "Expand task details"}
           >
             {isExpanded ? (
@@ -252,6 +321,11 @@ export function CheckInTableCard({
             >
               {objectiveStatus.label}
             </span>
+            {isOverdueFulfilled && (
+              <Badge className="bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300">
+                Action required: logbook overdue
+              </Badge>
+            )}
           </div>
           <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
             <CalendarIcon className="w-4 h-4" />
@@ -269,16 +343,13 @@ export function CheckInTableCard({
                 ? task.checkoutStatus.replace("_", " ")
                 : "Unknown"}
               {task.checkoutStatus === "DONE" &&
-              task.requiresApproval &&
-              !task.approvedAt
+                task.requiresApproval &&
+                !task.approvedAt
                 ? " (Pending)"
                 : ""}
             </Badge>
             {task.attachment && (
-              <div className="flex items-center gap-1 text-[#3838EC] text-xs">
-                <FileIcon className="w-3 h-3" />
-                <span>Attached</span>
-              </div>
+              <AttachmentTrigger url={task.attachment} />
             )}
           </div>
         </div>
@@ -358,12 +429,28 @@ export function CheckInTableCard({
 
           {/* Actions */}
           {isEditable ? (
-            <div className="flex items-center gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              {canSubmitIndividually && onSubmitForApproval && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onSubmitForApproval(task.id)}
+                  disabled={submittingTaskForApproval || loading}
+                  className="flex-1 gap-2 border-blue-600 text-blue-700 hover:bg-blue-50"
+                  title={
+                    task.submissionStatus === "PERSONAL_TODO"
+                      ? "Submit this personal to-do for planning approval"
+                      : "Submit this revised or midweek draft for planning approval"
+                  }
+                >
+                  <SendIcon className="w-4 h-4" /> Submit for approval
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleEdit}
-                disabled={loading}
+                disabled={loading || planningIsLocked}
                 className="flex-1 text-[#3838EC] border-[#3838EC] hover:bg-[#ECECFF]"
               >
                 <PencilIcon className="w-4 h-4 mr-2" />
@@ -373,7 +460,12 @@ export function CheckInTableCard({
                 variant="outline"
                 size="sm"
                 onClick={handleDelete}
-                disabled={loading}
+                disabled={
+                  loading ||
+                  planningIsLocked ||
+                  task.submissionStatus === "APPROVED" ||
+                  task.submissionStatus === "SUBMITTED"
+                }
                 className="flex-1 text-red-600 border-red-600 hover:bg-red-50"
               >
                 <TrashIcon className="w-4 h-4 mr-2" />

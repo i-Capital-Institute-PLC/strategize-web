@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { useQuery } from "@apollo/client";
+import { useEffect, useMemo } from "react";
+import { NetworkStatus, useQuery } from "@apollo/client";
 import {
   GET_OBJECTIVES,
   GET_OBJECTIVE,
@@ -11,66 +11,95 @@ import {
   GetObjectiveResponse,
 } from "@/types/graphql";
 import { useCacheStore } from "@/stores/cacheStore";
-import { useAuthStore } from "@/stores/authStore";
+import { useAuthStore } from "@/stores";
+import {
+  isPersonalObjectiveAssignment,
+  usesPersonalObjectiveScope,
+} from "@/lib/objectives/personalObjectiveScope";
 
-export const useObjectives = (variables: ObjectivesQueryVariables = {}) => {
+export const useObjectives = (
+  variables: ObjectivesQueryVariables = {},
+  options: { skip?: boolean } = {},
+) => {
+  const user = useAuthStore((state) => state.user);
+  const personalOnly = usesPersonalObjectiveScope(user?.role);
   const queryVariables = {
     page: 1,
     limit: 10,
     ...variables,
+    ...(personalOnly
+      ? { assigneeId: user?.employeeId, organizationId: user?.organizationId }
+      : {}),
   };
 
-  const { data, loading, error, refetch } = useQuery<
+  const { data, loading, error, refetch, networkStatus } = useQuery<
     GetObjectivesResponse,
     ObjectivesQueryVariables
   >(GET_OBJECTIVES, {
     variables: queryVariables,
+    skip: !user?.employeeId || Boolean(options.skip),
     fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
     notifyOnNetworkStatusChange: true,
+    // Keep showing cached rows while a background refresh runs.
+    returnPartialData: true,
   });
 
-  const objectivesInvalidatedAt = useCacheStore(
-    (state) => state.invalidationTimestamps.objectives
+  const objectivesRefetchPending = useCacheStore((state) =>
+    state.pendingRefetches.has("objectives"),
   );
   const markRefetched = useCacheStore((state) => state.markRefetched);
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const userId = useAuthStore((state) => state.user?.employeeId);
 
   useEffect(() => {
-    if (objectivesInvalidatedAt > 0) {
-      refetch().finally(() => markRefetched("objectives"));
-    }
-  }, [objectivesInvalidatedAt, refetch, markRefetched]);
+    if (!objectivesRefetchPending || !user?.employeeId) return;
 
-  useEffect(() => {
-    if (isAuthenticated && userId) {
-      refetch();
-    }
-  }, [isAuthenticated, userId, refetch]);
+    void refetch().then(
+      () => markRefetched("objectives"),
+      () => undefined,
+    );
+  }, [objectivesRefetchPending, refetch, markRefetched, user?.employeeId]);
+
+  const visibleObjectives = useMemo(() => {
+    const rows = data?.objectives?.items || [];
+    return personalOnly
+      ? rows.filter((objective) => isPersonalObjectiveAssignment(objective, user?.employeeId))
+      : rows;
+  }, [data?.objectives?.items, personalOnly, user?.employeeId]);
+
+  const hasCachedData = Boolean(data?.objectives?.items?.length);
+  const isInitialLoading =
+    loading &&
+    !hasCachedData &&
+    networkStatus === NetworkStatus.loading;
 
   return {
-    objectives: data?.objectives?.items || [],
+    objectives: visibleObjectives,
     meta: data?.objectives?.meta,
-    loading,
+    loading: isInitialLoading,
+    refreshing:
+      networkStatus === NetworkStatus.refetch ||
+      networkStatus === NetworkStatus.setVariables,
     error,
     refetch,
   };
 };
 
 export const useObjective = (variables: ObjectiveQueryVariables) => {
-  const { data, loading, error, refetch } = useQuery<
+  const { data, loading, error, refetch, networkStatus } = useQuery<
     GetObjectiveResponse,
     ObjectiveQueryVariables
   >(GET_OBJECTIVE, {
     variables,
-    fetchPolicy: "cache-and-network",
-    // Skip query if objectiveId is empty or undefined
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-first",
     skip: !variables.objectiveId,
+    notifyOnNetworkStatusChange: true,
+    returnPartialData: true,
   });
 
   return {
     objective: data?.objective,
-    loading,
+    loading: loading && !data?.objective && networkStatus === NetworkStatus.loading,
     error,
     refetch,
   };

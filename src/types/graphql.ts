@@ -1,5 +1,6 @@
 // GraphQL Enums
 export const EmployeeRole = {
+  CEO: "CEO",
   NORMAL: "NORMAL",
   COORDINATOR: "COORDINATOR",
   MANAGER: "MANAGER",
@@ -13,6 +14,7 @@ export type EmployeeRole = (typeof EmployeeRole)[keyof typeof EmployeeRole];
 
 // Role hierarchy for display and permissions
 export const ROLE_HIERARCHY = [
+  "CEO",
   "NORMAL",
   "COORDINATOR",
   "MANAGER",
@@ -24,6 +26,7 @@ export const ROLE_HIERARCHY = [
 
 // Human-readable role labels
 export const ROLE_LABELS: Record<EmployeeRole, string> = {
+  CEO: "CEO",
   NORMAL: "Employee",
   COORDINATOR: "Coordinator",
   MANAGER: "Manager",
@@ -55,6 +58,7 @@ export interface CreateEmployeeInput {
 }
 
 export interface UpdateEmployeeInput {
+  managerId?: string | null;
   employeeId: string;
   email?: string;
   fullName?: string;
@@ -109,6 +113,8 @@ export interface UpdateDepartmentInput {
 
 // GraphQL Response Types
 export interface Employee {
+  managerId?: string | null;
+  manager?: { employeeId: string; fullName: string } | null;
   employeeId: string;
   organizationId?: string;
   email: string;
@@ -318,7 +324,7 @@ export interface PaginatedStrategicPeriods {
 
 // Objective Types
 export type ObjectiveType =
-  "CORPORATE" | "DIVISION" | "DEPARTMENT" | "PERSONNEL";
+  "CORPORATE" | "DIVISION" | "DEPARTMENT" | "UNIT" | "PERSONNEL";
 export type ObjectiveStatus =
   "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
 
@@ -441,6 +447,20 @@ export interface PaginatedObjectives {
 export type KpiWeightType = "NUMBER" | "PERCENT";
 export type KpiUnitType =
   "NUMBER" | "PERCENT" | "CURRENCY" | "HOUR" | "RATIO" | "COUNT";
+export type KpiFrequency =
+  | "WEEKLY"
+  | "MONTHLY"
+  | "QUARTERLY"
+  | "SEMI_ANNUAL"
+  | "ANNUAL";
+export type KpiMeasurementUnit =
+  | "PERCENTAGE"
+  | "NUMBER"
+  | "CURRENCY"
+  | "BOOLEAN"
+  | "RATING"
+  | "HOUR"
+  | "CUSTOM";
 export type KpiQuarterlyAggregationMethod = "AVERAGE" | "SUM";
 export type KpiStatus = "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
 export type KpiTargetStatus =
@@ -576,6 +596,7 @@ export type KpiCalculationType =
 export type KpiCarryPolicy = "ADDITIVE" | "NONE";
 export type KpiQuarterReportScope =
   "SELF" | "DEPARTMENT" | "DIVISION" | "ORGANIZATION";
+export type ObjectiveCascadeType = "TARGET_ALLOCATION" | "SUPPORT";
 
 export interface KpiQuarterReportFilterOption {
   id: string;
@@ -592,11 +613,16 @@ export interface KpiQuarterReportSummary {
   effectiveTarget: number;
   actual: number;
   averageAchievementRate: number;
+  weightedAchievementRate: number;
+  plannedContributionWeight: number;
+  achievedContributionWeight: number;
+  resultCoverageRate: number;
   annualContribution: number;
   carryOut: number;
   finalCount: number;
   provisionalCount: number;
   pendingResultCount: number;
+  notDueCount?: number;
 }
 
 export interface KpiQuarterReportQuarterSummary extends KpiQuarterReportSummary {
@@ -609,11 +635,62 @@ export interface KpiQuarterReportRollup extends KpiQuarterReportSummary {
   entityName: string;
 }
 
+export interface KpiQuarterReportKpiRollup {
+  kpiId: string;
+  kpiName: string;
+  objectiveId?: string | null;
+  objectiveTitle?: string | null;
+  objectiveWeight?: number | null;
+  cascadeType?: ObjectiveCascadeType | null;
+  parentKpiId?: string | null;
+  measurementUnit: KpiMeasurementUnit;
+  unitType?: KpiUnitType | null;
+  customUnitLabel?: string | null;
+  quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod | null;
+  calculationType: KpiCalculationType;
+  annualTarget: number;
+  weight: number;
+  target: number;
+  actual?: number | null;
+  achievementRate: number;
+  plannedContributionWeight: number;
+  achievedContributionWeight: number;
+  resultCoverageRate: number;
+  planCount: number;
+  resultCount: number;
+  notDueCount?: number;
+}
+
+export interface KpiQuarterReportKpiQuarterRollup
+  extends KpiQuarterReportKpiRollup {
+  quarterNumber: number;
+}
+
+export interface KpiQuarterReportEntityQuarterRollup
+  extends KpiQuarterReportRollup {
+  quarterNumber: number;
+}
+
+export interface KpiQuarterReportEntityKpiRollup
+  extends KpiQuarterReportKpiQuarterRollup {
+  level: ScorecardLevel;
+  entityId: string;
+  entityName: string;
+  divisionId?: string | null;
+  divisionName?: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
+}
+
 export interface KpiQuarterReportRow {
   kpiQuarterPlanId: string;
   kpiId: string;
   kpiName: string;
+  objectiveId?: string | null;
   objectiveTitle?: string | null;
+  objectiveWeight?: number | null;
+  cascadeType?: ObjectiveCascadeType | null;
+  parentKpiId?: string | null;
   level: ScorecardLevel;
   entityId: string;
   entityName: string;
@@ -632,6 +709,8 @@ export interface KpiQuarterReportRow {
   customUnitLabel?: string | null;
   annualTarget: number;
   weight: number;
+  quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod | null;
+  plannedContributionWeight: number;
   quarterNumber: number;
   timeline: string;
   originalTarget: number;
@@ -645,6 +724,7 @@ export interface KpiQuarterReportRow {
   teamCarryIn?: number | null;
   teamEffectiveTarget?: number | null;
   planStatus: KpiQuarterPlanStatus;
+  isNotDue?: boolean;
   directActual?: number | null;
   directAchievementRate?: number | null;
   aggregateActual?: number | null;
@@ -692,6 +772,10 @@ export interface KpiQuarterPerformanceReport {
   summary: KpiQuarterReportSummary;
   quarterSummaries: KpiQuarterReportQuarterSummary[];
   rollups: KpiQuarterReportRollup[];
+  kpiRollups: KpiQuarterReportKpiRollup[];
+  entityQuarterRollups: KpiQuarterReportEntityQuarterRollup[];
+  kpiQuarterRollups: KpiQuarterReportKpiQuarterRollup[];
+  entityKpiRollups: KpiQuarterReportEntityKpiRollup[];
   rows: KpiQuarterReportRow[];
   totalItems: number;
   currentPage: number;
@@ -701,6 +785,7 @@ export interface KpiQuarterPerformanceReport {
 
 export interface Kpi {
   kpiId: string;
+  organizationId?: string;
   name: string;
   baseline: number; // Float in GraphQL schema
   weight: number; // Float in GraphQL schema - accepts decimal values
@@ -756,8 +841,8 @@ export interface CreateKpiInput {
   targets?: KpiTargetInput[];
   strategicObjectiveId: string; // Backend uses strategicObjectiveId not objectiveId
   parentId?: string;
-  frequency: string; // KpiFrequency: DAILY, WEEKLY, MONTHLY, QUARTERLY, ANNUALLY
-  measurementUnit: string; // KpiMeasurementUnit: NUMBER, PERCENTAGE, CURRENCY, etc.
+  frequency: KpiFrequency;
+  measurementUnit: KpiMeasurementUnit;
   organizationId: string; // Required by backend
   targetValue: number; // Required by backend
   description?: string;
@@ -786,8 +871,8 @@ export interface CreateSupportKpiInput {
   objectiveId: string;
   name: string;
   description?: string;
-  measurementUnit: string;
-  frequency: string;
+  measurementUnit: KpiMeasurementUnit;
+  frequency: KpiFrequency;
   baselineValue?: number;
   baseline?: number;
   targetValue: number;
@@ -953,7 +1038,7 @@ export interface CascadeObjectiveV2MutationVariables {
     objectiveId: string;
     assignerId: string;
     recipients: Array<{
-      assigneeType: "DIVISION" | "DEPARTMENT" | "PERSONNEL";
+      assigneeType: "DIVISION" | "DEPARTMENT" | "UNIT" | "PERSONNEL";
       assigneeId: string;
       kpiAllocations: Array<{
         kpiId: string;

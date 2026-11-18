@@ -1,0 +1,36 @@
+.dashboard {
+  --muted-foreground: #586478;
+  min-width: 0;
+}
+
+:global(.dark) .dashboard {
+  --muted-foreground: #a9b4c7;
+}
+
+.sections {
+  display: flex;
+  width: 100%;
+  height: auto;
+  gap: 4px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.sections::-webkit-scrollbar {
+  display: none;
+}
+
+.sections button {
+  flex-shrink: 0;
+  height: auto;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+@media (min-width: 640px) {
+  .sections {
+    display: inline-flex;
+    width: fit-content;
+  }
+}

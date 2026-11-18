@@ -43,6 +43,7 @@
     "@radix-ui/react-tooltip": "^1.2.8",
     "@tanstack/react-table": "^8.21.3",
     "apollo-upload-client": "^18.0.1",
+    "apollo3-cache-persist": "^0.15.0",
     "chart.js": "^4.5.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -102,14 +103,11 @@
     "vitest": "^4.0.16"
   },
   "packageManager": "pnpm@11.7.0+sha512.19cc852c120c7125760f2443ee6be0ca5b40f9f50598de1a09a1f177503e010e57c23c77646e01e761de59bf874fb22a3398c33ab9691fc13eb946b6f0f4d620",
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "@tailwindcss/oxide",
-      "sharp",
-      "unrs-resolver"
-    ],
-    "ignoredBuiltDependencies": [
-      "esbuild"
-    ]
+  "allowScripts": {
+    "core-js": true,
+    "sharp": true,
+    "unrs-resolver": true,
+    "@tailwindcss/oxide": true,
+    "esbuild": true
   }
 }

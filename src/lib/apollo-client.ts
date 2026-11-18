@@ -13,10 +13,12 @@ import {
   refreshAccessToken,
 } from "@/lib/auth-utils";
 import { apolloLogger } from "@/lib/logger";
+import { isExpectedGraphqlBusinessError } from "@/lib/graphql/error-classification";
+import { paginatedResultPolicies } from "@/lib/graphql/paginatedResultPolicies";
 
+// Browser requests stay on the current web origin. The Next.js route proxies
+// them to the API, avoiding stale LAN addresses and browser CORS preflights.
 const httpLink = createHttpLink({
-  // Browser requests stay on the current web origin. The Next.js route proxies
-  // them to the API, avoiding stale LAN addresses and browser CORS preflights.
   uri: "/api/graphql",
 });
 
@@ -73,6 +75,14 @@ const errorLink = onError(({ graphQLErrors, networkError, operation, response })
       }
 
       const operationName = operation.operationName || "UnknownOperation";
+      if (isExpectedGraphqlBusinessError(err.message)) {
+        apolloLogger.warn(
+          `[GraphQL validation]: Operation: ${operationName}, Message: ${err.message}`,
+          { operation: operationName },
+        );
+        continue;
+      }
+
       apolloLogger.error(
         `[GraphQL error]: Operation: ${operationName}, Message: ${err.message}, Path: ${err.path?.join(".")}`,
         { operation: operationName },
@@ -116,41 +126,153 @@ const apolloClient = new ApolloClient({
   link: from([errorLink, authLink, httpLink]),
   cache: new InMemoryCache({
     typePolicies: {
-      Query: {
+      Employee: { keyFields: ["employeeId"] },
+      Department: { keyFields: ["departmentId"] },
+      Division: { keyFields: ["divisionId"] },
+      Objective: { keyFields: ["objectiveId"] },
+      Initiative: { keyFields: ["initiativeId"] },
+      Activity: { keyFields: ["activityId"] },
+      Submission: { keyFields: ["submissionId"] },
+      Position: { keyFields: ["positionId"] },
+      Team: { keyFields: ["teamId"] },
+      Notification: { keyFields: ["notificationId"] },
+      LogbookEntry: { keyFields: ["logbookEntryId"] },
+      StrategicPeriod: { keyFields: ["strategicPeriodId"] },
+      KpiUpdate: { keyFields: ["kpiUpdateId"] },
+      KpiQuarterPlan: { keyFields: ["kpiQuarterPlanId"] },
+      KpiQuarterResult: { keyFields: ["kpiQuarterResultId"] },
+      CheckinoutTask: { keyFields: ["checkinoutTaskId"] },
+      CheckinoutSchedule: { keyFields: ["scheduleId"] },
+      CheckinoutScheduleWeek: { keyFields: ["scheduleWeekId"] },
+      CheckinoutScheduleWeekCoverage: {
+        keyFields: ["scheduleWeekCoverageId"],
+      },
+      ...paginatedResultPolicies,
+      // KPI with all nested relationships properly merged
+      Kpi: {
+        keyFields: ["kpiId"],
         fields: {
-          // Merge paginated results properly
-          objectives: {
-            keyArgs: ["search", "assigneeId", "organizationId"],
-            merge(existing, incoming) {
-              return incoming;
+          quarterPlans: {
+            merge(_existing = [], incoming = []) {
+              void _existing;
+              return incoming; // Replace with fresh data from server
             },
           },
-          kpis: {
-            keyArgs: ["search", "organizationId", "strategicObjectiveId"],
-            merge(existing, incoming) {
-              return incoming;
+          quarterResults: {
+            merge(_existing = [], incoming = []) {
+              void _existing;
+              return incoming; // Replace with fresh data from server
             },
           },
-          submissions: {
-            keyArgs: ["type", "status"],
-            merge(existing, incoming) {
+          logbookEntries: {
+            merge(_existing = [], incoming = []) {
+              void _existing;
+              return incoming; // Replace with fresh data from server
+            },
+          },
+          updates: {
+            merge(_existing = [], incoming = []) {
+              void _existing;
+              return incoming; // Replace with fresh data from server
+            },
+          },
+          sharedKpiParticipants: {
+            merge(_existing = [], incoming = []) {
+              void _existing;
+              return incoming; // Replace with fresh data from server
+            },
+          },
+        },
+      },
+      // CheckinoutSession with nested relationships
+      CheckinoutSession: {
+        keyFields: ["checkinoutSessionId"],
+        fields: {
+          tasks: {
+            merge(_existing = [], incoming = []) {
+              void _existing;
               return incoming;
             },
           },
         },
       },
+      // Query root fields with cache invalidation strategy
+      Query: {
+        fields: {
+          // User-specific queries should use cache-first for performance
+          me: {
+            read(existing, { canRead }) {
+              return canRead(existing) ? existing : undefined;
+            },
+          },
+          myFlaggedKpis: {
+            merge(_existing, incoming) {
+              return incoming;
+            },
+          },
+          myFlaggedKpiCount: {
+            merge(_existing, incoming) {
+              return incoming;
+            },
+          },
+          teamFlaggedKpis: {
+            merge(_existing, incoming) {
+              return incoming;
+            },
+          },
+          teamFlaggedKpiCount: {
+            merge(_existing, incoming) {
+              return incoming;
+            },
+          },
+          // Notification queries with proper merge
+          notifications: {
+            keyArgs: ["recipientId", "isRead"],
+            merge(_existing, incoming) {
+              return incoming;
+            },
+          },
+          unreadNotificationCount: {
+            merge(_existing, incoming) {
+              return incoming;
+            },
+          },
+          // Dashboard and performance queries - cache-friendly
+          unifiedPerformance: {
+            keyArgs: ["employeeId", "strategicPeriodId"],
+            merge(_existing, incoming) {
+              return incoming;
+            },
+          },
+          teamUnifiedPerformance: {
+            keyArgs: ["managerId", "strategicPeriodId"],
+            merge(_existing, incoming) {
+              return incoming;
+            },
+          },
+        },
+      },
+      // Query fields intentionally use Apollo's default keyArgs behavior. Every
+      // pagination and filter argument is part of the cache key, so pages and
+      // filtered variants cannot overwrite one another.
     },
   }),
   defaultOptions: {
     watchQuery: {
       errorPolicy: "all",
-      fetchPolicy: "cache-and-network",
+      fetchPolicy: "cache-and-network", // Instant 0ms cache read + background freshness sync
+      nextFetchPolicy: "cache-first", // Keep using cache after initial load
     },
     query: {
       errorPolicy: "all",
+      fetchPolicy: "cache-first", // Use cache for fast initial loads in production
     },
+    // Mutations must reject GraphQL errors. Using "all" here caused callers
+    // to receive data: undefined and show success even when the API rejected
+    // the write.
     mutate: {
-      errorPolicy: "all",
+      errorPolicy: "none",
+      fetchPolicy: "network-only", // Ensure mutations always hit the network
     },
   },
 });

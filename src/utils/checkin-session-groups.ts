@@ -5,13 +5,17 @@ export type CheckinoutSessionLike = {
   weekEndDate: string;
   overallStatus?: string | null;
   isLocked?: boolean | null;
+  hasApprovedTasks?: boolean | null;
+  scheduleWeekId?: string | null;
   employee?: {
     employeeId?: string | null;
     fullName?: string | null;
+    role?: string | null;
   } | null;
   supervisor?: {
     employeeId?: string | null;
     fullName?: string | null;
+    role?: string | null;
   } | null;
   strategicPeriod?: {
     strategicPeriodId?: string | null;
@@ -25,19 +29,48 @@ export type CheckinoutSessionWeekGroup<T extends CheckinoutSessionLike> = {
   participantSessions: T[];
 };
 
+/**
+ * Super Admin sees the full shared session list (all users), same as ADMIN.
+ * Kept as a named helper so call sites stay explicit about the role path.
+ */
+export const getSuperAdminCheckinoutSessions = <
+  T extends CheckinoutSessionLike,
+>(
+  sessions: T[],
+  _viewerId?: string | null,
+): T[] => sessions;
+
+export const getLeadershipCheckinoutSessions = <
+  T extends CheckinoutSessionLike,
+>(
+  sessions: T[],
+): T[] => {
+  const sessionsById = new Map<string, T>();
+  for (const session of sessions) {
+    if (
+      session?.checkinoutSessionId &&
+      ["MANAGER", "DIRECTOR"].includes(
+        String(session.employee?.role || "").toUpperCase(),
+      )
+    ) {
+      sessionsById.set(session.checkinoutSessionId, session);
+    }
+  }
+  return Array.from(sessionsById.values());
+};
+
 export const getCheckinoutSessionWeekKey = (
   session: CheckinoutSessionLike,
 ): string =>
   [
     session.supervisor?.employeeId ?? "",
+    session.scheduleWeekId ?? "standalone",
     session.strategicPeriod?.strategicPeriodId ?? "",
     session.weekStartDate,
     session.weekEndDate,
   ].join("|");
 
-export const groupCheckinoutSessionsByWeek = <
-  T extends CheckinoutSessionLike,
->(
+export const groupCheckinoutSessionsByWeek = <T extends CheckinoutSessionLike>(
   sessions: T[],
 ): CheckinoutSessionWeekGroup<T>[] => {
   const groups = new Map<string, CheckinoutSessionWeekGroup<T>>();

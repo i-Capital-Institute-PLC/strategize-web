@@ -1,15 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@apollo/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Loader2, TrendingUp, Target, Award, Activity, AlertCircle } from "lucide-react";
 import { GET_EMPLOYEE_PERFORMANCE } from "@/lib/graphql/queries/unified-performance";
-import { GET_OBJECTIVES } from "@/lib/graphql/queries/objectives";
-import { GET_CHECKINOUT_TASKS } from "@/lib/graphql/queries/checkins";
-import { getRatingFromScore } from "@/lib/utils/performance-export";
 import PerformanceOverviewCard from "./PerformanceOverviewCard";
 import IndividualScorecard from "@/components/kpi-scorecard/IndividualScorecard";
 import Employee360Results from "@/components/evaluations/Employee360Results";
@@ -49,7 +46,8 @@ export default function UnifiedPerformanceOverview({
       divisionId,
     },
     skip: !employeeId || !organizationId,
-    fetchPolicy: 'network-only', // Force fresh data
+    fetchPolicy: "cache-first", // Force fresh data,
+    nextFetchPolicy: "cache-first",
     onError: (err) => {
       console.error('GET_EMPLOYEE_PERFORMANCE error:', err);
     },
@@ -60,85 +58,9 @@ export default function UnifiedPerformanceOverview({
 
   const performanceData = data?.employeePerformance;
 
-  // Keep the overview activity card aligned with the Activity Metrics tab.
-  const { data: objectivesData } = useQuery(GET_OBJECTIVES, {
-    variables: {
-      page: 1,
-      limit: 1000,
-      assigneeId: employeeId,
-      strategicPeriodId,
-    },
-    skip: !employeeId,
-  });
-
-  const { data: tasksData } = useQuery(GET_CHECKINOUT_TASKS, {
-    variables: {
-      page: 1,
-      limit: 1000,
-      ownerUserId: employeeId,
-      strategicPeriodId,
-    },
-    skip: !employeeId,
-  });
-
-  const overviewPerformanceData = useMemo(() => {
-    if (!performanceData) return performanceData;
-
-    const objectives = objectivesData?.objectives?.items || [];
-    const tasks = tasksData?.checkinoutTasks?.items || [];
-
-    const completedObjectives = objectives.filter(
-      (obj: any) => obj.status === "COMPLETED",
-    ).length;
-    const objectiveCompletionRate =
-      objectives.length > 0 ? (completedObjectives / objectives.length) * 100 : 0;
-
-    const completedTasks = tasks.filter(
-      (task: any) =>
-        task.status === "COMPLETED" || task.taskStatus === "DONE",
-    ).length;
-    const taskCompletionRate =
-      tasks.length > 0 ? (completedTasks / tasks.length) * 100 : 0;
-
-    const combinedActivityScore =
-      objectiveCompletionRate * 0.5 + taskCompletionRate * 0.5;
-
-    const activityWeight = performanceData.breakdown.activityScore.weight || 0;
-    const activityWeightedScore = (combinedActivityScore / 100) * activityWeight;
-
-    const nextBreakdown = {
-      ...performanceData.breakdown,
-      activityScore: {
-        ...performanceData.breakdown.activityScore,
-        rawScore: combinedActivityScore,
-        maxScore: 100,
-        percentageAchieved: combinedActivityScore,
-        weightedScore: activityWeightedScore,
-      },
-    };
-
-    const totalScore =
-      nextBreakdown.kpiScore.weightedScore +
-      nextBreakdown.competencyScore.weightedScore +
-      nextBreakdown.activityScore.weightedScore;
-
-    const maxPossibleScore =
-      performanceData.maxPossibleScore ||
-      nextBreakdown.kpiScore.weight +
-        nextBreakdown.competencyScore.weight +
-        nextBreakdown.activityScore.weight;
-
-    const overallPercentage =
-      maxPossibleScore > 0 ? (totalScore / maxPossibleScore) * 100 : 0;
-
-    return {
-      ...performanceData,
-      totalScore,
-      overallPercentage,
-      rating: getRatingFromScore(overallPercentage),
-      breakdown: nextBreakdown,
-    };
-  }, [objectivesData, performanceData, tasksData]);
+  // The API is the single source of truth for component availability,
+  // live-denominator normalization, and activity scoring.
+  const overviewPerformanceData = performanceData;
 
   if (loading) {
     return (
@@ -204,7 +126,7 @@ export default function UnifiedPerformanceOverview({
 
       {/* Tabbed Interface */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="w-full">
           <TabsTrigger value="overview" className="flex items-center gap-2">
             <TrendingUp className="w-4 h-4" />
             Overview
@@ -228,6 +150,9 @@ export default function UnifiedPerformanceOverview({
           <PerformanceOverviewCard
             totalScore={overviewPerformanceData.totalScore}
             maxPossibleScore={overviewPerformanceData.maxPossibleScore}
+            configuredMaxPossibleScore={overviewPerformanceData.configuredMaxPossibleScore}
+            componentCoverage={overviewPerformanceData.componentCoverage}
+            isProvisional={overviewPerformanceData.isProvisional}
             overallPercentage={overviewPerformanceData.overallPercentage}
             rating={overviewPerformanceData.rating}
             breakdown={overviewPerformanceData.breakdown}

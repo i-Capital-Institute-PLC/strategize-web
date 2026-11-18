@@ -13,6 +13,7 @@ export const GET_KPIS = gql`
     $search: String
     $organizationId: ID
     $strategicObjectiveId: ID
+    $assigneeId: ID
   ) {
     kpis(
       page: $page
@@ -20,6 +21,7 @@ export const GET_KPIS = gql`
       search: $search
       organizationId: $organizationId
       strategicObjectiveId: $strategicObjectiveId
+      assigneeId: $assigneeId
     ) {
       items {
         kpiId
@@ -110,6 +112,19 @@ export const GET_KPIS = gql`
           status
           version
         }
+        quarterResults {
+          kpiQuarterResultId
+          quarterPlanId
+          calculationMode
+          calculationStatus
+          finalActual
+          finalAchievementRate
+          rollupNumeratorExact
+          rollupDenominatorExact
+          status
+          calculatedAt
+          finalizedAt
+        }
         latestUpdate {
           kpiUpdateId
           achievedValue
@@ -138,6 +153,7 @@ export const GET_KPI = gql`
   query GetKpi($kpiId: ID!) {
     kpi(kpiId: $kpiId) {
       kpiId
+      organizationId
       name
       description
       kpiType
@@ -195,6 +211,12 @@ export const GET_KPI = gql`
         cascadeType
         assigneeType
         assigneeId
+        createdBy {
+          employeeId
+          fullName
+          email
+          title
+        }
         parent {
           objectiveId
         }
@@ -254,6 +276,14 @@ export const GET_KPI = gql`
         calculatedAt
         finalizedAt
       }
+      latestUpdate {
+        kpiUpdateId
+        achievedValue
+        progressPercentage
+        progressStatus
+        reportingDate
+        notes
+      }
     }
   }
 `;
@@ -272,6 +302,7 @@ export const GET_KPIS_BY_OBJECTIVE = gql`
         quarterlyAggregationMethod
         customUnitLabel
         targetValue
+        assignedTargetValue
         baselineValue
         weight
         frequency
@@ -316,6 +347,19 @@ export const GET_KPIS_BY_OBJECTIVE = gql`
           status
           version
         }
+        quarterResults {
+          kpiQuarterResultId
+          quarterPlanId
+          calculationMode
+          calculationStatus
+          finalActual
+          finalAchievementRate
+          rollupNumeratorExact
+          rollupDenominatorExact
+          status
+          calculatedAt
+          finalizedAt
+        }
       }
       meta {
         currentPage
@@ -335,12 +379,16 @@ export const GET_MY_KPIS = gql`
     $limit: Int
     $strategicPeriodId: ID
     $status: KpiStatus
+    $assignedOnly: Boolean
+    $linkPurpose: KpiLinkPurpose
   ) {
     myKpis(
       page: $page
       limit: $limit
       strategicPeriodId: $strategicPeriodId
       status: $status
+      assignedOnly: $assignedOnly
+      linkPurpose: $linkPurpose
     ) {
       items {
         kpiId
@@ -352,6 +400,7 @@ export const GET_MY_KPIS = gql`
         quarterlyAggregationMethod
         customUnitLabel
         targetValue
+        assignedTargetValue
         baselineValue
         weight
         frequency
@@ -379,12 +428,18 @@ export const GET_MY_KPIS = gql`
         targetStatus
         isActive
         createdAt
+        parent {
+          kpiId
+          name
+        }
         objective {
           objectiveId
           title
           level
           status
           type
+          assigneeType
+          assigneeId
         }
         targets {
           timeline
@@ -400,6 +455,19 @@ export const GET_MY_KPIS = gql`
         directBasisTarget
           status
           version
+        }
+        quarterResults {
+          kpiQuarterResultId
+          quarterPlanId
+          calculationMode
+          calculationStatus
+          finalActual
+          finalAchievementRate
+          rollupNumeratorExact
+          rollupDenominatorExact
+          status
+          calculatedAt
+          finalizedAt
         }
         latestUpdate {
           kpiUpdateId
@@ -476,6 +544,7 @@ export const GET_KPI_UPDATES = gql`
     }
   }
 `;
+
 
 // Get KPI assignments for an employee
 // Backend: kpiAssignmentsEmployee(userId: ID, kpiId: ID, strategicPeriodId: ID, page, limit)

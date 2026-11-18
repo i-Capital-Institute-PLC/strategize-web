@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client';
+import { gql } from "@apollo/client";
 
 /**
  * Check-In/Out Queries
@@ -35,6 +35,8 @@ export const GET_CHECKINOUT_SESSIONS = gql`
         supervisorComment
         supervisorReviewAt
         isLocked
+        hasApprovedTasks
+        scheduleWeekId
         createdAt
         updatedAt
         employee {
@@ -42,11 +44,14 @@ export const GET_CHECKINOUT_SESSIONS = gql`
           fullName
           email
           title
+          role
         }
         supervisor {
           employeeId
+          role
           fullName
           email
+          role
         }
         strategicPeriod {
           strategicPeriodId
@@ -89,6 +94,50 @@ export const GET_SUPER_ADMIN_CHECKINOUT_SESSION_CANDIDATES = gql`
   }
 `;
 
+export const GET_MANAGER_CHECKINOUT_SESSION_CANDIDATES = gql`
+  query ManagerCheckinoutSessionCandidates {
+    managerCheckinoutSessionCandidates {
+      employeeId
+      managerId
+      fullName
+      email
+      title
+      role
+      status
+      picture
+      departments {
+        departmentId
+        name
+        division {
+          divisionId
+          name
+        }
+      }
+    }
+  }
+`;
+
+export const GET_CHECKINOUT_SESSION_CONFLICTS = gql`
+  query CheckinoutSessionConflicts(
+    $employeeIds: [ID!]!
+    $weekStartDate: String!
+    $weekEndDate: String!
+  ) {
+    checkinoutSessionConflicts(
+      employeeIds: $employeeIds
+      weekStartDate: $weekStartDate
+      weekEndDate: $weekEndDate
+    ) {
+      employeeId
+      existingSessionId
+      weekStartDate
+      weekEndDate
+      supervisorId
+      supervisorName
+    }
+  }
+`;
+
 // Get single check-in session
 export const GET_CHECKINOUT_SESSION = gql`
   query GetCheckinoutSession($checkinoutSessionId: ID!) {
@@ -103,6 +152,8 @@ export const GET_CHECKINOUT_SESSION = gql`
       supervisorComment
       supervisorReviewAt
       isLocked
+      hasApprovedTasks
+      scheduleWeekId
       createdAt
       updatedAt
       employee {
@@ -113,6 +164,7 @@ export const GET_CHECKINOUT_SESSION = gql`
       }
       supervisor {
         employeeId
+        role
         fullName
         email
       }
@@ -163,6 +215,24 @@ export const GET_CHECKINOUT_TASKS = gql`
         logbookStatus
         submissionStatus
         submittedAt
+        planningRevision
+        planningReviewHistory {
+          planningReviewId
+          revision
+          decision
+          rejectionReason
+          isInitialWeeklySelection
+          submittedAt
+          reviewedAt
+          submittedBy {
+            employeeId
+            fullName
+          }
+          reviewedBy {
+            employeeId
+            fullName
+          }
+        }
         submissionBatchId
         isCollaborativeTask
         collaborationRequestId
@@ -170,6 +240,11 @@ export const GET_CHECKINOUT_TASKS = gql`
         taskEndDate
         approvedAt
         autoRejectedAt
+        carryoverRootTaskId
+        carryoverPredecessorTaskId
+        carryoverGeneration
+        isCarryoverOverdue
+        carryoverEscalatedAt
         createdAt
         updatedAt
         approvedBy {
@@ -225,6 +300,24 @@ export const GET_CHECKINOUT_TASK = gql`
       logbookStatus
       submissionStatus
       submittedAt
+      planningRevision
+      planningReviewHistory {
+        planningReviewId
+        revision
+        decision
+        rejectionReason
+        isInitialWeeklySelection
+        submittedAt
+        reviewedAt
+        submittedBy {
+          employeeId
+          fullName
+        }
+        reviewedBy {
+          employeeId
+          fullName
+        }
+      }
       submissionBatchId
       isCollaborativeTask
       collaborationRequestId
@@ -232,6 +325,11 @@ export const GET_CHECKINOUT_TASK = gql`
       taskEndDate
       approvedAt
       autoRejectedAt
+      carryoverRootTaskId
+      carryoverPredecessorTaskId
+      carryoverGeneration
+      isCarryoverOverdue
+      carryoverEscalatedAt
       createdAt
       updatedAt
       approvedBy {
@@ -246,18 +344,135 @@ export const GET_CHECKINOUT_TASK = gql`
   }
 `;
 
+export const GET_PENDING_TASK_PLANNING_APPROVALS = gql`
+  query PendingTaskPlanningApprovals($sessionId: ID) {
+    pendingTaskPlanningApprovals(sessionId: $sessionId) {
+      checkinoutTaskId
+      taskTitle
+      taskLinkType
+      plannedDescription
+      taskStatus
+      submissionStatus
+      createdAt
+      submittedAt
+      planningRevision
+      isMidWeekTask
+      taskStartDate
+      taskEndDate
+      linkedKpiId
+      linkedKpi {
+        kpiId
+        name
+      }
+      linkedInitiativeId
+      linkedInitiative {
+        initiativeId
+        title
+      }
+      carryoverRootTaskId
+      carryoverPredecessorTaskId
+      carryoverGeneration
+      isCarryoverOverdue
+      carryoverEscalatedAt
+      relatedTo {
+        employeeId
+        fullName
+      }
+      session {
+        checkinoutSessionId
+        weekStartDate
+        weekEndDate
+        employee {
+          employeeId
+          fullName
+        }
+      }
+      planningReviewHistory {
+        planningReviewId
+        revision
+        decision
+        rejectionReason
+        isInitialWeeklySelection
+        submittedAt
+        reviewedAt
+        submittedBy {
+          employeeId
+          fullName
+        }
+        reviewedBy {
+          employeeId
+          fullName
+        }
+      }
+    }
+  }
+`;
+
+export const GET_TASK_PLANNING_REVIEW_HISTORY = gql`
+  query TaskPlanningReviewHistory($taskId: ID!) {
+    taskPlanningReviewHistory(taskId: $taskId) {
+      planningReviewId
+      taskId
+      revision
+      decision
+      rejectionReason
+      isInitialWeeklySelection
+      submittedAt
+      reviewedAt
+      createdAt
+      submittedBy {
+        employeeId
+        fullName
+      }
+      reviewedBy {
+        employeeId
+        fullName
+      }
+    }
+  }
+`;
+
 export const GET_TASK_POOL_SUMMARY = gql`
   query TaskPoolSummary($sessionId: ID!) {
     taskPoolSummary(sessionId: $sessionId) {
       sessionId
       draftCount
       submittedCount
+      pendingApprovalCount
+      approvedCount
+      approvedInitialCount
+      initialWeeklyApprovalCompliant
       personalTodoCount
       activeCount
       remainingCapacity
       minimumSubmissionCount
       maximumSubmissionCount
       maximumActiveTaskCount
+    }
+  }
+`;
+
+export const GET_CHECKINOUT_WEEK_TASK_TYPE_SUMMARY = gql`
+  query CheckinoutWeekTaskTypeSummary(
+    $supervisorUserId: ID!
+    $strategicPeriodId: ID!
+    $weekStartDate: String!
+    $weekEndDate: String!
+  ) {
+    checkinoutWeekTaskTypeSummary(
+      supervisorUserId: $supervisorUserId
+      strategicPeriodId: $strategicPeriodId
+      weekStartDate: $weekStartDate
+      weekEndDate: $weekEndDate
+    ) {
+      totalTasks
+      totalKpiTasks
+      nonKpiTasks
+      kpiFulfilled
+      kpiUnmet
+      overdueKpiFulfilled
+      kpiFulfilledPercentage
+      kpiUnmetPercentage
     }
   }
 `;

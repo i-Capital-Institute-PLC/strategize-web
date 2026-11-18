@@ -10,10 +10,11 @@ import {
   Award,
   AlertCircle,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@apollo/client";
-import { GET_TOTAL_SCORECARD_SCORE } from "@/lib/graphql/queries/kpi-scorecard";
+import { GET_REALTIME_CORPORATE_SCORECARD } from "@/lib/graphql/queries/kpi-scorecard";
 import { GET_STRATEGIC_PERIODS } from "@/lib/graphql/queries/strategicPeriods";
+import { useStrategicPeriodStore } from "@/stores";
 import {
   Select,
   SelectContent,
@@ -24,7 +25,10 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { QuarterPerformanceCell } from "./QuarterPerformanceCell";
+import { stickyFirstColumnTableClassName } from "@/components/ui/table";
 import type { KpiQuarterPlan, KpiQuarterResult } from "@/types/graphql";
+import { SortableFilterableHeader } from "@/components/ui/sortable-filterable-header";
+import { useTableColumnControls } from "@/hooks/table/useTableColumnControls";
 
 interface KpiScore {
   aggregatedKpiScoreId: string;
@@ -36,6 +40,10 @@ interface KpiScore {
     quarterResults?: KpiQuarterResult[];
   };
   actualValue: number;
+  actualAvailable?: boolean;
+  resultAvailable?: boolean;
+  isNotDue?: boolean;
+  reportingBasis?: string;
   targetValue: number;
   weight: number;
   cap: number;
@@ -67,6 +75,10 @@ export default function CorporateScorecard({
   const { can } = usePermissions();
   const canReadAll = can("evaluations:read_all");
   const organizationId = useOrganizationId();
+  
+  // Use the global strategic period store instead of local state
+  const globalSelectedPeriod = useStrategicPeriodStore((state) => state.selectedPeriod);
+  
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
 
   const { data: periodsData } = useQuery(GET_STRATEGIC_PERIODS, {
@@ -76,50 +88,88 @@ export default function CorporateScorecard({
   const periods: StrategicPeriod[] = periodsData?.strategicPeriods?.items || [];
   const activePeriod = periods.find((period) => period.isActive);
 
+  // Set period from global store, then fall back to active period
   useEffect(() => {
+    // Use the global store's selected period (same as Dashboard)
+    if (globalSelectedPeriod && globalSelectedPeriod.strategicPeriodId !== selectedPeriodId) {
+      setSelectedPeriodId(globalSelectedPeriod.strategicPeriodId);
+      return;
+    }
+
     if (activePeriod && !selectedPeriodId) {
       setSelectedPeriodId(activePeriod.strategicPeriodId);
     }
-  }, [activePeriod, selectedPeriodId]);
+  }, [activePeriod, selectedPeriodId, globalSelectedPeriod]);
 
-  const { data: scorecardData, loading: scorecardLoading } = useQuery(
-    GET_TOTAL_SCORECARD_SCORE,
-    {
+  const {
+    data: scorecardData,
+    loading: scorecardLoading,
+    error: scorecardError,
+  } = useQuery(GET_REALTIME_CORPORATE_SCORECARD, {
       variables: {
-        level: "CORPORATE",
-        entityId: organizationId,
+        organizationId,
         periodId: selectedPeriodId,
         capFinalScore,
       },
       skip: !organizationId || !selectedPeriodId,
-      fetchPolicy: "network-only",
-    },
-  );
+      fetchPolicy: "cache-and-network",
+      nextFetchPolicy: "cache-first",
+  });
 
   const scorecard: ScorecardData | undefined =
-    scorecardData?.totalScorecardScore;
+    scorecardData?.realtimeCorporateScorecard;
 
-  const getAchievementColor = (rate: number): string => {
-    if (rate >= 1.0) return "text-green-600";
-    if (rate >= 0.75) return "text-blue-600";
-    if (rate >= 0.6) return "text-yellow-600";
+  const scorecardColumns = useMemo(
+    () => [
+      { id: "name", accessor: (row: KpiScore) => row.kpi.name },
+      { id: "actual", accessor: (row: KpiScore) => row.actualValue },
+      { id: "target", accessor: (row: KpiScore) => row.targetValue },
+      { id: "achievement", accessor: (row: KpiScore) => row.achievementRate },
+      { id: "weight", accessor: (row: KpiScore) => row.weight },
+      { id: "cap", accessor: (row: KpiScore) => row.cap },
+      { id: "score", accessor: (row: KpiScore) => row.score },
+    ],
+    [],
+  );
+
+  const { processedRows: kpiScoreRows, getHeaderProps } =
+    useTableColumnControls({
+      rows: scorecard?.kpiScores ?? [],
+      columns: scorecardColumns,
+    });
+
+  const getAchievementColor = (rate: number | null | undefined): string => {
+    if (rate === null || rate === undefined || isNaN(Number(rate))) return "text-muted-foreground";
+    const val = Number(rate);
+    if (val >= 1.0) return "text-green-600";
+    if (val >= 0.75) return "text-blue-600";
+    if (val >= 0.6) return "text-yellow-600";
     return "text-red-600";
   };
 
   const getAchievementBadge = (
-    rate: number,
+    rate: number | null | undefined,
   ): { label: string; variant: any } => {
-    if (rate >= 1.3)
+    if (rate === null || rate === undefined || isNaN(Number(rate))) {
+      return { label: "Pending", variant: "outline" };
+    }
+    const val = Number(rate);
+    if (val >= 1.3)
       return { label: "Exceeds Expectations", variant: "default" };
-    if (rate >= 1.0)
+    if (val >= 1.0)
       return { label: "Meets Expectations", variant: "secondary" };
-    if (rate >= 0.75) return { label: "Needs Improvement", variant: "outline" };
+    if (val >= 0.75) return { label: "Needs Improvement", variant: "outline" };
     return { label: "Below Expectations", variant: "destructive" };
   };
 
-  const formatNumber = (num: number): string => num.toFixed(2);
-  const formatPercentage = (num: number): string =>
-    `${(num * 100).toFixed(1)}%`;
+  const formatNumber = (num: number | null | undefined): string => {
+    if (num === null || num === undefined || isNaN(Number(num))) return "0.00";
+    return Number(num).toFixed(2);
+  };
+  const formatPercentage = (num: number | null | undefined): string => {
+    if (num === null || num === undefined || isNaN(Number(num))) return "0.0%";
+    return `${(Number(num) * 100).toFixed(1)}%`;
+  };
 
   if (!canReadAll) {
     return (
@@ -149,17 +199,17 @@ export default function CorporateScorecard({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold tracking-tight sm:text-2xl">
             Corporate KPI Scorecard
           </h2>
-          <p className="text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Track corporate-level KPI performance aggregated from mapped
             divisions.
           </p>
         </div>
-        <Building2 className="h-8 w-8 text-primary" />
+        <Building2 className="hidden h-8 w-8 shrink-0 text-primary sm:block" />
       </div>
 
       <Card>
@@ -198,7 +248,19 @@ export default function CorporateScorecard({
         </Card>
       )}
 
-      {!scorecardLoading && !scorecard && selectedPeriodId && (
+      {!scorecardLoading && scorecardError && (
+        <Card>
+          <CardContent className="p-12 text-center">
+            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
+            <p className="font-medium">Corporate scorecard is unavailable.</p>
+            <p className="text-sm text-muted-foreground mt-2">
+              {scorecardError.message}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {!scorecardLoading && !scorecardError && !scorecard && selectedPeriodId && (
         <Card>
           <CardContent className="p-12 text-center">
             <AlertCircle className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
@@ -307,26 +369,71 @@ export default function CorporateScorecard({
               <CardTitle>Corporate KPI Performance Details</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full">
+              <div className="overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]">
+                <table className={`w-full min-w-[900px] ${stickyFirstColumnTableClassName}`}>
                   <thead>
                     <tr className="border-b">
-                      <th className="text-left p-3 font-medium">KPI Name</th>
-                      <th className="text-center p-3 font-medium">
+                      <th className="text-left p-3 font-medium min-w-[180px]">
+                        <SortableFilterableHeader
+                          label="KPI Name"
+                          {...getHeaderProps("name")}
+                        />
+                      </th>
+                      <th className="text-center p-3 font-medium min-w-[220px]">
                         Quarterly Performance
                       </th>
-                      <th className="text-right p-3 font-medium">Actual</th>
-                      <th className="text-right p-3 font-medium">Target</th>
                       <th className="text-right p-3 font-medium">
-                        Achievement
+                        <SortableFilterableHeader
+                          label="Actual"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("actual")}
+                        />
                       </th>
-                      <th className="text-right p-3 font-medium">Weight</th>
-                      <th className="text-right p-3 font-medium">Cap</th>
-                      <th className="text-right p-3 font-medium">Score</th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Target"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("target")}
+                        />
+                      </th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Achievement"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("achievement")}
+                        />
+                      </th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Weight"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("weight")}
+                        />
+                      </th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Cap"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("cap")}
+                        />
+                      </th>
+                      <th className="text-right p-3 font-medium">
+                        <SortableFilterableHeader
+                          label="Score"
+                          align="right"
+                          filterable={false}
+                          {...getHeaderProps("score")}
+                        />
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {scorecard.kpiScores.map((kpiScore) => (
+                    {kpiScoreRows.map((kpiScore) => (
                       <tr
                         key={kpiScore.aggregatedKpiScoreId}
                         className="border-b hover:bg-muted/50"
@@ -347,15 +454,27 @@ export default function CorporateScorecard({
                           />
                         </td>
                         <td className="text-right p-3 font-medium">
-                          {formatNumber(kpiScore.actualValue)}
+                          {kpiScore.isNotDue
+                            ? "Not due"
+                            : kpiScore.actualAvailable
+                              ? formatNumber(kpiScore.actualValue)
+                              : "—"}
                         </td>
                         <td className="text-right p-3">
                           {formatNumber(kpiScore.targetValue)}
                         </td>
                         <td
-                          className={`text-right p-3 font-medium ${getAchievementColor(kpiScore.achievementRate)}`}
+                          className={`text-right p-3 font-medium ${
+                            kpiScore.resultAvailable
+                              ? getAchievementColor(kpiScore.achievementRate)
+                              : "text-muted-foreground"
+                          }`}
                         >
-                          {formatPercentage(kpiScore.achievementRate)}
+                          {kpiScore.isNotDue
+                            ? "Not due"
+                            : kpiScore.resultAvailable
+                              ? formatPercentage(kpiScore.achievementRate)
+                              : "Awaiting result"}
                         </td>
                         <td className="text-right p-3">
                           {formatNumber(kpiScore.weight)}%
@@ -364,7 +483,11 @@ export default function CorporateScorecard({
                           {formatPercentage(kpiScore.cap)}
                         </td>
                         <td className="text-right p-3 font-bold text-primary">
-                          {formatNumber(kpiScore.score)}%
+                          {kpiScore.isNotDue
+                            ? "Not due"
+                            : kpiScore.resultAvailable
+                              ? `${formatNumber(kpiScore.score)}%`
+                              : "—"}
                         </td>
                       </tr>
                     ))}

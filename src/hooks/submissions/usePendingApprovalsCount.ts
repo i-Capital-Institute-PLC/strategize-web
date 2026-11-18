@@ -1,46 +1,99 @@
 /**
- * Pending Approvals Count Hook
- * Lightweight hook that returns the total number of pending approval requests
- * for the current user based on their role.
- *
- * Used by Sidebar (badge on "Approve Requests") and Topbar (notification bell).
+ * Lightweight pending-approvals badge data.
+ * Uses role-scoped levels, server-side PENDING filter, and slim GraphQL fields
+ * so the dashboard shell stays fast without changing approval workflows.
  */
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@apollo/client";
 import { useAuthStore, useOrgUnitStore } from "@/stores";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
 import {
   type ApproverRole,
-  useSubmissionQueries,
+  type MinimalSubmission,
+} from "./types";
+import {
   useDepartmentHierarchy,
+} from "./useDepartmentHierarchy";
+import {
   filterSubmissionsByHierarchy,
   filterSubmissionsByListMode,
-} from "@/hooks/submissions";
-import { GET_LOGBOOK_ENTRIES } from "@/lib/graphql/queries/logbook";
+  deduplicateSubmissions,
+} from "./utils";
+import { GET_PENDING_SUBMISSIONS_LIGHT } from "@/lib/graphql/queries/submissions";
+import { GET_LOGBOOK_PENDING_BADGE } from "@/lib/graphql/queries/logbook";
+import type { ObjectiveType } from "@/types/graphql";
+import {
+  BADGE_LIMIT,
+  inboundLevelsForApprover,
+  kpiSubmissionsQueryVariables,
+  objectiveSubmissionsQueryVariables,
+} from "./submissionQueryVariables";
 
 interface PendingApprovalsCount {
-  /** Total pending approval count (submissions + logbook entries) */
   count: number;
-  /** Pending objective/KPI submissions count */
   submissionCount: number;
-  /** Pending logbook entries count */
   logbookCount: number;
-  /** Whether data is still loading */
   loading: boolean;
 }
 
-/**
- * Derive the approver role from the user's system role.
- * Mirrors the logic in SubmissionApprovalsTable.
- */
-function getApproverRole(
-  userRole: string | undefined,
-): ApproverRole {
+function getApproverRole(userRole: string | undefined): ApproverRole {
   if (userRole === "ADMIN" || userRole === "SUPER_ADMIN") return "CORPORATE";
   if (userRole === "DIRECTOR") return "DIVISION";
   if (userRole === "MANAGER") return "DEPARTMENT";
   return "CORPORATE";
+}
+
+function mapLightItems(
+  items: MinimalSubmission[] | undefined,
+): MinimalSubmission[] {
+  return (items ?? []).map((item) => ({
+    ...item,
+    objective: item.objective
+      ? {
+          ...item.objective,
+          name:
+            item.objective.name ?? (item.objective as { title?: string }).title,
+        }
+      : item.objective,
+    kpi: item.kpi
+      ? {
+          ...item.kpi,
+          objective: item.kpi.objective
+            ? {
+                ...item.kpi.objective,
+                name:
+                  item.kpi.objective.name ??
+                  (item.kpi.objective as { title?: string }).title,
+              }
+            : item.kpi.objective,
+        }
+      : item.kpi,
+  }));
+}
+
+function useLightLevelQuery(
+  level: ObjectiveType,
+  enabledLevels: ObjectiveType[],
+  shouldFetch: boolean,
+  submissionType: "OBJECTIVE" | "KPI",
+  pollInterval = 0,
+) {
+  const buildVars =
+    submissionType === "OBJECTIVE"
+      ? objectiveSubmissionsQueryVariables
+      : kpiSubmissionsQueryVariables;
+
+  return useQuery(GET_PENDING_SUBMISSIONS_LIGHT, {
+    variables: buildVars(level, {
+      limit: BADGE_LIMIT,
+      status: "PENDING",
+    }),
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
+    skip: !shouldFetch || !enabledLevels.includes(level),
+    pollInterval,
+  });
 }
 
 export function usePendingApprovalsCount(): PendingApprovalsCount {
@@ -49,9 +102,13 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
   const { scope } = usePermissions();
 
   const approverRole = getApproverRole(user?.role);
+  const enabledLevels = useMemo(
+    () => inboundLevelsForApprover(approverRole),
+    [approverRole],
+  );
 
   const shouldMakeQueries = Boolean(
-    user &&
+    user && user.role !== 'CEO' &&
       (user.role === "SUPER_ADMIN" ||
         user.role === "ADMIN" ||
         approverRole === "DIVISION" ||
@@ -59,17 +116,110 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
         selectedUnit),
   );
 
-  // ── Objective / KPI submissions (pending only) ───────────────────────
-  const {
-    submissions: allSubmissions,
-    loading: submissionsLoading,
-  } = useSubmissionQueries({
-    shouldFetch: shouldMakeQueries,
-    approverRole,
-    pendingOnly: true,
-  });
+  const [isVisible, setIsVisible] = useState(() =>
+    typeof document !== "undefined" ? document.visibilityState === "visible" : true,
+  );
 
-  // ── Hierarchy filtering (same as useSubmissionApprovals) ──────────────
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const handleVisibility = () => {
+      setIsVisible(document.visibilityState === "visible");
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, []);
+
+  const activePollInterval = isVisible ? 90_000 : 0;
+
+  const divisionObj = useLightLevelQuery(
+    "DIVISION",
+    enabledLevels,
+    shouldMakeQueries,
+    "OBJECTIVE",
+    activePollInterval,
+  );
+  const departmentObj = useLightLevelQuery(
+    "DEPARTMENT",
+    enabledLevels,
+    shouldMakeQueries,
+    "OBJECTIVE",
+    activePollInterval,
+  );
+  const personnelObj = useLightLevelQuery(
+    "PERSONNEL",
+    enabledLevels,
+    shouldMakeQueries,
+    "OBJECTIVE",
+    activePollInterval,
+  );
+  const divisionKpi = useLightLevelQuery(
+    "DIVISION",
+    enabledLevels,
+    shouldMakeQueries,
+    "KPI",
+    activePollInterval,
+  );
+  const departmentKpi = useLightLevelQuery(
+    "DEPARTMENT",
+    enabledLevels,
+    shouldMakeQueries,
+    "KPI",
+    activePollInterval,
+  );
+  const personnelKpi = useLightLevelQuery(
+    "PERSONNEL",
+    enabledLevels,
+    shouldMakeQueries,
+    "KPI",
+    activePollInterval,
+  );
+
+  const allSubmissions = useMemo(
+    () =>
+      deduplicateSubmissions([
+        ...mapLightItems(
+          divisionObj.data?.submissions?.items as
+            | MinimalSubmission[]
+            | undefined,
+        ),
+        ...mapLightItems(
+          departmentObj.data?.submissions?.items as
+            | MinimalSubmission[]
+            | undefined,
+        ),
+        ...mapLightItems(
+          personnelObj.data?.submissions?.items as
+            | MinimalSubmission[]
+            | undefined,
+        ),
+        ...mapLightItems(
+          divisionKpi.data?.submissions?.items as
+            | MinimalSubmission[]
+            | undefined,
+        ),
+        ...mapLightItems(
+          departmentKpi.data?.submissions?.items as
+            | MinimalSubmission[]
+            | undefined,
+        ),
+        ...mapLightItems(
+          personnelKpi.data?.submissions?.items as
+            | MinimalSubmission[]
+            | undefined,
+        ),
+      ]),
+    [
+      divisionObj.data,
+      departmentObj.data,
+      personnelObj.data,
+      divisionKpi.data,
+      departmentKpi.data,
+      personnelKpi.data,
+    ],
+  );
+
   const {
     departmentsWithoutDivision,
     getDepartmentsForDivision,
@@ -110,7 +260,6 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
       : new Set<string>();
 
   const submissionCount = useMemo(() => {
-    // Filter to inbound + hierarchy
     const inbound = filterSubmissionsByListMode(
       allSubmissions,
       "inbound",
@@ -136,29 +285,38 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
     effectiveSelectedUnitId,
   ]);
 
-  // ── Logbook entries (SUBMITTED = pending) ────────────────────────────
   const { data: logbookData, loading: logbookLoading } = useQuery(
-    GET_LOGBOOK_ENTRIES,
+    GET_LOGBOOK_PENDING_BADGE,
     {
       variables: {
         entryStatus: "SUBMITTED",
-        limit: 200,
+        approverUserId: user?.role === 'CEO' ? user.employeeId : undefined,
+        limit: BADGE_LIMIT,
         page: 1,
       },
       skip: !user?.employeeId,
       fetchPolicy: "cache-and-network",
-      pollInterval: 60000, // Poll every 60 s for fresh data
+      nextFetchPolicy: "cache-first",
+      pollInterval: activePollInterval,
     },
   );
 
   const logbookCount = useMemo(() => {
+    if (user?.role === 'CEO') return logbookData?.logbookEntries?.meta?.totalItems ?? 0;
     const entries = logbookData?.logbookEntries?.items || [];
-    // Only count entries that are not submitted by the current user
-    // (the user shouldn't see their own entries as pending approvals)
     return entries.filter(
-      (e: any) => e.employee?.employeeId !== user?.employeeId,
+      (e: { owner?: { employeeId?: string } }) =>
+        e.owner?.employeeId !== user?.employeeId,
     ).length;
-  }, [logbookData, user?.employeeId]);
+  }, [logbookData, user?.employeeId, user?.role]);
+
+  const submissionsLoading =
+    divisionObj.loading ||
+    departmentObj.loading ||
+    personnelObj.loading ||
+    divisionKpi.loading ||
+    departmentKpi.loading ||
+    personnelKpi.loading;
 
   const loading = submissionsLoading || departmentsLoading || logbookLoading;
   const count = submissionCount + logbookCount;

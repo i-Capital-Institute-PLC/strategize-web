@@ -1,17 +1,17 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useMutation, useLazyQuery, useApolloClient } from "@apollo/client";
-import { useRouter, usePathname } from "next/navigation";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useMutation, useApolloClient } from "@apollo/client";
+import { useRouter } from "next/navigation";
 import { LOGIN_EMPLOYEE, CHANGE_PASSWORD } from "@/lib/graphql/mutations/auth";
 import { GET_ME } from "@/lib/graphql/queries/auth";
-import { LoginEmployeeInput, Employee } from "@/types/graphql";
+import { LoginEmployeeInput } from "@/types/graphql";
 import { authLogger } from "@/lib/logger";
 import {
   getAccessToken,
   setAccessToken,
   removeAccessToken,
-  getRefreshToken,
+
   setRefreshToken,
   removeRefreshToken,
   isTokenExpired,
@@ -22,57 +22,53 @@ import {
 import { useAuthStore } from "@/stores/authStore";
 import { useStrategicPeriodStore } from "@/stores/strategicPeriodStore";
 
-interface AuthState {
-  isAuthenticated: boolean;
-  user: Employee | null;
-  loading: boolean;
-  tokenExpiresIn: string | null;
+interface UseAuthOptions {
+  bootstrap?: boolean;
 }
 
-export const useAuth = () => {
-  const [authState, setAuthState] = useState<AuthState>({
-    isAuthenticated: false,
-    user: null,
-    loading: true,
-    tokenExpiresIn: null,
-  });
+export const useAuth = ({ bootstrap = false }: UseAuthOptions = {}) => {
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const user = useAuthStore((state) => state.user);
+  const loading = useAuthStore((state) => state.isLoading);
+  const [tokenExpiresIn, setTokenExpiresIn] = useState<string | null>(null);
+  const bootstrapStarted = useRef(false);
 
   const router = useRouter();
-  const pathname = usePathname();
   const apolloClient = useApolloClient();
   const [loginMutation] = useMutation(LOGIN_EMPLOYEE);
   const [changePasswordMutation] = useMutation(CHANGE_PASSWORD);
-  const [getMeQuery] = useLazyQuery(GET_ME);
 
   // Update token expiry display periodically
   const updateTokenExpiry = useCallback(() => {
     const token = getAccessToken();
     if (token && !isTokenExpired(token)) {
       const expiryDisplay = getTokenExpiryDisplay(token);
-      setAuthState((prev) => ({ ...prev, tokenExpiresIn: expiryDisplay }));
+      setTokenExpiresIn(expiryDisplay);
     } else {
-      setAuthState((prev) => ({ ...prev, tokenExpiresIn: null }));
+      setTokenExpiresIn(null);
     }
   }, []);
 
   // Check for existing token and load user data
   useEffect(() => {
+    if (!bootstrap || bootstrapStarted.current) return;
+    bootstrapStarted.current = true;
+
     const checkAuth = async () => {
       if (typeof window !== "undefined") {
         const token = getAccessToken();
+        const authStore = useAuthStore.getState();
+        authStore.setLoading(true);
 
         if (token) {
           // Check if token is expired
           if (isTokenExpired(token)) {
             authLogger.warn("Token is expired, clearing session");
             removeAccessToken();
-            setAuthState({
-              isAuthenticated: false,
-              user: null,
-              loading: false,
-              tokenExpiresIn: null,
-            });
-            if (pathname !== "/auth") {
+            authStore.setUser(null);
+            authStore.setLoading(false);
+            setTokenExpiresIn(null);
+            if (window.location.pathname !== "/auth") {
               router.push("/auth?expired=true");
             }
             return;
@@ -85,29 +81,33 @@ export const useAuth = () => {
           }
 
           try {
-            // Token exists and is valid, fetch current user data
-            const { data } = await getMeQuery({
-              fetchPolicy: "network-only",
+            // Prefer persisted auth store / Apollo cache on bootstrap; only
+            // force network when we have no known user yet.
+            const existingUser = authStore.user;
+            const { data } = await apolloClient.query({
+              query: GET_ME,
+              fetchPolicy: existingUser ? "cache-first" : "network-only",
             });
 
             if (data?.me) {
-              setAuthState({
-                isAuthenticated: true,
-                user: data.me,
-                loading: false,
-                tokenExpiresIn: getTokenExpiryDisplay(token),
-              });
+              authStore.setUser(data.me);
+              authStore.setLoading(false);
+              setTokenExpiresIn(getTokenExpiryDisplay(token));
+
+              if (
+                (data.me.isFirstLogin || data.me.mustChangePassword) &&
+                window.location.pathname !== "/onboarding"
+              ) {
+                router.push("/onboarding");
+              }
             } else {
               // Token is invalid on server side
               authLogger.warn("Token invalid on server, clearing session");
               removeAccessToken();
-              setAuthState({
-                isAuthenticated: false,
-                user: null,
-                loading: false,
-                tokenExpiresIn: null,
-              });
-              if (pathname !== "/auth") {
+              authStore.setUser(null);
+              authStore.setLoading(false);
+              setTokenExpiresIn(null);
+              if (window.location.pathname !== "/auth") {
                 router.push("/auth");
               }
             }
@@ -115,48 +115,37 @@ export const useAuth = () => {
             // Token is invalid or network error
             authLogger.error("Failed to fetch user data:", error);
             removeAccessToken();
-            setAuthState({
-              isAuthenticated: false,
-              user: null,
-              loading: false,
-              tokenExpiresIn: null,
-            });
-            if (pathname !== "/auth") {
+            authStore.setUser(null);
+            authStore.setLoading(false);
+            setTokenExpiresIn(null);
+            if (window.location.pathname !== "/auth") {
               router.push("/auth");
             }
           }
         } else {
-          setAuthState({
-            isAuthenticated: false,
-            user: null,
-            loading: false,
-            tokenExpiresIn: null,
-          });
-          if (pathname !== "/auth") {
+          authStore.setUser(null);
+          authStore.setLoading(false);
+          setTokenExpiresIn(null);
+          if (window.location.pathname !== "/auth") {
             router.push("/auth");
           }
         }
       }
     };
 
-    checkAuth();
-  }, [getMeQuery, pathname, router]);
+    void checkAuth();
+  }, [apolloClient, bootstrap, router]);
 
   // Setup token expiration checker
   useEffect(() => {
-    if (authState.isAuthenticated) {
+    if (bootstrap && isAuthenticated) {
       // Check token expiry every minute
       const intervalId = setInterval(updateTokenExpiry, 60000);
-      updateTokenExpiry(); // Initial check
 
       // Setup automatic expiration checker
       const cleanupChecker = setupTokenExpirationChecker(() => {
-        setAuthState({
-          isAuthenticated: false,
-          user: null,
-          loading: false,
-          tokenExpiresIn: null,
-        });
+        useAuthStore.getState().logout();
+        setTokenExpiresIn(null);
       });
 
       return () => {
@@ -164,11 +153,11 @@ export const useAuth = () => {
         cleanupChecker();
       };
     }
-  }, [authState.isAuthenticated, updateTokenExpiry]);
+  }, [bootstrap, isAuthenticated, updateTokenExpiry]);
 
-  const login = async (input: LoginEmployeeInput) => {
+  const login = useCallback(async (input: LoginEmployeeInput) => {
     try {
-      setAuthState((prev) => ({ ...prev, loading: true }));
+      useAuthStore.getState().setLoading(true);
 
       const { data } = await loginMutation({
         variables: { input },
@@ -188,15 +177,19 @@ export const useAuth = () => {
 
         const employee = data.loginEmployee.employee;
 
-        // Set user data from login response
-        setAuthState({
-          isAuthenticated: true,
-          user: employee,
-          loading: false,
-          tokenExpiresIn: getTokenExpiryDisplay(token),
-        });
+        if (typeof window !== "undefined") {
+          const storedUserId = window.localStorage.getItem("strategize-cache-user-id");
+          if (storedUserId && storedUserId !== employee.employeeId) {
+            authLogger.info("Different user login detected, purging previous user Apollo cache");
+            window.localStorage.removeItem("strategize-apollo-cache-v2");
+            window.localStorage.removeItem("strategize-cache-timestamp");
+          }
+          window.localStorage.setItem("strategize-cache-user-id", employee.employeeId);
+          window.localStorage.setItem("strategize-cache-timestamp", Date.now().toString());
+        }
 
         useAuthStore.getState().login(employee, token);
+        setTokenExpiresIn(getTokenExpiryDisplay(token));
 
         // Refetch active queries with the new session (objectives list, me, etc.)
         await apolloClient.resetStore();
@@ -204,11 +197,11 @@ export const useAuth = () => {
         authLogger.info("Login successful");
         return { success: true, user: data.loginEmployee.employee };
       } else {
-        setAuthState((prev) => ({ ...prev, loading: false }));
+        useAuthStore.getState().setLoading(false);
         return { success: false, error: "No access token received" };
       }
     } catch (error: unknown) {
-      setAuthState((prev) => ({ ...prev, loading: false }));
+      useAuthStore.getState().setLoading(false);
       authLogger.error("Login error:", error);
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -228,7 +221,7 @@ export const useAuth = () => {
         isNetworkError,
       };
     }
-  };
+  }, [apolloClient, loginMutation]);
 
   const logout = useCallback(async () => {
     authLogger.info("User logging out");
@@ -247,15 +240,21 @@ export const useAuth = () => {
       sessionStorage.setItem("intentionalLogout", "true");
     }
 
-    setAuthState({
-      isAuthenticated: false,
-      user: null,
-      loading: false,
-      tokenExpiresIn: null,
-    });
+    setTokenExpiresIn(null);
 
     try {
+      // Clear Apollo cache and persisted storage
       await apolloClient.clearStore();
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem("strategize-apollo-cache");
+        window.localStorage.removeItem("strategize-cache-user-id");
+        window.localStorage.removeItem("strategize-cache-timestamp");
+        // Call the global cache clearing function if available
+        if (typeof (window as any).__clearApolloCache === "function") {
+          await (window as any).__clearApolloCache();
+          authLogger.info("Apollo persisted cache cleared");
+        }
+      }
     } catch (error) {
       authLogger.warn("Apollo clearStore during logout", error);
     }
@@ -296,7 +295,10 @@ export const useAuth = () => {
   };
 
   return {
-    ...authState,
+    isAuthenticated,
+    user,
+    loading,
+    tokenExpiresIn,
     login,
     logout,
     getToken,

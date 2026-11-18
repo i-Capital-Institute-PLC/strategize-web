@@ -122,23 +122,21 @@ export function TaskRequestsView() {
   const [submitting, setSubmitting] = useState(false);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
 
-  // NOTE: Task collaboration is not yet implemented on the backend.
-  // Skip both queries until the backend supports these operations.
   const receivedQuery = useQuery<PendingTaskCollaborationRequestsData>(
     GET_PENDING_TASK_COLLABORATION_REQUESTS,
     {
-      skip: true,
       fetchPolicy: "cache-and-network",
-      pollInterval: 30_000,
+      nextFetchPolicy: "cache-first",
+      pollInterval: 120_000,
       notifyOnNetworkStatusChange: true,
     },
   );
   const sentQuery = useQuery<SentTaskCollaborationRequestsData>(
     GET_SENT_TASK_COLLABORATION_REQUESTS,
     {
-      skip: true,
       fetchPolicy: "cache-and-network",
-      pollInterval: 30_000,
+      nextFetchPolicy: "cache-first",
+      pollInterval: 120_000,
       notifyOnNetworkStatusChange: true,
     },
   );
@@ -249,7 +247,7 @@ export function TaskRequestsView() {
       </header>
 
       <Tabs defaultValue="received">
-        <TabsList className="grid w-full grid-cols-2 sm:w-auto sm:min-w-72">
+        <TabsList className="w-full [&>button]:flex-1 sm:w-auto sm:min-w-72 sm:[&>button]:flex-none">
           <TabsTrigger value="received">
             Received
             {!receivedQuery.loading && (
