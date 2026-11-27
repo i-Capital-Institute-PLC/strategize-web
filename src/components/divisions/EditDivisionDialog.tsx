@@ -20,6 +20,11 @@ import { useQuery } from "@apollo/client";
 import { useDivisionMutations } from "@/hooks/divisions/useDivisionMutations";
 import { useDepartmentMutations } from "@/hooks/departments/useDepartmentMutations";
 import { GET_DIVISION_BASIC } from "@/lib/graphql/queries/divisions";
+import { AssignmentTransferDialog } from "@/components/shared/AssignmentTransferDialog";
+import {
+  findDivisionAssignmentConflicts,
+  type AssignmentConflict,
+} from "@/lib/org-structure/assignment-conflicts";
 import type { GetDivisionResponse, DivisionQueryVariables } from "@/types/graphql";
 
 interface Department {
@@ -36,6 +41,7 @@ interface EditDivisionDialogProps {
     managedBy: string;
   };
   managers: Array<{ id: string; name: string }>;
+  allDivisions?: any[];
   allDepartments?: Department[];
   currentDepartmentIds?: string[];
   onEditSuccess?: () => void;
@@ -45,6 +51,7 @@ const EditDivisionDialog: React.FC<EditDivisionDialogProps> = ({
   children,
   division,
   managers,
+  allDivisions = [],
   allDepartments = [],
   currentDepartmentIds = [],
   onEditSuccess,
@@ -52,6 +59,9 @@ const EditDivisionDialog: React.FC<EditDivisionDialogProps> = ({
   const [open, setOpen] = useState(false);
   const { updateDivision, loading } = useDivisionMutations();
   const { updateDepartment, loading: deptLoading } = useDepartmentMutations();
+  const [pendingConflicts, setPendingConflicts] = useState<AssignmentConflict[]>([]);
+  const [showTransferDialog, setShowTransferDialog] = useState(false);
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
 
   // Query to get division details when dialog opens
   const { data: divisionData, loading: divisionLoading } = useQuery<
@@ -112,14 +122,24 @@ const EditDivisionDialog: React.FC<EditDivisionDialogProps> = ({
     );
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
+  const executeDivisionUpdate = async (conflicts: AssignmentConflict[] = []) => {
     if (!divisionName.trim() || !divisionManager) {
       return;
     }
 
     try {
+      setTransferSubmitting(true);
+      for (const conflict of conflicts) {
+        if (conflict.isEmployee && conflict.fromDivisionId) {
+          await updateDivision({
+            input: {
+              divisionId: conflict.fromDivisionId,
+              headUserId: null as unknown as string,
+            },
+          });
+        }
+      }
+
       // Update division basic info
       await updateDivision({
         input: {
@@ -137,7 +157,6 @@ const EditDivisionDialog: React.FC<EditDivisionDialogProps> = ({
         (id) => !selectedDepartmentIds.includes(id)
       );
 
-      // Add departments to this division
       if (departmentsToAdd.length > 0) {
         const addPromises = departmentsToAdd.map((deptId) =>
           updateDepartment({
@@ -150,7 +169,6 @@ const EditDivisionDialog: React.FC<EditDivisionDialogProps> = ({
         await Promise.all(addPromises);
       }
 
-      // Remove departments from this division (set divisionId to null)
       if (departmentsToRemove.length > 0) {
         const removePromises = departmentsToRemove.map((deptId) =>
           updateDepartment({
@@ -163,20 +181,56 @@ const EditDivisionDialog: React.FC<EditDivisionDialogProps> = ({
         await Promise.all(removePromises);
       }
 
+      setShowTransferDialog(false);
+      setPendingConflicts([]);
       setOpen(false);
 
-      // Call success callback to refresh data
       if (onEditSuccess) {
         onEditSuccess();
       }
     } catch (error) {
       console.error("Failed to update division:", error);
+    } finally {
+      setTransferSubmitting(false);
     }
   };
 
-  const isLoading = loading.update || deptLoading.update || divisionLoading;
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!divisionName.trim() || !divisionManager) {
+      return;
+    }
+
+    const currentHeadId = divisionData?.division?.head?.employeeId;
+    const headChanged = Boolean(divisionManager && divisionManager !== currentHeadId);
+    const newlyAddedDeptIds = selectedDepartmentIds.filter(
+      (id) => !currentDepartmentIds.includes(id),
+    );
+
+    if (headChanged || newlyAddedDeptIds.length > 0) {
+      const conflicts = findDivisionAssignmentConflicts({
+        targetDivisionId: String(division.id),
+        selectedHeadId: headChanged ? divisionManager : undefined,
+        selectedDepartmentIds: newlyAddedDeptIds,
+        divisions: allDivisions,
+        departments: allDepartments,
+        managers,
+      });
+      if (conflicts.length > 0) {
+        setPendingConflicts(conflicts);
+        setShowTransferDialog(true);
+        return;
+      }
+    }
+
+    await executeDivisionUpdate();
+  };
+
+  const isLoading = loading.update || deptLoading.update || divisionLoading || transferSubmitting;
 
   return (
+    <>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="max-w-[550px] rounded-xl p-0 overflow-hidden">
@@ -333,6 +387,18 @@ const EditDivisionDialog: React.FC<EditDivisionDialogProps> = ({
         </div>
       </DialogContent>
     </Dialog>
+
+    <AssignmentTransferDialog
+      open={showTransferDialog}
+      onOpenChange={setShowTransferDialog}
+      entityLabel="Division"
+      targetName={divisionName.trim() || division.divisionName}
+      conflicts={pendingConflicts}
+      loading={isLoading}
+      transferNowLabel="Confirm Reassignment"
+      onTransferNow={() => executeDivisionUpdate(pendingConflicts)}
+    />
+  </>
   );
 };
 

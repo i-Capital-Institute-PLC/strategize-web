@@ -70,3 +70,31 @@ export const deduplicateCheckinoutSessions = <T extends CheckinoutSessionLike>(
   }
   return Array.from(sessionsById.values());
 };
+
+/**
+ * Returns only the historical check-in/out sessions permitted in the History tab:
+ * organization-wide history is limited to SUPER_ADMIN; all other roles see only
+ * their own and directly supervised sessions.
+ */
+export const selectHistoricalScopedSessions = <
+  T extends CheckinoutSessionLike,
+>({
+  isSuperAdmin,
+  allSessions,
+  teamSessions,
+  ownSessions,
+  today = new Date(),
+}: {
+  isSuperAdmin: boolean;
+  allSessions: T[];
+  teamSessions: T[];
+  ownSessions: T[];
+  today?: Date;
+}): T[] => {
+  const scopedSessions = isSuperAdmin
+    ? [...allSessions, ...teamSessions, ...ownSessions]
+    : [...teamSessions, ...ownSessions];
+  return deduplicateCheckinoutSessions(scopedSessions).filter((session) =>
+    isHistoricalCheckinoutSession(session, today),
+  );
+};

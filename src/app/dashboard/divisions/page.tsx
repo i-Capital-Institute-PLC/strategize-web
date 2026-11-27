@@ -10,13 +10,22 @@ import DivisionPagination from "@/components/divisions/DivisionPagination";
 import AddDivisionDialog from "@/components/divisions/AddDivisionDialog";
 import AddDepartmentDialog from "@/components/departments/AddDepartmentDialog";
 import EmptyState from "@/components/divisions/EmptyState";
+import { AssignmentTransferDialog } from "@/components/shared/AssignmentTransferDialog";
 import { GET_DIVISIONS } from "@/lib/graphql/queries/divisions";
 import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
 import { GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
+import { REQUEST_DEPARTURE_CLEARANCE } from "@/lib/graphql/mutations/target-rebalancing";
 import { useDivisionMutations } from "@/hooks/divisions/useDivisionMutations";
 import { useDepartmentMutations } from "@/hooks/departments/useDepartmentMutations";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
 import { useOrganizationId } from "@/hooks/useOrganizationId";
+import {
+  findDivisionAssignmentConflicts,
+  findDepartmentAssignmentConflicts,
+  type AssignmentConflict,
+} from "@/lib/org-structure/assignment-conflicts";
+import { toast } from "sonner";
+import { useMutation } from "@apollo/client";
 import type {
   PaginatedDivisions,
   PaginatedEmployees,
@@ -56,6 +65,20 @@ const DivisionsPage = () => {
     nextFetchPolicy: "cache-first",
   });
 
+  // Fetch full division list for accurate transfer conflict checks beyond page 1
+  const {
+    data: allDivisionsData,
+    refetch: refetchAllDivisions,
+  } = useQuery<{ divisions: PaginatedDivisions }>(GET_DIVISIONS, {
+    variables: {
+      page: 1,
+      limit: 200,
+    },
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-first",
+    skip: !canAccessEmployees,
+  });
+
   // Fetch employees for director selection (DIRECTOR role for divisions)
   // Only fetch if user has admin access (backend requires ADMIN or SUPER_ADMIN)
   const { data: employeesData } = useQuery<{ employees: PaginatedEmployees }>(
@@ -63,7 +86,7 @@ const DivisionsPage = () => {
     {
       variables: {
         page: 1,
-        limit: 100, // Get enough directors for the dropdown
+        limit: 200,
       },
       fetchPolicy: "cache-first",
       skip: !canAccessEmployees,
@@ -76,7 +99,7 @@ const DivisionsPage = () => {
   }>(GET_DEPARTMENTS, {
     variables: {
       page: 1,
-      limit: 100, // Get enough departments for the dropdown
+      limit: 200, // Get enough departments for dropdowns & conflict checks
     },
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
@@ -84,7 +107,7 @@ const DivisionsPage = () => {
   });
 
   // Division mutations
-  const { createDivision, loading: mutationLoading } = useDivisionMutations();
+  const { createDivision, updateDivision, loading: mutationLoading } = useDivisionMutations();
 
   // Department mutations
   const {
@@ -92,6 +115,20 @@ const DivisionsPage = () => {
     updateDepartment,
     loading: departmentMutationLoading,
   } = useDepartmentMutations();
+  const [requestDepartureClearance] = useMutation(REQUEST_DEPARTURE_CLEARANCE);
+
+  const [conflictDialogState, setConflictDialogState] = useState<{
+    open: boolean;
+    entityLabel: "Division" | "Department";
+    targetName: string;
+    conflicts: AssignmentConflict[];
+  }>({
+    open: false,
+    entityLabel: "Division",
+    targetName: "",
+    conflicts: [],
+  });
+  const [conflictBusy, setConflictBusy] = useState(false);
 
   // Add Division Dialog state
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
@@ -176,12 +213,33 @@ const DivisionsPage = () => {
     );
   }, [departmentsData]);
 
-  // Transform employees data for department members (NORMAL role only)
+  // Transform employees data for department members (includes NORMAL, SMEAL, HR, COORDINATOR, MANAGER)
   const allMembers = React.useMemo(() => {
     if (!employeesData?.employees.items) return [];
 
     return employeesData.employees.items
-      .filter((employee: GraphQLEmployee) => employee.role === "NORMAL")
+      .filter(
+        (employee: GraphQLEmployee) =>
+          employee.status === "ACTIVE" &&
+          employee.role !== "SUPER_ADMIN" &&
+          employee.role !== "ADMIN" &&
+          employee.role !== "CEO" &&
+          employee.role !== "DCEO",
+      )
+      .map((employee: GraphQLEmployee) => ({
+        employeeId: employee.employeeId,
+        fullName: employee.fullName,
+      }));
+  }, [employeesData]);
+
+  const deptManagers = React.useMemo(() => {
+    if (!employeesData?.employees.items) return [];
+    return employeesData.employees.items
+      .filter(
+        (employee: GraphQLEmployee) =>
+          employee.status === "ACTIVE" &&
+          ["MANAGER", "HR", "SMEAL", "COORDINATOR"].includes(employee.role),
+      )
       .map((employee: GraphQLEmployee) => ({
         employeeId: employee.employeeId,
         fullName: employee.fullName,
@@ -213,12 +271,24 @@ const DivisionsPage = () => {
     setIsAddDialogOpen(true);
   };
 
-  const handleSubmitDivision = async () => {
+  const executeCreateDivision = async (conflicts: AssignmentConflict[] = []) => {
     if (!divisionName.trim() || !divisionManager) {
       return;
     }
 
     try {
+      setConflictBusy(true);
+      for (const conflict of conflicts) {
+        if (conflict.isEmployee && conflict.fromDivisionId) {
+          await updateDivision({
+            input: {
+              divisionId: conflict.fromDivisionId,
+              headUserId: null as unknown as string,
+            },
+          });
+        }
+      }
+
       // First create the division
       const createdDivision = await createDivision({
         input: {
@@ -230,13 +300,11 @@ const DivisionsPage = () => {
 
       // If departments were selected and division was created successfully, assign them
       if (createdDivision && selectedDepartments.length > 0) {
-        // Find the department IDs for the selected department names
         const departmentIds =
           departmentsData?.departments.items
             .filter((dept) => selectedDepartments.includes(dept.name))
             .map((dept) => dept.departmentId) || [];
 
-        // Update each department to assign it to the new division
         const updatePromises = departmentIds.map((departmentId) =>
           updateDepartment({
             input: {
@@ -246,22 +314,112 @@ const DivisionsPage = () => {
           })
         );
 
-        // Wait for all department updates to complete
         await Promise.all(updatePromises);
       }
 
-      // Reset form
       setDivisionName("");
       setDivisionManager("");
       setSelectedDepartments([]);
       setIsAddDialogOpen(false);
+      setConflictDialogState((prev) => ({ ...prev, open: false, conflicts: [] }));
+      void refetchDivisions();
     } catch (error) {
       console.error("Error creating division:", error);
+    } finally {
+      setConflictBusy(false);
     }
+  };
+
+  const handleSubmitDivision = async () => {
+    if (!divisionName.trim() || !divisionManager) {
+      return;
+    }
+
+    const selectedDeptIds =
+      departmentsData?.departments.items
+        .filter((dept) => selectedDepartments.includes(dept.name))
+        .map((dept) => dept.departmentId) || [];
+
+    const conflicts = findDivisionAssignmentConflicts({
+      selectedHeadId: divisionManager,
+      selectedDepartmentIds: selectedDeptIds,
+      divisions: allDivisionsData?.divisions.items || divisionsData?.divisions.items || [],
+      departments: departmentsData?.departments.items || [],
+      managers,
+    });
+
+    if (conflicts.length > 0) {
+      setConflictDialogState({
+        open: true,
+        entityLabel: "Division",
+        targetName: divisionName.trim(),
+        conflicts,
+      });
+      return;
+    }
+
+    await executeCreateDivision();
   };
 
   const handleAddDepartment = () => {
     setIsAddDepartmentDialogOpen(true);
+  };
+
+  const executeCreateDeptFromDivisionPage = async (
+    conflicts: AssignmentConflict[] = [],
+  ) => {
+    if (!departmentName.trim() || !departmentManager || !selectedDepartment) {
+      return;
+    }
+    const effectiveDate = new Date().toISOString().split("T")[0];
+    const conflictIds = new Set(conflicts.map((c) => c.id));
+    const headConflicted = Boolean(departmentManager && conflictIds.has(departmentManager));
+    const nonConflictingMembers = departmentMembers.filter((id) => !conflictIds.has(id));
+
+    try {
+      setConflictBusy(true);
+      const created = await createDepartment({
+        input: {
+          name: departmentName.trim(),
+          headUserId: headConflicted ? undefined : departmentManager,
+          divisionId: selectedDepartment,
+        },
+        employeeIds: conflicts.length > 0 ? nonConflictingMembers : departmentMembers,
+      });
+
+      if (created && conflicts.length > 0) {
+        for (const conflict of conflicts) {
+          if (!conflict.fromDepartmentId) continue;
+          const roleTag = conflict.isDepartmentHeadConflict ? "[TARGET_ROLE=HEAD] " : "";
+          await requestDepartureClearance({
+            variables: {
+              input: {
+                employeeId: conflict.id,
+                departmentId: conflict.fromDepartmentId,
+                effectiveDate,
+                reason: `[INTERNAL_TRANSFER:toDepartmentId=${created.departmentId}] ${roleTag}Transfer requested during creation of ${created.name}`,
+              },
+            },
+          });
+        }
+        toast.success(
+          `Transfer request notification(s) sent to CEO / DCEO / HR for ${conflicts.length} employee(s).`,
+        );
+      }
+
+      setDepartmentName("");
+      setDepartmentManager("");
+      setSelectedDepartment("");
+      setDepartmentMembers([]);
+      setIsAddDepartmentDialogOpen(false);
+      setConflictDialogState((prev) => ({ ...prev, open: false, conflicts: [] }));
+      void refetchDivisions();
+      if (canAccessEmployees) void refetchAllDivisions();
+    } catch (error) {
+      console.error("Error creating department:", error);
+    } finally {
+      setConflictBusy(false);
+    }
   };
 
   const handleSubmitDepartment = async () => {
@@ -269,25 +427,24 @@ const DivisionsPage = () => {
       return;
     }
 
-    try {
-      await createDepartment({
-        input: {
-          name: departmentName.trim(),
-          headUserId: departmentManager,
-          divisionId: selectedDepartment,
-        },
-        employeeIds: departmentMembers, // Assign selected members
-      });
+    const conflicts = findDepartmentAssignmentConflicts({
+      selectedHeadId: departmentManager,
+      selectedMemberIds: departmentMembers,
+      departments: departmentsData?.departments.items || [],
+      employees: employeesData?.employees.items || [],
+    });
 
-      // Reset form
-      setDepartmentName("");
-      setDepartmentManager("");
-      setSelectedDepartment("");
-      setDepartmentMembers([]);
-      setIsAddDepartmentDialogOpen(false);
-    } catch (error) {
-      console.error("Error creating department:", error);
+    if (conflicts.length > 0) {
+      setConflictDialogState({
+        open: true,
+        entityLabel: "Department",
+        targetName: departmentName.trim(),
+        conflicts,
+      });
+      return;
     }
+
+    await executeCreateDeptFromDivisionPage();
   };
 
   // Loading state
@@ -390,6 +547,7 @@ const DivisionsPage = () => {
               loading={loading}
               error={divisionsError ? String(divisionsError) : undefined}
               managers={managers}
+              allDivisions={allDivisionsData?.divisions.items || divisionsData?.divisions.items || []}
               allDepartments={departmentsData?.departments?.items?.map((d) => ({
                 departmentId: d.departmentId,
                 name: d.name,
@@ -397,7 +555,8 @@ const DivisionsPage = () => {
               })) || []}
               onAddDepartment={handleAddDepartment}
               onEditSuccess={() => {
-                refetchDivisions();
+                void refetchDivisions();
+                if (canAccessEmployees) void refetchAllDivisions();
               }}
               readOnly={!(guards.isAdmin || guards.isSuperAdmin || guards.isSMEAL || guards.isHR || guards.isDirector)}
             />
@@ -443,7 +602,7 @@ const DivisionsPage = () => {
         setSelectedDivision={setSelectedDepartment}
         departmentMembers={departmentMembers}
         setDepartmentMembers={setDepartmentMembers}
-        managers={managers.map((m) => ({ employeeId: m.id, fullName: m.name }))}
+        managers={deptManagers}
         divisions={
           divisionsData?.divisions.items.map((d) => ({
             divisionId: d.divisionId,
@@ -452,6 +611,28 @@ const DivisionsPage = () => {
         }
         allMembers={allMembers}
         onSubmit={handleSubmitDepartment}
+      />
+
+      <AssignmentTransferDialog
+        open={conflictDialogState.open}
+        onOpenChange={(open) =>
+          setConflictDialogState((prev) => ({ ...prev, open }))
+        }
+        entityLabel={conflictDialogState.entityLabel}
+        targetName={conflictDialogState.targetName || "Target Unit"}
+        conflicts={conflictDialogState.conflicts}
+        loading={conflictBusy || mutationLoading.create || departmentMutationLoading.create}
+        transferNowLabel="Confirm Reassignment"
+        onTransferNow={
+          conflictDialogState.entityLabel === "Division"
+            ? () => executeCreateDivision(conflictDialogState.conflicts)
+            : undefined
+        }
+        onRequestApproval={
+          conflictDialogState.entityLabel === "Department"
+            ? () => executeCreateDeptFromDivisionPage(conflictDialogState.conflicts)
+            : undefined
+        }
       />
     </div>
   );

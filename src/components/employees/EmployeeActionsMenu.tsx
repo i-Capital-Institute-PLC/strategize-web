@@ -29,7 +29,10 @@ const EmployeeActionsMenu = ({
 
   const canBeAddedToDepartment =
     originalEmployee?.role === "NORMAL" ||
-    originalEmployee?.role === "COORDINATOR";
+    originalEmployee?.role === "COORDINATOR" ||
+    originalEmployee?.role === "SMEAL" ||
+    originalEmployee?.role === "HR" ||
+    originalEmployee?.role === "MANAGER";
 
   const isHR = role === "HR";
   const canEdit = guards.isAdmin || guards.isSuperAdmin || isHR || can("employees:update_all");

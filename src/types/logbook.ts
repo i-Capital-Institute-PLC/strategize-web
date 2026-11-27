@@ -514,6 +514,7 @@ export interface FrontendLogbookItem {
   evidenceApprovalRevision?: number;
   evidenceReviewedAt?: string | null;
   evidenceRejectionReason?: string | null;
+  isHistoricalReadOnly?: boolean;
   createdAt: string;
   updatedAt: string;
   employee?: {

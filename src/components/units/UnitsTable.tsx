@@ -40,10 +40,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useQuery } from "@apollo/client";
+import { useMutation, useQuery } from "@apollo/client";
 import { GET_DIVISIONS } from "@/lib/graphql/queries/divisions";
 import { GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
 import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
+import { PROCESS_INTERNAL_TRANSFER } from "@/lib/graphql/mutations/target-rebalancing";
+import { AssignmentTransferDialog } from "@/components/shared/AssignmentTransferDialog";
+import {
+  findUnitAssignmentConflicts,
+  type AssignmentConflict,
+} from "@/lib/org-structure/assignment-conflicts";
+import { toast } from "sonner";
 import { MoreHorizontal, Pencil, Trash2, Eye, Users, Plus, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import UserAvatar from "@/components/UserAvatar";
@@ -73,6 +80,13 @@ export default function UnitsTable({
   const [showCreate, setShowCreate] = useState(false);
   const [editUnit, setEditUnit] = useState<Unit | null>(null);
   const [deleteUnit, setDeleteUnit] = useState<Unit | null>(null);
+  const [processInternalTransfer] = useMutation(PROCESS_INTERNAL_TRANSFER);
+  const [pendingUnitAction, setPendingUnitAction] = useState<{
+    mode: "create" | "edit";
+    formValues: typeof form;
+    conflicts: AssignmentConflict[];
+  } | null>(null);
+  const [unitTransferBusy, setUnitTransferBusy] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
@@ -124,49 +138,115 @@ export default function UnitsTable({
       memberIds: [],
     });
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name) return;
+  const executeUnitSave = async (
+    mode: "create" | "edit",
+    values: typeof form,
+    conflicts: AssignmentConflict[] = [],
+  ) => {
+    const isDivision = values.divisionId && values.divisionId !== "none";
+    const isDepartment = values.departmentId && values.departmentId !== "none";
+    const effectiveDate = new Date().toISOString().split("T")[0];
+
     try {
-      const isDivision = form.divisionId && form.divisionId !== "none";
-      const isDepartment = form.departmentId && form.departmentId !== "none";
-      await createUnit({
-        name: form.name,
-        description: form.description || undefined,
-        organizationId: getOrganizationId(),
-        divisionId: isDivision && !isDepartment ? form.divisionId : undefined,
-        departmentId: isDepartment && !isDivision ? form.departmentId : undefined,
-        unitLeadUserId: form.unitLeadUserId && form.unitLeadUserId !== "none" ? form.unitLeadUserId : undefined,
-        memberIds: form.memberIds.length > 0 ? form.memberIds : undefined,
-      });
+      setUnitTransferBusy(true);
+      for (const conflict of conflicts) {
+        if (conflict.fromUnitId) {
+          const oldUnit = units.find((u) => u.unitId === conflict.fromUnitId);
+          if (oldUnit) {
+            const remainingMembers = (oldUnit.members || [])
+              .map((m) => m.employeeId)
+              .filter((id) => id !== conflict.id);
+            await updateUnit({
+              unitId: oldUnit.unitId,
+              unitLeadUserId:
+                oldUnit.unitLead?.employeeId === conflict.id
+                  ? undefined
+                  : oldUnit.unitLead?.employeeId,
+              memberIds: remainingMembers,
+            });
+          }
+        }
+        if (conflict.fromDepartmentId && isDepartment && values.departmentId !== "none") {
+          await processInternalTransfer({
+            variables: {
+              input: {
+                employeeId: conflict.id,
+                fromDepartmentId: conflict.fromDepartmentId,
+                toDepartmentId: values.departmentId,
+                effectiveDate,
+                reason: `Transferred when assigning to unit "${values.name}"`,
+              },
+            },
+          });
+        }
+      }
+
+      if (mode === "create") {
+        await createUnit({
+          name: values.name,
+          description: values.description || undefined,
+          organizationId: getOrganizationId(),
+          divisionId: isDivision && !isDepartment ? values.divisionId : undefined,
+          departmentId: isDepartment && !isDivision ? values.departmentId : undefined,
+          unitLeadUserId:
+            values.unitLeadUserId && values.unitLeadUserId !== "none"
+              ? values.unitLeadUserId
+              : undefined,
+          memberIds: values.memberIds.length > 0 ? values.memberIds : undefined,
+        });
+        setShowCreate(false);
+      } else if (editUnit) {
+        await updateUnit({
+          unitId: editUnit.unitId,
+          name: values.name,
+          description: values.description || undefined,
+          divisionId: isDivision && !isDepartment ? values.divisionId : undefined,
+          departmentId: isDepartment && !isDivision ? values.departmentId : undefined,
+          unitLeadUserId:
+            values.unitLeadUserId && values.unitLeadUserId !== "none"
+              ? values.unitLeadUserId
+              : undefined,
+          memberIds: values.memberIds,
+          organizationId: getOrganizationId(),
+        });
+        setEditUnit(null);
+      }
+
+      if (conflicts.length > 0) {
+        toast.success(`Transferred ${conflicts.length} assignment(s) into ${values.name}.`);
+      }
       resetForm();
-      setShowCreate(false);
+      setPendingUnitAction(null);
     } catch {
       /* handled */
+    } finally {
+      setUnitTransferBusy(false);
     }
   };
 
-  const handleEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editUnit || !form.name) return;
-    try {
-      const isDivision = form.divisionId && form.divisionId !== "none";
-      const isDepartment = form.departmentId && form.departmentId !== "none";
-      await updateUnit({
-        unitId: editUnit.unitId,
-        name: form.name,
-        description: form.description || undefined,
-        divisionId: isDivision && !isDepartment ? form.divisionId : undefined,
-        departmentId: isDepartment && !isDivision ? form.departmentId : undefined,
-        unitLeadUserId: form.unitLeadUserId && form.unitLeadUserId !== "none" ? form.unitLeadUserId : undefined,
-        memberIds: form.memberIds,
-        organizationId: getOrganizationId(),
-      });
-      resetForm();
-      setEditUnit(null);
-    } catch {
-      /* handled */
+  const handleSubmitUnitValues = async (
+    mode: "create" | "edit",
+    submittedForm: typeof form,
+  ) => {
+    if (!submittedForm.name) return;
+    setForm(submittedForm);
+
+    const conflicts = findUnitAssignmentConflicts({
+      targetUnitId: mode === "edit" ? editUnit?.unitId : undefined,
+      targetDepartmentId: submittedForm.departmentId,
+      selectedLeadId: submittedForm.unitLeadUserId,
+      selectedMemberIds: submittedForm.memberIds,
+      units,
+      departments,
+      employees,
+    });
+
+    if (conflicts.length > 0) {
+      setPendingUnitAction({ mode, formValues: submittedForm, conflicts });
+      return;
     }
+
+    await executeUnitSave(mode, submittedForm);
   };
 
   const handleDelete = async () => {
@@ -249,7 +329,7 @@ export default function UnitsTable({
     isLoading,
     onCancel,
   }: {
-    onSubmit: (e: React.FormEvent) => void;
+    onSubmit: (values: typeof form) => void | Promise<void>;
     submitLabel: string;
     isLoading: boolean;
     onCancel: () => void;
@@ -287,7 +367,7 @@ export default function UnitsTable({
         departmentId: hierarchyType === "department" && localForm.departmentId !== "none" ? localForm.departmentId : "none",
       };
       setForm(finalForm);
-      setTimeout(() => onSubmit(e), 0);
+      void onSubmit(finalForm);
     };
 
     return (
@@ -710,9 +790,9 @@ export default function UnitsTable({
             </DialogDescription>
           </DialogHeader>
           <UnitForm
-            onSubmit={handleCreate}
+            onSubmit={(values) => handleSubmitUnitValues("create", values)}
             submitLabel="Create Unit"
-            isLoading={mutLoading.create}
+            isLoading={mutLoading.create || unitTransferBusy}
             onCancel={() => setShowCreate(false)}
           />
         </DialogContent>
@@ -728,9 +808,9 @@ export default function UnitsTable({
             </DialogDescription>
           </DialogHeader>
           <UnitForm
-            onSubmit={handleEdit}
+            onSubmit={(values) => handleSubmitUnitValues("edit", values)}
             submitLabel="Save Changes"
-            isLoading={mutLoading.update}
+            isLoading={mutLoading.update || unitTransferBusy}
             onCancel={() => setEditUnit(null)}
           />
         </DialogContent>
@@ -759,6 +839,27 @@ export default function UnitsTable({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AssignmentTransferDialog
+        open={Boolean(pendingUnitAction)}
+        onOpenChange={(open) => {
+          if (!open) setPendingUnitAction(null);
+        }}
+        entityLabel="Unit"
+        targetName={pendingUnitAction?.formValues.name || "Unit"}
+        conflicts={pendingUnitAction?.conflicts || []}
+        loading={mutLoading.create || mutLoading.update || unitTransferBusy}
+        transferNowLabel="Confirm Reassignment"
+        onTransferNow={() =>
+          pendingUnitAction
+            ? executeUnitSave(
+                pendingUnitAction.mode,
+                pendingUnitAction.formValues,
+                pendingUnitAction.conflicts,
+              )
+            : undefined
+        }
+      />
     </>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 import React, { useState } from "react";
-import { useQuery } from "@apollo/client";
+import { useMutation, useQuery } from "@apollo/client";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
 import DepartmentTable, {
@@ -10,12 +10,18 @@ import DepartmentFilterBar from "@/components/departments/DepartmentFilterBar";
 import DepartmentPagination from "@/components/departments/DepartmentPagination";
 import AddDepartmentDialog from "@/components/departments/AddDepartmentDialog";
 import EmptyState from "@/components/departments/EmptyState";
+import { AssignmentTransferDialog } from "@/components/shared/AssignmentTransferDialog";
 import { GET_DEPARTMENTS, GET_DEPARTMENT, GET_DEPARTMENT_SAFE } from "@/lib/graphql/queries/departments";
 import { GET_DIVISIONS, GET_DIVISION, GET_DIVISION_SAFE } from "@/lib/graphql/queries/divisions";
 import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
 import { GET_STRATEGIC_PLANS } from "@/lib/graphql/queries/strategicPlans";
+import { REQUEST_DEPARTURE_CLEARANCE } from "@/lib/graphql/mutations/target-rebalancing";
 import { useDepartmentMutations } from "@/hooks/departments/useDepartmentMutations";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
+import {
+  findDepartmentAssignmentConflicts,
+  type AssignmentConflict,
+} from "@/lib/org-structure/assignment-conflicts";
 import {
   DepartmentsQueryVariables,
   Department as GraphQLDepartment,
@@ -71,6 +77,20 @@ const DepartmentsPage = () => {
     skip: isManagement,
   });
 
+  // Fetch full department list for accurate cross-department transfer conflict checks
+  const {
+    data: allDepartmentsData,
+    refetch: refetchAllDepartments,
+  } = useQuery<{ departments: PaginatedDepartments }>(GET_DEPARTMENTS, {
+    variables: {
+      page: 1,
+      limit: 200,
+    } as DepartmentsQueryVariables,
+    fetchPolicy: "cache-first",
+    nextFetchPolicy: "cache-first",
+    skip: !canAccessEmployees,
+  });
+
   // Scoped queries for Directors/Managers
   const {
     data: scopedDivisionData,
@@ -114,7 +134,7 @@ const DepartmentsPage = () => {
   const { data: employeesData } = useQuery<{ employees: PaginatedEmployees }>(
     GET_EMPLOYEES,
     {
-      variables: { page: 1, limit: 100 },
+      variables: { page: 1, limit: 200 },
       skip: !canAccessEmployees,
     }
   );
@@ -122,6 +142,7 @@ const DepartmentsPage = () => {
   // Department mutations
   const { createDepartment, loading: mutationLoading } =
     useDepartmentMutations();
+  const [requestDepartureClearance] = useMutation(REQUEST_DEPARTURE_CLEARANCE);
 
   // Add Department Dialog state
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
@@ -129,6 +150,9 @@ const DepartmentsPage = () => {
   const [departmentManager, setDepartmentManager] = useState("");
   const [selectedDivision, setSelectedDivision] = useState("");
   const [departmentMembers, setDepartmentMembers] = useState<string[]>([]);
+  const [pendingConflicts, setPendingConflicts] = useState<AssignmentConflict[]>([]);
+  const [showTransferDialog, setShowTransferDialog] = useState(false);
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
 
   // Transform GraphQL data to UI format
   const transformDepartment = (dept: any): Department => ({
@@ -211,6 +235,7 @@ const DepartmentsPage = () => {
 
   const refetch = () => {
     if (isAdmin) globalRefetch();
+    if (canAccessEmployees) void refetchAllDepartments();
     if (guards.isDirector) divisionRefetch();
     if (guards.isManager) departmentRefetch();
   };
@@ -218,17 +243,31 @@ const DepartmentsPage = () => {
   // Get available divisions for filter
   const divisions = divisionsData?.divisions?.items || [];
 
-  // Get managers (employees with MANAGER role only)
-  const managers =
-    employeesData?.employees?.items?.filter(
-      (emp: Employee) => emp.role === EmployeeRole.MANAGER
-    ) || [];
+  const rawDepartments =
+    allDepartmentsData?.departments?.items ||
+    globalDepartmentsData?.departments?.items ||
+    [];
+  const rawEmployees = employeesData?.employees?.items || [];
 
-  // Get all employees for member selection (NORMAL role only)
-  const allEmployees =
-    employeesData?.employees?.items?.filter(
-      (emp: Employee) => emp.role === EmployeeRole.NORMAL
-    ) || [];
+  // Get managers (department leaders: MANAGER, HR, SMEAL, COORDINATOR)
+  const managers = rawEmployees.filter(
+    (emp: Employee) =>
+      emp.status === "ACTIVE" &&
+      (emp.role === EmployeeRole.MANAGER ||
+        emp.role === EmployeeRole.HR ||
+        emp.role === EmployeeRole.SMEAL ||
+        emp.role === EmployeeRole.COORDINATOR),
+  );
+
+  // Get all active non-executive employees for member selection (includes NORMAL, SMEAL, HR, COORDINATOR, MANAGER)
+  const allEmployees = rawEmployees.filter(
+    (emp: Employee) =>
+      emp.status === "ACTIVE" &&
+      emp.role !== EmployeeRole.SUPER_ADMIN &&
+      emp.role !== EmployeeRole.ADMIN &&
+      emp.role !== EmployeeRole.CEO &&
+      emp.role !== EmployeeRole.DCEO,
+  );
 
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
@@ -256,12 +295,21 @@ const DepartmentsPage = () => {
     setIsAddDialogOpen(true);
   };
 
-  const handleSubmitDepartment = async () => {
-    if (!departmentName.trim()) {
-      return;
-    }
+  const resetAddForm = () => {
+    setDepartmentName("");
+    setDepartmentManager("");
+    setSelectedDivision("");
+    setDepartmentMembers([]);
+    setPendingConflicts([]);
+    setShowTransferDialog(false);
+    setIsAddDialogOpen(false);
+    refetch();
+  };
 
-    // Get organizationId from active strategic plan
+  const executeCreateDepartment = async (
+    mode: "normal" | "requestApproval",
+    conflicts: AssignmentConflict[] = [],
+  ) => {
     const activeStrategicPlan = strategicPlansData?.strategicPlans?.items?.find(
       (plan: any) => plan.isActive
     );
@@ -272,29 +320,79 @@ const DepartmentsPage = () => {
       return;
     }
 
+    const effectiveDate = new Date().toISOString().split("T")[0];
+    const conflictIds = new Set(conflicts.map((c) => c.id));
+    const headConflicted = Boolean(departmentManager && conflictIds.has(departmentManager));
+    const nonConflictingMembers = departmentMembers.filter((id) => !conflictIds.has(id));
+
     try {
-      await createDepartment({
+      setTransferSubmitting(true);
+      const created = await createDepartment({
         input: {
           name: departmentName.trim(),
           divisionId: selectedDivision || undefined,
-          headUserId: departmentManager || undefined,
-          organizationId: organizationId,
+          headUserId:
+            mode === "requestApproval" && headConflicted
+              ? undefined
+              : departmentManager || undefined,
+          organizationId,
         },
-        employeeIds: departmentMembers,
+        employeeIds:
+          mode === "normal"
+            ? departmentMembers
+            : nonConflictingMembers,
       });
 
-      // Reset form
-      setDepartmentName("");
-      setDepartmentManager("");
-      setSelectedDivision("");
-      setDepartmentMembers([]);
-      setIsAddDialogOpen(false);
+      if (created && conflicts.length > 0 && mode === "requestApproval") {
+        for (const conflict of conflicts) {
+          if (!conflict.fromDepartmentId) continue;
+          const roleTag = conflict.isDepartmentHeadConflict ? "[TARGET_ROLE=HEAD] " : "";
+          await requestDepartureClearance({
+            variables: {
+              input: {
+                employeeId: conflict.id,
+                departmentId: conflict.fromDepartmentId,
+                effectiveDate,
+                reason: `[INTERNAL_TRANSFER:toDepartmentId=${created.departmentId}] ${roleTag}Transfer requested during creation of ${created.name}`,
+              },
+            },
+          });
+        }
+        toast.success(
+          `Transfer request notification(s) sent to CEO / DCEO / HR for ${conflicts.length} employee(s).`,
+        );
+      }
 
-      // Refresh data after everything is complete
-      refetch();
+      resetAddForm();
     } catch (error) {
       console.error("Failed to create department:", error);
+      toast.error(
+        error instanceof Error ? error.message : "Failed to complete department transfer.",
+      );
+    } finally {
+      setTransferSubmitting(false);
     }
+  };
+
+  const handleSubmitDepartment = async () => {
+    if (!departmentName.trim()) {
+      return;
+    }
+
+    const conflicts = findDepartmentAssignmentConflicts({
+      selectedHeadId: departmentManager || undefined,
+      selectedMemberIds: departmentMembers,
+      departments: rawDepartments,
+      employees: rawEmployees,
+    });
+
+    if (conflicts.length > 0) {
+      setPendingConflicts(conflicts);
+      setShowTransferDialog(true);
+      return;
+    }
+
+    await executeCreateDepartment("normal");
   };
 
   const loading = (isAdmin ? globalDepartmentsLoading : (divisionLoading || departmentLoading)) || mutationLoading.create;
@@ -410,6 +508,8 @@ const DepartmentsPage = () => {
           <div className="dark:bg-muted rounded-lg border table-container">
             <DepartmentTable
               departments={departments}
+              rawDepartments={rawDepartments}
+              rawEmployees={rawEmployees}
               readOnly={!canAccessEmployees}
               loading={loading}
               error={error?.message}
@@ -450,7 +550,17 @@ const DepartmentsPage = () => {
         divisions={divisions}
         allMembers={allEmployees}
         onSubmit={handleSubmitDepartment}
-        loading={mutationLoading.create}
+        loading={mutationLoading.create || transferSubmitting}
+      />
+
+      <AssignmentTransferDialog
+        open={showTransferDialog}
+        onOpenChange={setShowTransferDialog}
+        entityLabel="Department"
+        targetName={departmentName.trim() || "New Department"}
+        conflicts={pendingConflicts}
+        loading={mutationLoading.create || transferSubmitting}
+        onRequestApproval={() => executeCreateDepartment("requestApproval", pendingConflicts)}
       />
     </div>
   );

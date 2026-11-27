@@ -21,6 +21,12 @@ export {
   type OrgUnitType,
 } from "./orgUnitStore";
 
+// Transfer History View Store
+export {
+  useTransferViewStore,
+  type TransferHistoryItem,
+} from "./transferViewStore";
+
 // Strategic Period Store
 export {
   useStrategicPeriodStore,

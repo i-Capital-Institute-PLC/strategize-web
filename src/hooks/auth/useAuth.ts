@@ -86,7 +86,7 @@ export const useAuth = ({ bootstrap = false }: UseAuthOptions = {}) => {
             const existingUser = authStore.user;
             const { data } = await apolloClient.query({
               query: GET_ME,
-              fetchPolicy: existingUser ? "cache-first" : "network-only",
+              fetchPolicy: "network-only",
             });
 
             if (data?.me) {

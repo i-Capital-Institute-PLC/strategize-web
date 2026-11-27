@@ -14,7 +14,11 @@ import {
   getQuarterLabelForPeriod,
   isQuarterlyPeriod,
 } from "@/lib/strategic-periods/periodDates";
-import { useAuthStore, useStrategicPeriodStore } from "@/stores";
+import {
+  useAuthStore,
+  useStrategicPeriodStore,
+  useTransferViewStore,
+} from "@/stores";
 import type {
   KpiQuarterPerformanceReport,
   ScorecardLevel,
@@ -57,6 +61,9 @@ export default function QuarterlyPerformanceOverview({
   viewMode?: "organization" | "personal";
 }) {
   const user = useAuthStore((state) => state.user);
+  const selectedHistoryTransfer = useTransferViewStore(
+    (state) => state.selectedHistoryTransfer,
+  );
   const selectedPeriod = useStrategicPeriodStore((state) => state.selectedPeriod);
   const selectionValidated = useStrategicPeriodStore(
     (state) => state.selectionValidated,
@@ -94,23 +101,46 @@ export default function QuarterlyPerformanceOverview({
   }, [selectedPeriod, strategicPeriods]);
 
   const annualStrategicPeriodId = context?.annualPeriod.strategicPeriodId;
-  const isPersonalMode = viewMode === "personal" && Boolean(user?.employeeId);
+  const isHistoryMode = Boolean(selectedHistoryTransfer);
+  const isDepartmentHistoryMode =
+    isHistoryMode && selectedHistoryTransfer?.historyScope === "DEPARTMENT";
+  const isPersonalHistoryMode = isHistoryMode && !isDepartmentHistoryMode;
+  const isPersonalMode =
+    !isHistoryMode && viewMode === "personal" && Boolean(user?.employeeId);
   // A support KPI is still an owned, scored KPI for the assigned department
   // or division. Corporate monitoring keeps TARGET_ALLOCATION isolated to
   // avoid counting the same support contribution twice at enterprise level.
   const includeOwnedSupportKpis =
-    isPersonalMode || ["MANAGER", "DIRECTOR"].includes(user?.role || "");
+    isHistoryMode ||
+    isPersonalMode ||
+    ["MANAGER", "DIRECTOR"].includes(user?.role || "");
   const sharedDirectFilters = {
     annualStrategicPeriodId,
     quarterNumber: context?.quarterNumber,
-    ...(isPersonalMode ? { employeeId: user?.employeeId } : {}),
+    ...(isDepartmentHistoryMode && selectedHistoryTransfer
+      ? {
+          departmentId: selectedHistoryTransfer.fromDepartmentId,
+          includeHistorical: true,
+        }
+      : isPersonalHistoryMode && selectedHistoryTransfer
+        ? {
+            employeeId: user?.employeeId,
+            departmentId: selectedHistoryTransfer.fromDepartmentId,
+            includeHistorical: true,
+          }
+        : isPersonalMode
+          ? { employeeId: user?.employeeId }
+          : {}),
     ...(includeOwnedSupportKpis
       ? {}
       : { cascadeType: "TARGET_ALLOCATION" }),
     page: 1,
     limit: 1,
   };
-  const skip = !selectionValidated || !annualStrategicPeriodId;
+  const skip =
+    !selectionValidated ||
+    !annualStrategicPeriodId ||
+    (isPersonalHistoryMode && !user?.employeeId);
 
   const {
     data: primaryData,
@@ -122,7 +152,11 @@ export default function QuarterlyPerformanceOverview({
     variables: {
       filters: {
         ...sharedDirectFilters,
-        level: isPersonalMode ? "INDIVIDUAL" : primaryLevelForRole(user?.role),
+        level: isDepartmentHistoryMode
+          ? "DEPARTMENT"
+          : isPersonalHistoryMode || isPersonalMode
+            ? "INDIVIDUAL"
+            : primaryLevelForRole(user?.role),
       },
     },
     skip,
@@ -152,11 +186,17 @@ export default function QuarterlyPerformanceOverview({
       filters: {
         annualStrategicPeriodId,
         quarterNumber: context?.quarterNumber,
+        ...(isDepartmentHistoryMode && selectedHistoryTransfer
+          ? {
+              departmentId: selectedHistoryTransfer.fromDepartmentId,
+              includeHistorical: true,
+            }
+          : {}),
         page: 1,
         limit: 200,
       },
     },
-    skip,
+    skip: skip || isPersonalMode || isPersonalHistoryMode,
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
     notifyOnNetworkStatusChange: true,
@@ -207,13 +247,19 @@ export default function QuarterlyPerformanceOverview({
       <ExecutivePerformanceDashboard
         primaryReport={primaryReport}
         hierarchyReport={hierarchyReport}
-        supportReport={supportData?.supportPerformanceReport}
+        supportReport={
+          isPersonalMode || isPersonalHistoryMode
+            ? undefined
+            : supportData?.supportPerformanceReport
+        }
         selectedQuarter={context.quarterNumber}
         selectedQuarterPeriod={context.reportingPeriod}
         scopeLabel={
-          isPersonalMode
-            ? scopeLabels.SELF
-            : scopeLabels[primaryReport.scope] || "Performance"
+          isDepartmentHistoryMode
+            ? scopeLabels.DEPARTMENT
+            : isPersonalHistoryMode || isPersonalMode
+              ? scopeLabels.SELF
+              : scopeLabels[primaryReport.scope] || "Performance"
         }
       />
     </div>

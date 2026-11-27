@@ -28,6 +28,7 @@ interface ObjectiveTableRowProps {
     unitNames: Record<string, string>;
     enableSorting: boolean;
     allObjectives: Objective[];
+    readOnly?: boolean;
 }
 
 const ObjectiveTableRow: React.FC<ObjectiveTableRowProps> = ({
@@ -48,6 +49,7 @@ const ObjectiveTableRow: React.FC<ObjectiveTableRowProps> = ({
     unitNames,
     enableSorting,
     allObjectives,
+    readOnly = false,
 }) => {
     const {
         attributes,
@@ -88,11 +90,19 @@ const ObjectiveTableRow: React.FC<ObjectiveTableRowProps> = ({
         return own || "Please add title";
     };
 
+    const isPersonnelRow =
+        objective.type === "PERSONNEL" ||
+        objective.assigneeType === "PERSONNEL";
+    const resolvedAssigneeName =
+        unitNames[objective.assigneeId || ""] ||
+        objective.ownerUser?.fullName ||
+        "";
+
     const getSecondColumnContent = () => {
         if (usesAnnualOnlyKpiTargets(objective)) return "N/A";
-        if (objective.type === "PERSONNEL") {
+        if (isPersonnelRow) {
             return (
-                unitNames[objective.assigneeId || ""] ||
+                resolvedAssigneeName ||
                 (objective.title || objective.name || "").trim() ||
                 "Unnamed Personal Objective"
             );
@@ -155,10 +165,10 @@ const ObjectiveTableRow: React.FC<ObjectiveTableRowProps> = ({
 
             {showLevelSpecificColumn && (
                 <TableCell className="px-6 py-4 font-medium text-gray-900 dark:text-gray-100 max-w-sm">
-                    {objective.type === "PERSONNEL" ? (
+                    {isPersonnelRow ? (
                         <div className="flex flex-col">
                             <span className="font-bold text-blue-600">
-                                {unitNames[objective.assigneeId || ""] || "Unassigned"}
+                                {resolvedAssigneeName || "Unassigned"}
                             </span>
                             <span className="text-xs text-gray-500 truncate" title={objective.title || objective.name || ""}>
                                 {objective.title || objective.name || "Unnamed Objective"}
@@ -244,6 +254,7 @@ const ObjectiveTableRow: React.FC<ObjectiveTableRowProps> = ({
                         onEditSuccess={onEditSuccess}
                         onDelete={onDeleteObjective}
                         onAddKPISuccess={onEditSuccess}
+                        readOnly={readOnly}
                     />
 
                     <button

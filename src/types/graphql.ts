@@ -134,6 +134,7 @@ export interface Employee {
   createdAt: string;
   updatedAt: string;
   departments?: Array<{ departmentId: string; name: string }>;
+  managedDepartmentIds?: string[];
   // Alias for single department (first in array)
   department?: { departmentId: string; name?: string };
 }
@@ -973,6 +974,8 @@ export interface ObjectivesQueryVariables {
   limit?: number;
   search?: string;
   assigneeId?: string;
+  includeHistorical?: boolean;
+  historicalDepartmentId?: string;
 }
 
 export interface ObjectiveQueryVariables {
@@ -986,6 +989,9 @@ export interface KpisQueryVariables {
   organizationId?: string;
   strategicObjectiveId?: string;
   assigneeId?: string;
+  includeHistorical?: boolean;
+  historicalDepartmentId?: string;
+  parentIds?: string[];
 }
 
 export interface KpiQueryVariables {

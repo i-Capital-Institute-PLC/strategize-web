@@ -48,6 +48,7 @@ interface ObjectiveTableProps {
   startIndex?: number;
   emptyTitle?: string;
   emptyDescription?: string;
+  readOnly?: boolean;
 }
 
 const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
@@ -77,6 +78,7 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
     startIndex = 0,
     emptyTitle = "No objectives found.",
     emptyDescription = "Change your filters or add a new objective.",
+    readOnly = false,
   } = props;
 
   const columns = useMemo(
@@ -94,9 +96,10 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
         id: "levelColumn",
         accessor: (obj: Objective) => {
           if (usesAnnualOnlyKpiTargets(obj)) return "N/A";
-          if (obj.type === "PERSONNEL") {
+          if (obj.type === "PERSONNEL" || obj.assigneeType === "PERSONNEL") {
             return (
               unitNames[obj.assigneeId || ""] ||
+              obj.ownerUser?.fullName ||
               (obj.title || obj.name || "").trim()
             );
           }
@@ -158,6 +161,45 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
     startIndex,
   });
 
+  // Calculate weight summary unconditionally before early returns so React hooks
+  // always execute in the same order across loading, empty, error, and data renders.
+  const distinctPersonnelAssignees =
+    groupBy === "personnel"
+      ? new Set(
+          objectives
+            .map((obj) => obj.assigneeId)
+            .filter((id): id is string => Boolean(id)),
+        )
+      : new Set<string>();
+  const isMultiAssigneePersonnelView =
+    groupBy === "personnel" && distinctPersonnelAssignees.size > 1;
+
+  const totalWeight = useMemo(() => {
+    const getObjWeight = (obj: Objective) => {
+      const objectiveKPIs = kpis.filter(
+        (k) =>
+          (k.objective?.objectiveId === obj.objectiveId ||
+            (k as any).strategicObjectiveId === obj.objectiveId) &&
+          k.status !== "REJECTED",
+      );
+      return objectiveKPIs.reduce(
+        (kpiSum, kpi) => kpiSum + (parseFloat(String(kpi.weight)) || 0),
+        0,
+      );
+    };
+
+    if (isMultiAssigneePersonnelView) {
+      const byEmployee = new Map<string, number>();
+      objectives.forEach((obj) => {
+        const key = obj.assigneeId || "unassigned";
+        byEmployee.set(key, (byEmployee.get(key) || 0) + getObjWeight(obj));
+      });
+      return Math.max(0, ...byEmployee.values());
+    }
+
+    return objectives.reduce((sum, obj) => sum + getObjWeight(obj), 0);
+  }, [objectives, kpis, isMultiAssigneePersonnelView]);
+
   if (loading) {
     return (
       <div className="rounded-lg border bg-white dark:bg-[#18181b] p-12 text-center">
@@ -193,18 +235,6 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
     objectives.every((obj) => selected.includes(obj.objectiveId));
   const totalColumnCount =
     (enableSorting ? 1 : 0) + (columnHeaders.showSecondColumn ? 1 : 0) + 9;
-
-  // Calculate total weight percentage
-  const totalWeight = objectives.reduce((sum, obj) => {
-    const objectiveKPIs = kpis.filter(
-      (k) => k.objective?.objectiveId === obj.objectiveId
-    );
-    const kpiWeightSum = objectiveKPIs.reduce(
-      (kpiSum, kpi) => kpiSum + (parseFloat(String(kpi.weight)) || 0),
-      0
-    );
-    return sum + kpiWeightSum;
-  }, 0);
 
   const isWeightComplete = Math.abs(totalWeight - 100) < 0.01;
   const weightColor = isWeightComplete
@@ -252,7 +282,7 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
           if (!groupName && groupId.includes("|")) {
             const [divPart, deptPart] = groupId.split("|");
             if (divPart === "Other") {
-              groupName = deptPart;
+              groupName = unitNames[deptPart] || deptPart;
             } else {
               const deptName = unitNames[deptPart] || deptPart;
               const divName = unitNames[divPart];
@@ -263,7 +293,16 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
             groupName = groupId === "Unassigned" ? "Unassigned" : groupId;
           }
 
-          const groupWeight = groupObjectives.reduce((total, obj) => {
+          const groupDistinctEmployees =
+            groupBy === "personnel"
+              ? new Set(
+                  groupObjectives
+                    .map((o) => o.assigneeId)
+                    .filter((id): id is string => Boolean(id)),
+                ).size
+              : 0;
+
+          const getGroupObjectiveWeight = (obj: Objective) => {
             const objKPIs =
               obj.kpis && obj.kpis.length > 0
                 ? (obj.kpis as Kpi[]).filter((k) => k.status !== "REJECTED")
@@ -273,8 +312,26 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
                         (k as any).strategicObjectiveId === obj.objectiveId) &&
                       k.status !== "REJECTED",
                   );
-            return total + objKPIs.reduce((sum, kpi) => sum + (kpi.weight || 0), 0);
-          }, 0);
+            return objKPIs.reduce((sum, kpi) => sum + (kpi.weight || 0), 0);
+          };
+
+          const groupWeight =
+            groupBy === "personnel" && groupDistinctEmployees > 1
+              ? (() => {
+                  const byEmp = new Map<string, number>();
+                  groupObjectives.forEach((obj) => {
+                    const empKey = obj.assigneeId || "unassigned";
+                    byEmp.set(
+                      empKey,
+                      (byEmp.get(empKey) || 0) + getGroupObjectiveWeight(obj),
+                    );
+                  });
+                  return Math.max(0, ...byEmp.values());
+                })()
+              : groupObjectives.reduce(
+                  (total, obj) => total + getGroupObjectiveWeight(obj),
+                  0,
+                );
 
           return (
             <React.Fragment key={groupId}>
@@ -292,14 +349,17 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
                           <ChevronDown className="h-4 w-4" />
                         )}
                         <span className="font-bold text-gray-700 dark:text-gray-300 text-sm">
-                          {(groupBy === "personnel" ? "DEPARTMENT" : groupBy.toUpperCase())}: {groupName} (
-                          {groupObjectives.length})
+                          {groupBy === "personnel"
+                            ? `TEAM: ${groupName} (${groupObjectives.length})`
+                            : `${groupBy.toUpperCase()}: ${groupName} (${groupObjectives.length})`}
                         </span>
                       </div>
                       
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-gray-500 uppercase">
-                          Weight Budget:
+                          {groupBy === "personnel" && groupDistinctEmployees > 1
+                            ? "Max Employee Weight:"
+                            : "Weight Budget:"}
                         </span>
                         <span
                           className={`text-sm font-bold ${
@@ -334,6 +394,7 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
                       unitNames={unitNames}
                       enableSorting={enableSorting}
                       allObjectives={allObjectives}
+                      readOnly={readOnly}
                     />
                     {expanded === obj.objectiveId && (
                       <ExpandedKPIs
@@ -355,7 +416,7 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
                         kpiRejectionReasons={kpiRejectionReasons}
                         childQuartersByParentId={childQuartersByParentId}
                         allKpis={kpis}
-                        enableSorting={enableSorting}
+                        enableSorting={enableSorting && !readOnly}
                         onRefresh={onEditSuccess}
                       />
                     )}
@@ -374,13 +435,19 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
       {objectives.length > 0 && (
         <div className={`flex items-center justify-between p-3 rounded-lg border mb-3 ${weightColor}`}>
           <div>
-            <p className="text-sm font-medium">Total KPI Weight</p>
+            <p className="text-sm font-medium">
+              {isMultiAssigneePersonnelView
+                ? "Max Employee KPI Weight"
+                : "Total KPI Weight"}
+            </p>
             <p className="text-xs opacity-75">
-              {isWeightComplete
-                ? "All weights allocated"
-                : totalWeight > 100
-                ? "Exceeds 100%"
-                : `${(100 - totalWeight).toFixed(2)}% remaining`}
+              {isMultiAssigneePersonnelView
+                ? `${distinctPersonnelAssignees.size} employees shown (highest individual allocation)`
+                : isWeightComplete
+                  ? "All weights allocated"
+                  : totalWeight > 100
+                    ? "Exceeds 100%"
+                    : `${(100 - totalWeight).toFixed(2)}% remaining`}
             </p>
           </div>
           <div className="text-right">

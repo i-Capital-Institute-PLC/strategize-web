@@ -14,7 +14,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus, Search, Target } from "lucide-react";
-import { useAuthStore, useOrgUnitStore } from "@/stores";
+import { useAuthStore, useOrgUnitStore, useTransferViewStore } from "@/stores";
+import { resolvePrimaryDepartmentId } from "@/lib/rbac/scopes";
+import TransferContextBar from "@/components/dashboard/TransferContextBar";
 import { Badge } from "@/components/ui/badge";
 
 export default function KpisPage() {
@@ -24,10 +26,20 @@ export default function KpisPage() {
 
   const user = useAuthStore((state) => state.user);
   const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
+  const selectedHistoryTransfer = useTransferViewStore(
+    (state) => state.selectedHistoryTransfer,
+  );
+  const isHistoryView = Boolean(selectedHistoryTransfer);
+  const isDepartmentHistory =
+    isHistoryView && selectedHistoryTransfer?.historyScope === "DEPARTMENT";
+  const isPersonalHistory = isHistoryView && !isDepartmentHistory;
   const organizationId = user?.organizationId || "";
 
-  const isGlobalRole = ["SUPER_ADMIN", "ADMIN", "CEO", "DCEO", "SMEAL"].includes(user?.role || "");
-  const isReadOnlyExecutive = user?.role === "CEO" || user?.role === "DCEO";
+  const isGlobalRole =
+    !isHistoryView &&
+    ["SUPER_ADMIN", "ADMIN", "CEO", "DCEO", "SMEAL"].includes(user?.role || "");
+  const isReadOnlyExecutive =
+    isHistoryView || user?.role === "CEO" || user?.role === "DCEO";
 
   const primaryDepartment = user?.departments?.[0] as
     | {
@@ -36,6 +48,7 @@ export default function KpisPage() {
         division?: { divisionId: string; name?: string } | null;
       }
     | undefined;
+  const fallbackDepartmentId = resolvePrimaryDepartmentId(user, null);
 
   const fallbackUnit =
     user?.role === "DIRECTOR" && primaryDepartment?.division?.divisionId
@@ -45,27 +58,35 @@ export default function KpisPage() {
           name: primaryDepartment.division.name,
         }
       : (user?.role === "MANAGER" || user?.role === "COORDINATOR") &&
-          primaryDepartment?.departmentId
+          fallbackDepartmentId
         ? {
-            id: primaryDepartment.departmentId,
+            id: fallbackDepartmentId,
             type: "department" as const,
-            name: primaryDepartment.name,
+            name: primaryDepartment?.name,
           }
         : null;
 
   const effectiveUnit = selectedUnit || fallbackUnit;
 
-  const assigneeId = !isGlobalRole
-    ? user?.role === "NORMAL"
+  const assigneeId = isDepartmentHistory && selectedHistoryTransfer
+    ? selectedHistoryTransfer.fromDepartmentId
+    : isPersonalHistory
       ? user?.employeeId
-      : effectiveUnit?.id
-    : selectedUnit?.id || undefined;
+      : !isGlobalRole
+        ? user?.role === "NORMAL"
+          ? user?.employeeId
+          : effectiveUnit?.id
+        : selectedUnit?.id || undefined;
 
-  const scopeLabel = !isGlobalRole
-    ? effectiveUnit?.name || primaryDepartment?.name || user?.fullName
-    : selectedUnit
-      ? `Filtered by ${selectedUnit.type}`
-      : "All Organization";
+  const scopeLabel = isDepartmentHistory && selectedHistoryTransfer
+    ? `${selectedHistoryTransfer.fromDepartmentName} · History (Read-only)`
+    : isPersonalHistory && selectedHistoryTransfer
+      ? `${selectedHistoryTransfer.fromDepartmentName} · My History (Read-only)`
+      : !isGlobalRole
+        ? effectiveUnit?.name || primaryDepartment?.name || user?.fullName
+        : selectedUnit
+          ? `Filtered by ${selectedUnit.type}`
+          : "All Organization";
 
   const { kpis, loading, refetch } = useKpis({
     page: 1,
@@ -73,6 +94,10 @@ export default function KpisPage() {
     search: search || undefined,
     organizationId: organizationId || undefined,
     assigneeId: assigneeId || undefined,
+    includeHistorical: isHistoryView || undefined,
+    historicalDepartmentId: isPersonalHistory
+      ? selectedHistoryTransfer?.fromDepartmentId
+      : undefined,
   });
 
   const handleSyncKpis = async () => {
@@ -88,6 +113,7 @@ export default function KpisPage() {
 
   return (
     <div className="space-y-6">
+      <TransferContextBar compact currentDepartmentName={effectiveUnit?.name || primaryDepartment?.name} />
       {isOffboarded && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 shadow-2xs dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
           <strong>Account Offboarded:</strong> Your historical KPI assignments and quarter results are preserved. Creating, editing, or reassigning KPIs is closed.
@@ -193,6 +219,7 @@ export default function KpisPage() {
         kpis={filteredKpis}
         loading={loading}
         organizationId={organizationId}
+        readOnly={isHistoryView}
       />
 
       {/* Create Dialog */}

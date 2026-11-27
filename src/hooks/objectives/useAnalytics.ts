@@ -72,6 +72,8 @@ interface UseAnalyticsOptions {
   annualTimeline?: string | null;
   selectedPeriodId?: string | null;
   contextReady?: boolean;
+  includeHistorical?: boolean;
+  historicalDepartmentId?: string;
 }
 
 export const useAnalytics = (
@@ -85,6 +87,8 @@ export const useAnalytics = (
     annualTimeline,
     selectedPeriodId,
     contextReady = true,
+    includeHistorical = false,
+    historicalDepartmentId,
   } = options;
 
   const objectivesAssigneeId =
@@ -92,12 +96,13 @@ export const useAnalytics = (
 
   // Check if user has permission for global data queries
   const canAccessGlobalData =
-    userRole === "ADMIN" ||
-    userRole === "SUPER_ADMIN" ||
-    userRole === "SMEAL" ||
-    userRole === "HR" ||
-    userRole === "CEO" ||
-    userRole === "DCEO";
+    !includeHistorical &&
+    (userRole === "ADMIN" ||
+      userRole === "SUPER_ADMIN" ||
+      userRole === "SMEAL" ||
+      userRole === "HR" ||
+      userRole === "CEO" ||
+      userRole === "DCEO");
 
   // Fetch real data from GraphQL - conditionally skip for managers
   const {
@@ -149,6 +154,8 @@ export const useAnalytics = (
       limit: 1000,
       assigneeId: objectivesAssigneeId,
       organizationId,
+      ...(includeHistorical ? { includeHistorical: true } : {}),
+      ...(historicalDepartmentId ? { historicalDepartmentId } : {}),
     },
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",

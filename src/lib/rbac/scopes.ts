@@ -64,6 +64,7 @@ export function buildUserScope(
 
   // Get IDs of managed units
   const userDeptIds = (user.departments || []).map((d) => d.departmentId);
+  const userManagedIds = user.managedDepartmentIds || [];
   const isManagerRole =
     role === 'MANAGER' ||
     role === 'COORDINATOR' ||
@@ -79,6 +80,7 @@ export function buildUserScope(
         .filter(d => d.head?.employeeId === user.employeeId || (d as any).headUserId === user.employeeId)
         .map(d => d.departmentId),
       ...(isManagerRole ? userDeptIds : []),
+      ...(isManagerRole ? userManagedIds : []),
     ]),
   ];
 
@@ -108,18 +110,14 @@ export function buildUserScope(
     case 'DEPARTMENT':
       // Can only access managed departments
       divisionIds = [];
-      departmentIds = managedDepartmentIds;
-      // Also include user's own departments
-      if (user.departments) {
-        departmentIds = [...new Set([...departmentIds, ...user.departments.map(d => d.departmentId)])];
-      }
+      departmentIds = [...new Set([...managedDepartmentIds, ...userDeptIds, ...userManagedIds])];
       break;
 
     case 'SELF':
     default:
       // Can only access own data
       divisionIds = [];
-      departmentIds = user.departments?.map(d => d.departmentId) || [];
+      departmentIds = [...new Set([...userDeptIds, ...userManagedIds])];
       break;
   }
 
@@ -352,4 +350,18 @@ export function getCreatableObjectiveTypes(
     default:
       return [];
   }
+}
+
+/** Resolve the active primary department ID for heads (managedDepartmentIds) or members. */
+export function resolvePrimaryDepartmentId(
+  user:
+    | Pick<Employee, 'departments' | 'managedDepartmentIds'>
+    | null
+    | undefined,
+  selectedUnit?: { id: string; type: 'division' | 'department' } | null,
+): string | undefined {
+  if (selectedUnit?.type === 'department' && selectedUnit.id) {
+    return selectedUnit.id;
+  }
+  return user?.managedDepartmentIds?.[0] || user?.departments?.[0]?.departmentId;
 }

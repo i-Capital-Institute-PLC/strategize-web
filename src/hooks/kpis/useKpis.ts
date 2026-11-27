@@ -109,6 +109,8 @@ export const useKpis = (
     organizationId?: string;
     strategicObjectiveId?: string;
     assigneeId?: string;
+    includeHistorical?: boolean;
+    historicalDepartmentId?: string;
   } = {},
 ) => {
   const { page = 1, limit = 20, ...rest } = variables;

@@ -16,6 +16,10 @@ import { Kpi } from "@/types/graphql";
 import usePermissions from "@/hooks/permissions/usePermissions";
 import { isTopLevelCorporateObjective } from "@/lib/objectives/kpiWeightScope";
 import { isKpiSubmittable } from "@/lib/objectives/submissionLevel";
+import {
+  buildExistingKpiAllocationsMap,
+  computeKpiCascadeQuota,
+} from "@/utils/kpiCascadeAllocation";
 
 interface KPIActionsProps {
   kpi: Kpi;
@@ -88,7 +92,12 @@ const KPIActions: React.FC<KPIActionsProps> = ({
   }, [role, kpi.objective?.type]);
 
   const childKpis = React.useMemo(
-    () => allKpis.filter((other) => other.parent?.kpiId === kpi.kpiId),
+    () =>
+      allKpis.filter(
+        (other) =>
+          other.parent?.kpiId === kpi.kpiId &&
+          !(other as Kpi & { isDeleted?: boolean }).isDeleted,
+      ),
     [allKpis, kpi.kpiId],
   );
   const hasBeenAssigned = childKpis.length > 0;
@@ -96,19 +105,19 @@ const KPIActions: React.FC<KPIActionsProps> = ({
     const mode = kpi.kpiMode || "AGGREGATED";
     if (mode === "DIRECT") return false;
 
-    const sourceTarget = Number(kpi.targetValue || 0);
-    const retention = mode === "HYBRID"
-      ? Number(kpi.managerRetentionPercent || 0)
-      : 0;
-    const allocatableTarget = sourceTarget * (1 - retention / 100);
-    const allocatedTarget = childKpis.reduce(
-      (sum, child) =>
-        sum + Number(child.assignedTargetValue ?? child.targetValue ?? 0),
-      0,
-    );
-
-    return allocatableTarget - allocatedTarget > 0.01;
-  }, [childKpis, kpi.kpiMode, kpi.managerRetentionPercent, kpi.targetValue]);
+    const existingMap = buildExistingKpiAllocationsMap([kpi], childKpis);
+    const quota = computeKpiCascadeQuota({
+      kpi,
+      existing: existingMap[kpi.kpiId],
+    });
+    if (quota.isDirectBasis) {
+      return quota.remainingBeforeStagingBasis > 0.01;
+    }
+    if (quota.isAdditive) {
+      return quota.remainingBeforeStagingTarget > 0.01;
+    }
+    return true;
+  }, [childKpis, kpi]);
 
   // Determine if "Assign KPI" option should be shown
   const canAssignKpi = React.useMemo(() => {

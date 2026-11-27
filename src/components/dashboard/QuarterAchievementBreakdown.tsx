@@ -652,7 +652,11 @@ export function CorporateContributors({
           id="corporate-contributors-heading"
           className="text-lg font-bold tracking-tight text-slate-900 dark:text-zinc-100"
         >
-          Corporate KPI contributors
+          {primaryReport.scope === "DEPARTMENT"
+            ? "Department KPI contributors"
+            : primaryReport.scope === "DIVISION"
+              ? "Division KPI contributors"
+              : "Corporate KPI contributors"}
         </h3>
         <p className="text-xs text-slate-500 dark:text-zinc-400 sm:text-sm">
           The KPI cascade is shown once. Immediate recipients carry corporate score weight; lower levels contribute through their parent KPI.
