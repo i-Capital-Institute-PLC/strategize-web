@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import {
   getSuperAdminCheckinoutSessions,
   groupCheckinoutSessionsByWeek,
+  hasCheckinSuperAdminAccess,
   type CheckinoutSessionWeekGroup,
   type CheckinoutSessionLike,
 } from "@/utils/checkin-session-groups";
@@ -70,6 +71,7 @@ export default function SessionListView({
     currentUser?.role,
   );
   const isSuperAdmin = currentUser?.role === "SUPER_ADMIN";
+  const hasSuperAdminAccess = hasCheckinSuperAdminAccess(currentUser?.role);
 
   // Query for team sessions (as supervisor)
   const {
@@ -186,10 +188,10 @@ export default function SessionListView({
     const sessions = (allData?.checkinoutSessions?.items || []).filter(
       (session: CheckinoutSessionLike) => session.employee,
     );
-    return isSuperAdmin
+    return hasSuperAdminAccess
       ? getSuperAdminCheckinoutSessions(sessions, currentUser?.employeeId)
       : sessions;
-  }, [allData, isSuperAdmin, currentUser?.employeeId]);
+  }, [allData, hasSuperAdminAccess, currentUser?.employeeId]);
   const activeTeamSessions = useMemo(
     () =>
       teamSessions.filter(
@@ -236,7 +238,7 @@ export default function SessionListView({
       ),
     [activeAllSessions, currentUser?.employeeId],
   );
-  const visibleTeamSessions = isSuperAdmin
+  const visibleTeamSessions = hasSuperAdminAccess
     ? activeLeadershipSessions
     : activeTeamSessions;
   const teamWeekGroups = useMemo(
@@ -532,7 +534,7 @@ export default function SessionListView({
                 )}
               </Button>
             )}
-            {isSessionOwner && !isHistorical && (
+            {(hasSuperAdminAccess || isSessionOwner) && !isHistorical && (
               <Button
                 size="sm"
                 variant="outline"
@@ -703,7 +705,7 @@ export default function SessionListView({
                   </div>
 
                   <div className="flex items-center gap-1">
-                    {isSessionOwner && !isHistorical && (
+                    {(hasSuperAdminAccess || isSessionOwner) && !isHistorical && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1006,7 +1008,7 @@ export default function SessionListView({
 
         {/* My Team Tab */}
         <TabsContent value="my-team" className="mt-6">
-          {(isSuperAdmin ? allLoading : teamLoading) ? (
+          {(hasSuperAdminAccess ? allLoading : teamLoading) ? (
             <div className="flex items-center justify-center h-64">
               <div className="text-center">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>

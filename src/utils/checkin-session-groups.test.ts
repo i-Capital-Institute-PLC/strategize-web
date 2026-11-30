@@ -4,6 +4,7 @@ import {
   getLeadershipCheckinoutSessions,
   getSuperAdminCheckinoutSessions,
   groupCheckinoutSessionsByWeek,
+  hasCheckinSuperAdminAccess,
   type CheckinoutSessionLike,
 } from "./checkin-session-groups";
 
@@ -158,5 +159,16 @@ describe("check-in/out session week grouping", () => {
         [base, otherSupervisor, otherPeriod].map(getCheckinoutSessionWeekKey),
       ).size,
     ).toBe(3);
+  });
+
+  it("grants Super Admin check-in button/control access to SUPER_ADMIN and SMEAL only", () => {
+    expect(hasCheckinSuperAdminAccess("SUPER_ADMIN")).toBe(true);
+    expect(hasCheckinSuperAdminAccess("SMEAL")).toBe(true);
+    expect(hasCheckinSuperAdminAccess("ADMIN")).toBe(false);
+    expect(hasCheckinSuperAdminAccess("HR")).toBe(false);
+    expect(hasCheckinSuperAdminAccess("DIRECTOR")).toBe(false);
+    expect(hasCheckinSuperAdminAccess("MANAGER")).toBe(false);
+    expect(hasCheckinSuperAdminAccess("NORMAL")).toBe(false);
+    expect(hasCheckinSuperAdminAccess(undefined)).toBe(false);
   });
 });

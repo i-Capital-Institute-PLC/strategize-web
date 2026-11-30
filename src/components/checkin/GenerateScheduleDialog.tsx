@@ -41,6 +41,7 @@ import {
   isSchedulePreviewBlocker,
   schedulePreviewReason,
 } from "@/utils/checkin-schedule-groups";
+import { hasCheckinSuperAdminAccess } from "@/utils/checkin-session-groups";
 import type { ScheduleEmployee, SchedulePreview } from "./schedule-types";
 
 interface GenerateScheduleDialogProps {
@@ -57,9 +58,9 @@ export function GenerateScheduleDialog({
   onGenerated,
 }: GenerateScheduleDialogProps) {
   const user = useAuthStore((state) => state.user);
-  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const hasSuperAdminAccess = hasCheckinSuperAdminAccess(user?.role);
   const isManager = user?.role === "MANAGER" || user?.role === "DIRECTOR";
-  const canGenerateSchedule = isSuperAdmin || isManager;
+  const canGenerateSchedule = hasSuperAdminAccess || isManager;
 
   const [step, setStep] = useState<Step>("details");
   const [title, setTitle] = useState("");
@@ -131,20 +132,20 @@ export function GenerateScheduleDialog({
         : { start: rangeStartDate, end: rangeEndDate };
 
   const { data: candidatesData, loading: candidatesLoading } = useQuery(
-    isSuperAdmin
+    hasSuperAdminAccess
       ? GET_SUPER_ADMIN_CHECKINOUT_SESSION_CANDIDATES
       : GET_MANAGER_CHECKINOUT_SESSION_CANDIDATES,
     { skip: !open || !canGenerateSchedule },
   );
   const candidates = useMemo<ScheduleEmployee[]>(() => {
-    const items = isSuperAdmin
+    const items = hasSuperAdminAccess
       ? (candidatesData?.superAdminCheckinoutSessionCandidates ?? [])
       : (candidatesData?.managerCheckinoutSessionCandidates ?? []);
     return items.filter(
       (candidate: ScheduleEmployee & { status?: string }) =>
         candidate.status !== "INACTIVE",
     );
-  }, [candidatesData, isSuperAdmin]);
+  }, [candidatesData, hasSuperAdminAccess]);
   const [loadPreview, { loading: previewLoading }] = useLazyQuery(
     PREVIEW_CHECKINOUT_SCHEDULE,
     { fetchPolicy: "network-only" },
