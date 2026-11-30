@@ -98,15 +98,31 @@ export const useObjectiveTableLogic = ({
       let key = "Unassigned";
 
       if (groupBy === "personnel") {
-        const parentDeptObj = allObjectives.find(
-          (ao) => ao.objectiveId === obj.parent?.objectiveId,
-        );
+        let currentParentId = obj.parent?.objectiveId;
+        let parentDeptObj: Objective | undefined;
+        const visited = new Set<string>();
+        while (currentParentId && !visited.has(currentParentId)) {
+          visited.add(currentParentId);
+          const candidate = allObjectives.find(
+            (ao) => ao.objectiveId === currentParentId,
+          );
+          if (!candidate) break;
+          if (candidate.assigneeType === "DEPARTMENT" || candidate.type === "DEPARTMENT") {
+            parentDeptObj = candidate;
+            break;
+          }
+          currentParentId = candidate.parent?.objectiveId;
+        }
         if (parentDeptObj) {
           const deptId = parentDeptObj.assigneeId || "Unknown Dept";
           const parentDivObj = allObjectives.find(
             (ao) => ao.objectiveId === parentDeptObj.parent?.objectiveId,
           );
-          const divId = parentDivObj?.assigneeId || "Unknown Div";
+          const divId =
+            parentDivObj &&
+            (parentDivObj.assigneeType === "DIVISION" || parentDivObj.type === "DIVISION")
+              ? parentDivObj.assigneeId || "Other"
+              : "Other";
           key = `${divId}|${deptId}`;
         } else {
           key = "Other|Direct Assignments";
@@ -143,8 +159,8 @@ export const useObjectiveTableLogic = ({
           };
         case "personnel":
           return {
-            firstColumn: "DEPARTMENT OBJECTIVE",
-            secondColumn: "PERSONAL OBJECTIVE",
+            firstColumn: "PARENT OBJECTIVE",
+            secondColumn: "EMPLOYEE & PERSONAL OBJECTIVE",
             showSecondColumn: true,
           };
       }

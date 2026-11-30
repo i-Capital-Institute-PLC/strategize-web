@@ -729,7 +729,15 @@ export default function NotificationsPage() {
                             onClick={(e) => {
                               e.stopPropagation();
                               if (
-                                notification.relatedEntityType === "kpi" &&
+                                notification.relatedEntityType &&
+                                notification.relatedEntityId
+                              ) {
+                                void handleNotificationClick(notification);
+                                return;
+                              }
+                              if (
+                                notification.relatedEntityType?.toLowerCase() ===
+                                  "kpi" &&
                                 notification.relatedEntityId
                               ) {
                                 router.push(

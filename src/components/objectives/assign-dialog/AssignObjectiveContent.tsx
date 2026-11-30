@@ -19,9 +19,7 @@ import {
     type AssigneeType,
 } from "@/context/AssignmentContext";
 import { useAssignmentActions } from "@/hooks/objectives/useAssignmentActions";
-import { getTargetAssignmentStrategy } from "@/lib/objectives/targetAssignmentStrategy";
-import { resolveAnnualKpiTarget } from "@/utils/quarterTargetAllocation";
-import { multiplyBasisByPercent } from "@/utils/basisCalculation";
+import { computeKpiCascadeQuota } from "@/utils/kpiCascadeAllocation";
 
 export function AssignObjectiveContent({ onSuccess, onClose }: { onSuccess?: () => void; onClose: () => void }) {
     const {
@@ -57,48 +55,19 @@ export function AssignObjectiveContent({ onSuccess, onClose }: { onSuccess?: () 
     // Task 2.1: Detect over-allocation across previous sessions and current staged assignments
     const isOverAllocated = React.useMemo(() => {
         return availableKPIs.some((kpi) => {
-            const strategy = getTargetAssignmentStrategy(kpi);
             const kpiAssignments = assignments.filter((a) => a.kpis.includes(kpi.kpiId));
             if (kpiAssignments.length === 0) return false;
 
-            const existing = existingAllocationsByKpiId[kpi.kpiId];
-            const stagedAssigneeIds = new Set(kpiAssignments.map((a) => a.assigneeId));
-            const otherAllocations = (existing?.allocations || []).filter(
-                (a) => !stagedAssigneeIds.has(a.assigneeId),
-            );
+            const quota = computeKpiCascadeQuota({
+                kpi,
+                existing: existingAllocationsByKpiId[kpi.kpiId],
+                stagedAssignments: kpiAssignments,
+                stagedTargets: targets[kpi.kpiId],
+                stagedDirectBasis: directBasisAllocations[kpi.kpiId],
+            });
 
-            if (strategy === "ADDITIVE_SUM") {
-                const prev = otherAllocations.reduce((sum, a) => sum + a.targetValue, 0);
-                const staged = kpiAssignments.reduce(
-                    (sum, a) => sum + (targets[kpi.kpiId]?.[a.assigneeId] || 0),
-                    0,
-                );
-                const resolvedTarget = resolveAnnualKpiTarget(kpi);
-                const retention = Number(kpi.managerRetentionPercent || 0);
-                const maxTarget = kpi.kpiMode === "HYBRID"
-                    ? Math.round((resolvedTarget * (100 - retention)) / 100 * 100) / 100
-                    : resolvedTarget;
-                return prev + staged > maxTarget + 0.01;
-            }
-
-            if (strategy === "DIRECT_BASIS_RATE") {
-                const prev = otherAllocations.reduce(
-                    (sum, a) => sum + (Number(a.directBasisValue) || 0),
-                    0,
-                );
-                const staged = kpiAssignments.reduce(
-                    (sum, a) => sum + (Number(directBasisAllocations[kpi.kpiId]?.[a.assigneeId]) || 0),
-                    0,
-                );
-                const retention = Number(kpi.managerRetentionPercent || 0);
-                const cascadeBasis = Number(
-                    kpi.kpiMode === "HYBRID"
-                        ? multiplyBasisByPercent(kpi.directBasisValue || "0", 100 - retention)
-                        : kpi.directBasisValue || "0",
-                );
-                return prev + staged > cascadeBasis + 0.01;
-            }
-
+            if (quota.isAdditive) return quota.isTargetOverAllocated;
+            if (quota.isDirectBasis) return quota.isBasisOverAllocated;
             return false;
         });
     }, [availableKPIs, assignments, targets, directBasisAllocations, existingAllocationsByKpiId]);
@@ -203,6 +172,11 @@ function AddToAssignmentButton() {
     const {
         selectedAssignees,
         selectedKPIs,
+        existingAllocationsByKpiId,
+        targets,
+        directBasisAllocations,
+        setTarget,
+        setDirectBasisAllocation,
         addAssignment,
         clearSelectedAssignees,
     } = useAssignmentContext();
@@ -214,6 +188,27 @@ function AddToAssignmentButton() {
                 assigneeType: assignee.type,
                 assigneeName: assignee.name,
                 kpis: selectedKPIs
+            });
+            selectedKPIs.forEach((kpiId) => {
+                const existing = existingAllocationsByKpiId[kpiId]?.allocations.find(
+                    (alloc) =>
+                        alloc.assigneeId === assignee.id &&
+                        (!alloc.assigneeType || alloc.assigneeType === assignee.type),
+                );
+                if (!existing) return;
+                if (targets[kpiId]?.[assignee.id] == null) {
+                    setTarget(kpiId, assignee.id, existing.targetValue);
+                }
+                if (
+                    existing.directBasisValue &&
+                    !directBasisAllocations[kpiId]?.[assignee.id]
+                ) {
+                    setDirectBasisAllocation(
+                        kpiId,
+                        assignee.id,
+                        existing.directBasisValue,
+                    );
+                }
             });
         });
         clearSelectedAssignees();

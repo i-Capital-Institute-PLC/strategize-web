@@ -16,6 +16,7 @@ import type { KpiUnitType } from "@/types/graphql";
 import { calculateKpiResultPreview } from "@/utils/basisCalculation";
 import { AttachmentList } from "@/components/files/AttachmentTrigger";
 import { useAuthStore } from "@/stores";
+import { getLogbookEntryPermissions } from "./logbookPermissions";
 
 interface LogbookTableRowProps {
   item: FrontendLogbookItem;
@@ -23,6 +24,7 @@ interface LogbookTableRowProps {
   onSelect: (checked: boolean) => void;
   onRefetch: () => void;
   onEditEntry?: (entry: FrontendLogbookItem) => void;
+  latestTransferAt?: string | null;
 }
 
 export function LogbookTableRow({
@@ -31,6 +33,7 @@ export function LogbookTableRow({
   onSelect,
   onRefetch,
   onEditEntry,
+  latestTransferAt,
 }: LogbookTableRowProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isSubmitDialogOpen, setIsSubmitDialogOpen] = useState(false);
@@ -42,19 +45,15 @@ export function LogbookTableRow({
 
   const user = useAuthStore((state) => state.user);
   const isOffboarded = user?.status === "DISABLED";
-  const normalizedStatus = String(item.status || "DRAFT").toUpperCase();
-  const isRejected = normalizedStatus === "REJECTED";
-  const evidencePending = item.evidenceApprovalStatus === "PENDING";
-  const canSubmit =
-    !isOffboarded &&
-    !evidencePending &&
-    (["DRAFT", "REJECTED"].includes(normalizedStatus) || !item.status);
-  const isLocked =
-    evidencePending || ["SUBMITTED", "APPROVED"].includes(normalizedStatus);
-  const canEdit =
-    !isOffboarded &&
-    !isLocked &&
-    (["DRAFT", "REJECTED"].includes(normalizedStatus) || !item.status);
+  const {
+    normalizedStatus,
+    isRejected,
+    evidencePending,
+    isHistoricalReadOnly,
+    canSubmit,
+    canEdit,
+    canSelect,
+  } = getLogbookEntryPermissions(item, { isOffboarded, latestTransferAt });
   const isBasisDriven =
     item.linkedKpi?.calculationBasisSource === "DIRECT_VALUE" ||
     item.linkedKpi?.calculationBasisSource === "LINKED_KPI";
@@ -102,6 +101,7 @@ export function LogbookTableRow({
         <td className="px-4 py-4">
           <Checkbox
             checked={isSelected}
+            disabled={!canSelect}
             onCheckedChange={onSelect}
             aria-label={`Select ${item.activity}`}
           />
@@ -133,7 +133,17 @@ export function LogbookTableRow({
                 </span>
               </div>
             )}
-            <div>{getStatusBadge()}</div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {getStatusBadge()}
+              {isHistoricalReadOnly && (
+                <Badge
+                  variant="outline"
+                  className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200"
+                >
+                  Previous Dept · Read-only
+                </Badge>
+              )}
+            </div>
           </div>
         </td>
 

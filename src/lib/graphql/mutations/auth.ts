@@ -27,6 +27,7 @@ export const LOGIN_EMPLOYEE = gql`
           departmentId
           name
         }
+        managedDepartmentIds
       }
     }
   }

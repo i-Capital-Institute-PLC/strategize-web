@@ -9,6 +9,7 @@ import { Search } from "lucide-react";
 import type { Division, Department, Employee } from "@/types/graphql";
 import { useAssignmentContext } from "@/context/AssignmentContext";
 import { useAssignmentData } from "@/hooks/objectives/useAssignmentData";
+import { getDetailedUnitLabel } from "@/utils/unitTypeDetection";
 
 export function AssigneeTab({
   type,
@@ -18,7 +19,10 @@ export function AssigneeTab({
     setSearchTerm,
     selectedAssignees,
     toggleAssignee,
-    sourceObjective
+    sourceObjective,
+    availableKPIs,
+    selectedKPIs,
+    existingAllocationsByKpiId,
   } = useAssignmentContext();
 
   const { items, loading, error } = useAssignmentData(type);
@@ -173,6 +177,29 @@ export function AssigneeTab({
           const id = getId(item);
           const name = getDisplayName(item);
           const isSelected = selectedAssignees.some((a) => a.id === id);
+          const matchedExisting = selectedKPIs
+            .map((kpiId) => {
+              const alloc = existingAllocationsByKpiId[kpiId]?.allocations.find(
+                (a) =>
+                  a.assigneeId === id &&
+                  (!a.assigneeType || a.assigneeType === type),
+              );
+              if (!alloc) return null;
+              return {
+                kpi: availableKPIs.find((k) => k.kpiId === kpiId),
+                alloc,
+              };
+            })
+            .filter(
+              (
+                entry,
+              ): entry is {
+                kpi: (typeof availableKPIs)[number] | undefined;
+                alloc: NonNullable<
+                  (typeof existingAllocationsByKpiId)[string]
+                >["allocations"][number];
+              } => entry !== null,
+            );
 
           return (
             <div
@@ -190,7 +217,16 @@ export function AssigneeTab({
                   }
                 />
                 <div className="flex-1">
-                  <h4 className="font-medium">{name}</h4>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-medium">{name}</h4>
+                    {matchedExisting.length > 0 && (
+                      <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                        {matchedExisting.length === 1 && matchedExisting[0].kpi
+                          ? `Already assigned: ${matchedExisting[0].alloc.targetValue.toLocaleString()} ${getDetailedUnitLabel(matchedExisting[0].kpi)}`
+                          : `Already assigned (${matchedExisting.length} KPIs)`}
+                      </span>
+                    )}
+                  </div>
                   {renderItemDetails(item)}
                 </div>
               </div>

@@ -148,6 +148,7 @@ export default function NotificationDropdown() {
     const title = (user.title || "").toLowerCase();
     const role = (user.role || "").toUpperCase();
     return (
+      role === "HR" ||
       email.includes("kaleb") ||
       email.includes("hr") ||
       title.includes("hr") ||
@@ -155,6 +156,11 @@ export default function NotificationDropdown() {
       role === "ADMIN" ||
       role === "SUPER_ADMIN"
     );
+  }, [user]);
+
+  const canReviewCeoOfficeTransfer = useMemo(() => {
+    const role = (user?.role || "").toUpperCase();
+    return role === "DCEO";
   }, [user]);
 
   // Helper: check if notification is an approval/rejection outcome update (not an actionable request)
@@ -186,7 +192,7 @@ export default function NotificationDropdown() {
       (n.title || "").toLowerCase().includes("transfer request");
 
     if (isDepartureClearance) {
-      return isHrOrAdmin;
+      return isHrOrAdmin || canReviewCeoOfficeTransfer;
     }
 
     return isApprover;
@@ -411,7 +417,7 @@ export default function NotificationDropdown() {
             variables: {
               input: {
                 departureClearanceRequestId: notification.relatedEntityId,
-                reason: "Rejected by HR via Notification Center",
+                reason: "Rejected via Notification Center",
               },
             },
           });
@@ -1002,9 +1008,17 @@ export default function NotificationDropdown() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (
+                                  notification.relatedEntityType &&
+                                  notification.relatedEntityId
+                                ) {
+                                  void handleNotificationClick(notification);
+                                  return;
+                                }
                                 setOpen(false);
                                 if (
-                                  notification.relatedEntityType === "kpi" &&
+                                  notification.relatedEntityType?.toLowerCase() ===
+                                    "kpi" &&
                                   notification.relatedEntityId
                                 ) {
                                   router.push(

@@ -12,11 +12,8 @@ import {
   getTargetAssignmentStrategy,
 } from "@/lib/objectives/targetAssignmentStrategy";
 import type { Kpi } from "@/types/graphql";
-import { resolveAnnualKpiTarget } from "@/utils/quarterTargetAllocation";
-import {
-  formatBasisNumber,
-  multiplyBasisByPercent,
-} from "@/utils/basisCalculation";
+import { formatBasisNumber } from "@/utils/basisCalculation";
+import { computeKpiCascadeQuota } from "@/utils/kpiCascadeAllocation";
 
 // Helper to round numbers to max 2 decimal places
 const roundValue = (value: number): number => Math.round(value * 100) / 100;
@@ -94,18 +91,6 @@ export function TargetAssignmentCard() {
     });
   };
 
-  const getCascadeTarget = (kpi: Kpi, fullTarget: number): number => {
-    if (kpi.unitType === "PERCENT" || kpi.unitType === "RATIO") {
-      return fullTarget;
-    }
-    const mode = kpi.kpiMode || "AGGREGATED";
-    if (mode !== "HYBRID") return fullTarget;
-
-    const retentionPercent = Number(kpi.managerRetentionPercent || 0);
-    const cascadePercent = Math.max(0, 100 - retentionPercent);
-    return roundValue((fullTarget * cascadePercent) / 100);
-  };
-
   const handleAutoSplit = (kpiId: string, targetToDistribute: number) => {
     const assigned = assignments.filter((assignment) =>
       assignment.kpis.includes(kpiId),
@@ -163,67 +148,45 @@ export function TargetAssignmentCard() {
           );
           if (kpiAssignments.length === 0) return null;
           const isCurrency = kpi.unitType === "CURRENCY";
-          const formatTarget = (value: number) =>
-            isCurrency ? value.toLocaleString() : value;
+          const formatTarget = (value: number) => value.toLocaleString();
           const cleanName = kpi.name;
-          const resolvedParentTarget = resolveAnnualKpiTarget(kpi);
-          const fullParentTarget =
-            kpi.unitType === "PERCENT" || kpi.unitType === "RATIO"
-              ? resolvedParentTarget
-              : roundValue(resolvedParentTarget);
-          const parentTarget = getCascadeTarget(kpi, fullParentTarget);
           const unitLabel = getDetailedUnitLabel(kpi);
           const assignmentMethod =
             getTargetAssignmentDescription(assignmentStrategy);
           const assignedAverage = getAverageAssignedTarget(kpiId);
           const everyTargetEntered = allTargetsEntered(kpiId);
+
+          const existing = existingAllocationsByKpiId[kpiId];
+          const quota = computeKpiCascadeQuota({
+            kpi,
+            existing,
+            stagedAssignments: kpiAssignments,
+            stagedTargets: targets[kpiId],
+            stagedDirectBasis: directBasisAllocations[kpiId],
+          });
+          const {
+            isHybrid,
+            managerRetentionPercent,
+            fullParentTarget,
+            cascadeTarget: parentTarget,
+            cascadeBasis,
+            otherAllocatedTarget: previouslyAllocatedTarget,
+            otherAllocatedBasis: previouslyAllocatedBasis,
+            availableToAssignTarget,
+            availableToAssignBasis,
+            stagedTarget,
+            stagedBasis,
+            totalOverallTarget,
+            totalOverallBasis,
+            remainingTargetQuota,
+            remainingBasisQuota,
+            isTargetOverAllocated,
+            isBasisOverAllocated,
+          } = quota;
+
           const scoreAverageMatches =
             everyTargetEntered &&
             Math.abs(assignedAverage - parentTarget) <= 0.01;
-          const mode = kpi.kpiMode || "AGGREGATED";
-          const isHybrid = mode === "HYBRID";
-          const managerRetentionPercent = Number(
-            kpi.managerRetentionPercent || 0,
-          );
-          const cascadeBasisString = isHybrid
-            ? multiplyBasisByPercent(
-                kpi.directBasisValue || "0",
-                Math.max(0, 100 - managerRetentionPercent),
-              ) || "0"
-            : kpi.directBasisValue || "0";
-          const cascadeBasis = Number(cascadeBasisString);
-          const assignedBasisValues = kpiAssignments.map(
-            (assignment) =>
-              directBasisAllocations[kpiId]?.[assignment.assigneeId] || "",
-          );
-
-          // Over-Allocation Prevention: Resolve previous session allocations
-          const existing = existingAllocationsByKpiId[kpiId];
-          const stagedAssigneeIds = new Set(
-            kpiAssignments.map((a) => a.assigneeId),
-          );
-          const otherAllocations = (existing?.allocations || []).filter(
-            (a) => !stagedAssigneeIds.has(a.assigneeId),
-          );
-          const previouslyAllocatedTarget = roundValue(
-            otherAllocations.reduce((sum, a) => sum + a.targetValue, 0),
-          );
-          const previouslyAllocatedBasis = roundValue(
-            otherAllocations.reduce(
-              (sum, a) => sum + (Number(a.directBasisValue) || 0),
-              0,
-            ),
-          );
-
-          // Additive Quota Computations
-          const stagedTarget = roundValue(getTotalAssignedTarget(kpiId));
-          const totalOverallTarget = roundValue(
-            previouslyAllocatedTarget + stagedTarget,
-          );
-          const remainingTargetQuota = roundValue(
-            parentTarget - totalOverallTarget,
-          );
-          const isTargetOverAllocated = totalOverallTarget > parentTarget + 0.01;
           const isTargetFullyAllocated =
             Math.abs(totalOverallTarget - parentTarget) <= 0.01;
 
@@ -232,25 +195,12 @@ export function TargetAssignmentCard() {
             kpi.basisUnitType && kpi.basisUnitType !== "NUMBER"
               ? kpi.basisUnitType
               : "deliverables";
-          const stagedBasis = roundValue(
-            assignedBasisValues.reduce(
-              (sum, value) => sum + (Number(value) || 0),
-              0,
-            ),
-          );
-          const totalOverallBasis = roundValue(
-            previouslyAllocatedBasis + stagedBasis,
-          );
-          const remainingBasisQuota = roundValue(
-            cascadeBasis - totalOverallBasis,
-          );
-          const isBasisOverAllocated = totalOverallBasis > cascadeBasis + 0.01;
           const isBasisReconciles =
             Math.abs(totalOverallBasis - cascadeBasis) <= 0.01;
 
           return (
             <div key={kpiId} className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-4">
                 <div>
                   <h4 className="font-medium text-blue-900">{cleanName}</h4>
                   <p className="text-sm text-blue-700">
@@ -262,6 +212,25 @@ export function TargetAssignmentCard() {
                     {isHybrid ? "Cascade Target" : "Parent Target"}:{" "}
                     {formatTarget(parentTarget)} {unitLabel}
                   </p>
+                  {isAdditive && previouslyAllocatedTarget > 0 && (
+                    <div className="mt-0.5 text-xs space-y-0.5">
+                      <p className="text-amber-700 font-medium">
+                        Already Assigned (other):{" "}
+                        {formatTarget(previouslyAllocatedTarget)} {unitLabel}
+                      </p>
+                      <p
+                        className={
+                          availableToAssignTarget > 0.01
+                            ? "text-emerald-700 font-bold"
+                            : "text-red-600 font-bold"
+                        }
+                      >
+                        Remaining Available:{" "}
+                        {formatTarget(Math.max(0, availableToAssignTarget))}{" "}
+                        {unitLabel}
+                      </p>
+                    </div>
+                  )}
                   {isHybrid && (
                     <p className="text-xs text-blue-600">
                       {isDirectBasis
@@ -285,6 +254,8 @@ export function TargetAssignmentCard() {
                       {previouslyAllocatedBasis > 0 && (
                         <div className="text-xs text-slate-600 flex flex-wrap gap-1 justify-end">
                           <span>Prev: <strong>{formatBasisNumber(previouslyAllocatedBasis)}</strong></span>
+                          <span>·</span>
+                          <span>Available: <strong>{formatBasisNumber(Math.max(0, availableToAssignBasis))}</strong></span>
                           <span>·</span>
                           <span>Staged: <strong>{formatBasisNumber(stagedBasis)}</strong></span>
                           <span>·</span>
@@ -321,7 +292,7 @@ export function TargetAssignmentCard() {
                         onClick={() =>
                           handleAutoSplit(
                             kpiId,
-                            Math.max(0, parentTarget - previouslyAllocatedTarget),
+                            Math.max(0, availableToAssignTarget),
                           )
                         }
                         className="text-xs mt-1"
@@ -403,6 +374,12 @@ export function TargetAssignmentCard() {
               <div className="grid gap-3">
                 {kpiAssignments.map((assignment) => {
                   const assigneeName = assignment.assigneeName;
+                  const existingForAssignee = existing?.allocations.find(
+                    (alloc) =>
+                      alloc.assigneeId === assignment.assigneeId &&
+                      (!alloc.assigneeType ||
+                        alloc.assigneeType === assignment.assigneeType),
+                  );
 
                   const currentTarget =
                     targets[kpiId]?.[assignment.assigneeId] ?? null;
@@ -414,6 +391,13 @@ export function TargetAssignmentCard() {
                     >
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-sm truncate">{assigneeName}</p>
+                        {existingForAssignee && (
+                          <p className="text-xs text-amber-700 mt-0.5">
+                            Current allocation:{" "}
+                            {formatTarget(existingForAssignee.targetValue)}{" "}
+                            {unitLabel}
+                          </p>
+                        )}
                       </div>
                       <div className="flex items-center gap-3">
                         {isDirectBasis && (
@@ -458,13 +442,11 @@ export function TargetAssignmentCard() {
                                 normalized === "" ? null : Number(normalized),
                               );
                             }}
-                            className="w-24 h-9"
+                            className="w-28 h-9"
                             placeholder={
                               isDirectBasis || requiresRepeatedRate
                                 ? parentTarget.toString()
-                                : isCurrency
-                                  ? "283,654,789"
-                                  : "0"
+                                : "0"
                             }
                           />
                           <span className="text-sm text-gray-600">
@@ -497,7 +479,9 @@ export function TargetAssignmentCard() {
                       ? `Over-allocated by ${formatTarget(roundValue(totalOverallTarget - parentTarget))} ${unitLabel}! Total allocation across all sessions cannot exceed ${formatTarget(parentTarget)} ${unitLabel}.`
                       : isTargetFullyAllocated
                         ? `Target allocation matches parent goal (${formatTarget(parentTarget)} ${unitLabel}).`
-                        : `${formatTarget(remainingTargetQuota)} ${unitLabel} remaining to allocate to reach parent target of ${formatTarget(parentTarget)} ${unitLabel}.`}
+                        : previouslyAllocatedTarget > 0
+                          ? `${formatTarget(remainingTargetQuota)} ${unitLabel} remaining (${formatTarget(previouslyAllocatedTarget)} ${unitLabel} already assigned + ${formatTarget(stagedTarget)} ${unitLabel} staged of ${formatTarget(parentTarget)} ${unitLabel}).`
+                          : `${formatTarget(remainingTargetQuota)} ${unitLabel} remaining to allocate to reach parent target of ${formatTarget(parentTarget)} ${unitLabel}.`}
                   </span>
                 </div>
               )}

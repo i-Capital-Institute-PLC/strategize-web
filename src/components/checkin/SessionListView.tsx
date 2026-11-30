@@ -36,6 +36,7 @@ import {
   getEffectiveCheckinoutSessionStatus,
   isClosedCheckinoutSession,
   isHistoricalCheckinoutSession,
+  selectHistoricalScopedSessions,
 } from "@/utils/checkin-session-history";
 import { RescheduleSessionDialog } from "./RescheduleSessionDialog";
 
@@ -217,14 +218,17 @@ export default function SessionListView({
       ),
     [allSessions, today],
   );
-  const historicalScopedSessions = useMemo(() => {
-    const scopedSessions = isAdminOrHR
-      ? [...allSessions, ...teamSessions, ...ownSessions]
-      : [...teamSessions, ...ownSessions];
-    return deduplicateCheckinoutSessions(scopedSessions).filter((session) =>
-      isHistoricalCheckinoutSession(session, today),
-    );
-  }, [allSessions, isAdminOrHR, ownSessions, teamSessions, today]);
+  const historicalScopedSessions = useMemo(
+    () =>
+      selectHistoricalScopedSessions({
+        isSuperAdmin,
+        allSessions,
+        teamSessions,
+        ownSessions,
+        today,
+      }),
+    [allSessions, isSuperAdmin, ownSessions, teamSessions, today],
+  );
   const activeLeadershipSessions = useMemo(
     () =>
       activeAllSessions.filter(
@@ -796,7 +800,7 @@ export default function SessionListView({
   };
 
   const historyLoading =
-    teamLoading || ownLoading || (isAdminOrHR && allLoading);
+    teamLoading || ownLoading || (isSuperAdmin && allLoading);
 
   const renderEmptyState = (message: string, showCreateButton = false) => (
     <div className="flex flex-col items-center justify-center h-64">

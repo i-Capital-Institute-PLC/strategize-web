@@ -62,6 +62,7 @@ interface Department {
 
 interface DivisionTableProps {
   divisions?: Division[];
+  allDivisions?: any[];
   loading?: boolean;
   error?: string;
   managers?: Manager[];
@@ -74,6 +75,7 @@ interface DivisionTableProps {
 
 const DivisionTable: React.FC<DivisionTableProps> = ({
   divisions: propDivisions = [],
+  allDivisions = [],
   loading = false,
   error,
   managers = [],
@@ -373,6 +375,7 @@ const DivisionTable: React.FC<DivisionTableProps> = ({
                               managedBy: division.managedBy,
                             }}
                             managers={managers}
+                            allDivisions={allDivisions}
                             allDepartments={allDepartments}
                             currentDepartmentIds={allDepartments
                               .filter((d) => d.divisionId === String(division.id))

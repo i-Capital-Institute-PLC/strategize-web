@@ -24,6 +24,7 @@ interface ObjectiveActionsProps {
   onEditSuccess?: () => void;
   onDelete?: (objective: Objective) => void;
   onAddKPISuccess?: () => void;
+  readOnly?: boolean;
 }
 
 const ObjectiveActions: React.FC<ObjectiveActionsProps> = ({
@@ -33,6 +34,7 @@ const ObjectiveActions: React.FC<ObjectiveActionsProps> = ({
   onEditSuccess,
   onDelete,
   onAddKPISuccess,
+  readOnly = false,
 }) => {
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -47,8 +49,9 @@ const ObjectiveActions: React.FC<ObjectiveActionsProps> = ({
     objective.cascadeStatus === "APPROVED" ||
     Boolean(objective.approvedAt);
   const canSubmit =
-    objective.status === "NOT_SUBMITTED" || objective.status === "REJECTED";
-  const isReadOnly = isApproved; // Rule 2: Objective becomes read-only after approval
+    !readOnly &&
+    (objective.status === "NOT_SUBMITTED" || objective.status === "REJECTED");
+  const isReadOnly = readOnly || isApproved; // Rule 2: Objective becomes read-only after approval or in historical mode
 
   // Assignees (division/dept managers) may edit titles on objectives assigned to their unit
   const isAssignedToCurrentUser = React.useMemo(() => {
@@ -115,13 +118,15 @@ const ObjectiveActions: React.FC<ObjectiveActionsProps> = ({
   );
   const hasApprovedKpi = objectiveKPIs.some((kpi) => kpi.status === "APPROVED");
   const isCascadedObjective = Boolean(objective.parent?.objectiveId);
-  const deleteDisabledReason = isReadOnly
-    ? "Delete disabled (Approved)"
-    : hasApprovedKpi
-      ? "Delete disabled (Approved KPI inside)"
-      : isCascadedObjective
-        ? "Delete disabled (Cascaded from parent)"
-        : null;
+  const deleteDisabledReason = readOnly
+    ? "Delete disabled (Historical view)"
+    : isApproved
+      ? "Delete disabled (Approved)"
+      : hasApprovedKpi
+        ? "Delete disabled (Approved KPI inside)"
+        : isCascadedObjective
+          ? "Delete disabled (Cascaded from parent)"
+          : null;
 
   return (
     <>

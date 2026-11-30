@@ -5,6 +5,7 @@ import {
   getEffectiveCheckinoutSessionStatus,
   isExpiredCheckinoutSession,
   isHistoricalCheckinoutSession,
+  selectHistoricalScopedSessions,
 } from "./checkin-session-history";
 
 const session = (
@@ -75,5 +76,44 @@ describe("check-in/out session history", () => {
         ({ checkinoutSessionId }) => checkinoutSessionId,
       ),
     ).toEqual(["session-1", "session-2"]);
+  });
+
+  it("scopes History tab to own and supervised sessions for non-SUPER_ADMIN users like SMEAL", () => {
+    const ownClosed = session({
+      checkinoutSessionId: "mulu-closed",
+      overallStatus: "CLOSED",
+    });
+    const otherClosed = session({
+      checkinoutSessionId: "dawit-closed",
+      overallStatus: "CLOSED",
+    });
+    const ownActive = session({
+      checkinoutSessionId: "mulu-open",
+      overallStatus: "OPEN",
+      weekEndDate: "2026-12-30",
+    });
+
+    const smeaHistory = selectHistoricalScopedSessions({
+      isSuperAdmin: false,
+      allSessions: [otherClosed, ownClosed],
+      teamSessions: [],
+      ownSessions: [ownClosed, ownActive],
+      today: new Date(2026, 7, 20),
+    });
+    expect(smeaHistory.map((s) => s.checkinoutSessionId)).toEqual([
+      "mulu-closed",
+    ]);
+
+    const superAdminHistory = selectHistoricalScopedSessions({
+      isSuperAdmin: true,
+      allSessions: [otherClosed, ownClosed],
+      teamSessions: [],
+      ownSessions: [ownClosed, ownActive],
+      today: new Date(2026, 7, 20),
+    });
+    expect(superAdminHistory.map((s) => s.checkinoutSessionId)).toEqual([
+      "dawit-closed",
+      "mulu-closed",
+    ]);
   });
 });

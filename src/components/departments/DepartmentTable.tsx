@@ -66,6 +66,8 @@ interface Member {
 
 interface DepartmentTableProps {
   departments?: Department[];
+  rawDepartments?: any[];
+  rawEmployees?: any[];
   loading?: boolean;
   error?: string;
   onAddDepartment?: () => void;
@@ -79,6 +81,8 @@ interface DepartmentTableProps {
 
 const DepartmentTable: React.FC<DepartmentTableProps> = ({
   departments: propDepartments = [],
+  rawDepartments = [],
+  rawEmployees = [],
   loading = false,
   error,
   onAddDepartment,
@@ -372,6 +376,8 @@ const DepartmentTable: React.FC<DepartmentTableProps> = ({
                             managers={managers || []}
                             divisions={divisions || []}
                             allMembers={allMembers || []}
+                            allDepartments={rawDepartments}
+                            allEmployees={rawEmployees}
                             onEditSuccess={onEditSuccess}
                           >
                             <DropdownMenuItem

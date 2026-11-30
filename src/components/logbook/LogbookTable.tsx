@@ -10,6 +10,7 @@ import { useTableColumnControls } from "@/hooks/table/useTableColumnControls";
 import { Checkbox } from "@/components/ui/checkbox";
 import { LogbookTableRow } from "./LogbookTableRow";
 import { LogbookTableCard } from "./LogbookTableCard";
+import { getLogbookEntryPermissions } from "./logbookPermissions";
 import type { FrontendLogbookItem } from "@/types/logbook";
 
 interface LogbookTableProps {
@@ -19,6 +20,7 @@ interface LogbookTableProps {
   onSelectItem: (id: string, checked: boolean) => void;
   onRefetch: () => void;
   onEditEntry?: (entry: FrontendLogbookItem) => void;
+  latestTransferAt?: string | null;
 }
 
 const thClass =
@@ -31,6 +33,7 @@ export function LogbookTable({
   onSelectItem,
   onRefetch,
   onEditEntry,
+  latestTransferAt,
 }: LogbookTableProps) {
   const columns = useMemo(
     () => [
@@ -75,9 +78,14 @@ export function LogbookTable({
     allowUnsorted: true,
   });
 
-  const allSelected = data.length > 0 && selectedItems.length === data.length;
+  const selectableData = data.filter(
+    (item) =>
+      getLogbookEntryPermissions(item, { latestTransferAt }).canSelect,
+  );
+  const allSelected =
+    selectableData.length > 0 && selectedItems.length === selectableData.length;
   const someSelected =
-    selectedItems.length > 0 && selectedItems.length < data.length;
+    selectedItems.length > 0 && selectedItems.length < selectableData.length;
 
   const dateHdr = getHeaderProps("entryDate");
   const activityHdr = getHeaderProps("activity");
@@ -144,6 +152,7 @@ export function LogbookTable({
                   onSelect={(checked) => onSelectItem(item.id, checked)}
                   onRefetch={onRefetch}
                   onEditEntry={onEditEntry}
+                  latestTransferAt={latestTransferAt}
                 />
               ))}
             </tbody>
@@ -160,6 +169,7 @@ export function LogbookTable({
             onSelect={(checked) => onSelectItem(item.id, checked)}
             onRefetch={onRefetch}
             onEditEntry={onEditEntry}
+            latestTransferAt={latestTransferAt}
           />
         ))}
       </DataTableCards>

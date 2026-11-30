@@ -7,7 +7,10 @@ import {
   GetKpiResponse,
 } from "@/types/graphql";
 
-export const useKPIs = (variables: KpisQueryVariables = {}) => {
+export const useKPIs = (
+  variables: KpisQueryVariables = {},
+  options: { skip?: boolean } = {},
+) => {
   const { data, loading, error, refetch, networkStatus } = useQuery<
     GetKpisResponse,
     KpisQueryVariables
@@ -17,6 +20,7 @@ export const useKPIs = (variables: KpisQueryVariables = {}) => {
       limit: 10,
       ...variables,
     },
+    skip: Boolean(options.skip),
     fetchPolicy: "cache-and-network",
     nextFetchPolicy: "cache-first",
     notifyOnNetworkStatusChange: true,

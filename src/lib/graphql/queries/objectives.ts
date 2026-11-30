@@ -13,6 +13,8 @@ export const GET_OBJECTIVES = gql`
     $assigneeId: ID
     $organizationId: ID
     $search: String
+    $includeHistorical: Boolean
+    $historicalDepartmentId: ID
   ) {
     objectives(
       page: $page
@@ -20,6 +22,8 @@ export const GET_OBJECTIVES = gql`
       assigneeId: $assigneeId
       organizationId: $organizationId
       search: $search
+      includeHistorical: $includeHistorical
+      historicalDepartmentId: $historicalDepartmentId
     ) {
       items {
         objectiveId
@@ -67,6 +71,7 @@ export const GET_OBJECTIVES = gql`
         }
         kpis {
           kpiId
+          organizationId
           name
           baseline
           weight
@@ -195,6 +200,7 @@ export const GET_OBJECTIVE = gql`
       }
       kpis {
         kpiId
+        organizationId
         name
         description
         unitType
@@ -311,6 +317,7 @@ export const GET_OBJECTIVES_FOR_APPROVAL = gql`
         }
         kpis {
           kpiId
+          organizationId
           name
           targetValue
           measurementUnit
@@ -375,6 +382,7 @@ export const GET_MY_OBJECTIVES = gql`
         }
         kpis {
           kpiId
+          organizationId
           name
           targetValue
           measurementUnit
@@ -428,6 +436,7 @@ export const GET_OBJECTIVES_HIERARCHY = gql`
       }
       kpis {
         kpiId
+        organizationId
         name
         targetValue
         measurementUnit

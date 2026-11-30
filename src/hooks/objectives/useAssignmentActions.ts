@@ -133,10 +133,16 @@ export function useAssignmentActions({
           ) || "0";
         const maxBasis = Number(cascadeBasis);
 
-        const stagedAssigneeIds = new Set(kpiRecipients.map((r) => r.assigneeId));
         const otherAllocations = (
           existingAllocationsByKpiId?.[sourceKpi.kpiId]?.allocations || []
-        ).filter((a) => !stagedAssigneeIds.has(a.assigneeId));
+        ).filter(
+          (a) =>
+            !kpiRecipients.some(
+              (r) =>
+                r.assigneeId === a.assigneeId &&
+                (!a.assigneeType || a.assigneeType === r.assigneeType),
+            ),
+        );
         const previouslyAllocatedBasis = otherAllocations.reduce(
           (sum, a) => sum + (Number(a.directBasisValue) || 0),
           0,
@@ -178,10 +184,16 @@ export function useAssignmentActions({
             ? Math.round(((resolvedParentTarget * Math.max(0, 100 - retention)) / 100) * 100) / 100
             : resolvedParentTarget;
 
-        const stagedAssigneeIds = new Set(kpiRecipients.map((r) => r.assigneeId));
         const otherAllocations = (
           existingAllocationsByKpiId?.[sourceKpi.kpiId]?.allocations || []
-        ).filter((a) => !stagedAssigneeIds.has(a.assigneeId));
+        ).filter(
+          (a) =>
+            !kpiRecipients.some(
+              (r) =>
+                r.assigneeId === a.assigneeId &&
+                (!a.assigneeType || a.assigneeType === r.assigneeType),
+            ),
+        );
         const previouslyAllocatedTarget = otherAllocations.reduce(
           (sum, a) => sum + (Number(a.targetValue) || 0),
           0,

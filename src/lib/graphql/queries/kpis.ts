@@ -14,6 +14,9 @@ export const GET_KPIS = gql`
     $organizationId: ID
     $strategicObjectiveId: ID
     $assigneeId: ID
+    $includeHistorical: Boolean
+    $historicalDepartmentId: ID
+    $parentIds: [ID!]
   ) {
     kpis(
       page: $page
@@ -22,9 +25,13 @@ export const GET_KPIS = gql`
       organizationId: $organizationId
       strategicObjectiveId: $strategicObjectiveId
       assigneeId: $assigneeId
+      includeHistorical: $includeHistorical
+      historicalDepartmentId: $historicalDepartmentId
+      parentIds: $parentIds
     ) {
       items {
         kpiId
+        organizationId
         name
         description
         kpiType

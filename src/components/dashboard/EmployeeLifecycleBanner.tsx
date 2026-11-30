@@ -1,15 +1,53 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useQuery } from "@apollo/client";
 import { useAuthStore } from "@/stores";
 import { GET_DEPARTURE_CLEARANCE_REQUESTS } from "@/lib/graphql/queries/target-rebalancing";
 import { ShieldAlert, ArrowRightLeft, X, History, Building2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
+export function getTransferBannerDismissKey(
+  employeeId: string,
+  requestId?: string | null,
+): string {
+  return `strategize:transfer-banner-dismissed:${employeeId}:${requestId || "latest"}`;
+}
+
+export function isTransferBannerDismissedInStorage(
+  employeeId: string,
+  requestId?: string | null,
+): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return (
+      window.localStorage.getItem(
+        getTransferBannerDismissKey(employeeId, requestId),
+      ) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function persistTransferBannerDismissal(
+  employeeId: string,
+  requestId?: string | null,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      getTransferBannerDismissKey(employeeId, requestId),
+      "1",
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
 export default function EmployeeLifecycleBanner() {
   const user = useAuthStore((state) => state.user);
-  const [isDismissed, setIsDismissed] = useState(false);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
   const { data } = useQuery(GET_DEPARTURE_CLEARANCE_REQUESTS, {
     variables: {
@@ -19,16 +57,44 @@ export default function EmployeeLifecycleBanner() {
     fetchPolicy: "cache-first",
   });
 
-  if (!user || isDismissed) return null;
+  const requests: any[] = data?.departureClearanceRequests || [];
+  const myApprovedRequest = user?.employeeId
+    ? [...requests]
+        .sort(
+          (a, b) =>
+            new Date(b.effectiveDate || b.createdAt || 0).getTime() -
+            new Date(a.effectiveDate || a.createdAt || 0).getTime(),
+        )
+        .find((r) => r.employeeId === user.employeeId && r.status === "APPROVED")
+    : undefined;
+
+  const transferRequestId = myApprovedRequest?.departureClearanceRequestId ?? null;
+  const activeStorageKey =
+    user?.employeeId && myApprovedRequest
+      ? getTransferBannerDismissKey(user.employeeId, transferRequestId)
+      : null;
+
+  useEffect(() => {
+    if (!user?.employeeId || !myApprovedRequest) {
+      setDismissedKey(null);
+      return;
+    }
+    if (isTransferBannerDismissedInStorage(user.employeeId, transferRequestId)) {
+      setDismissedKey(activeStorageKey);
+    }
+  }, [user?.employeeId, myApprovedRequest, transferRequestId, activeStorageKey]);
+
+  if (!user) return null;
+
+  const isDismissed = Boolean(
+    activeStorageKey &&
+      (dismissedKey === activeStorageKey ||
+        isTransferBannerDismissedInStorage(user.employeeId, transferRequestId)),
+  );
+  if (isDismissed) return null;
 
   const isOffboarded = user.status === "DISABLED";
   const userDept = user.departments?.[0]?.name;
-
-  // Check if current user has an approved clearance request
-  const requests: any[] = data?.departureClearanceRequests || [];
-  const myApprovedRequest = requests.find(
-    (r) => r.employeeId === user.employeeId && r.status === "APPROVED",
-  );
 
   const isTransfer =
     myApprovedRequest?.requestType === "TRANSFER" ||
@@ -108,7 +174,13 @@ export default function EmployeeLifecycleBanner() {
             </div>
           </div>
           <button
-            onClick={() => setIsDismissed(true)}
+            onClick={() => {
+              persistTransferBannerDismissal(
+                user.employeeId,
+                transferRequestId,
+              );
+              setDismissedKey(activeStorageKey);
+            }}
             className="rounded-lg p-1 text-indigo-400 hover:bg-indigo-100 hover:text-indigo-600 dark:hover:bg-indigo-900 dark:hover:text-indigo-200 transition-colors"
             aria-label="Dismiss banner"
           >

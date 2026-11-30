@@ -199,6 +199,34 @@ export default function ObjectiveDetailPage() {
     objective?.type,
     objective?.assigneeType,
   ]);
+  const parentKpiIdsForChildren = useMemo(
+    () => objectiveKPIs.map((kpi) => kpi.kpiId).filter(Boolean),
+    [objectiveKPIs],
+  );
+  const parentKpiOrganizationId = objectiveKPIs[0]?.organizationId;
+  const {
+    kpis: childKpis,
+    refetch: refetchChildKpis,
+  } = useKPIs(
+    {
+      page: 1,
+      limit: 1000,
+      parentIds: parentKpiIdsForChildren,
+      ...(parentKpiOrganizationId
+        ? { organizationId: parentKpiOrganizationId }
+        : {}),
+    },
+    { skip: parentKpiIdsForChildren.length === 0 },
+  );
+  const allKpisWithChildren = useMemo(() => {
+    const combined = kpis.length > 0 ? [...kpis, ...childKpis] : [...objectiveKPIs, ...childKpis];
+    const seen = new Set<string>();
+    return combined.filter((item) => {
+      if (!item?.kpiId || seen.has(item.kpiId)) return false;
+      seen.add(item.kpiId);
+      return true;
+    });
+  }, [kpis, childKpis, objectiveKPIs]);
   const objectiveLocalKPIs = ((objective?.kpis ?? []) as unknown as Kpi[]);
   const contributionLinks = contributionLinksData?.kpiContributionLinks?.items ?? [];
   const contributionLinksByKpi = useMemo(() => {
@@ -328,8 +356,9 @@ export default function ObjectiveDetailPage() {
 
   const handleAssignSuccess = () => {
     setShowAssignDialog(false);
-    refetch();
-    refetchObjective();
+    void refetch();
+    void refetchChildKpis();
+    void refetchObjective();
   };
 
   if (objectiveLoading) {
@@ -852,10 +881,11 @@ export default function ObjectiveDetailPage() {
         ) : (
           <KPIList
             kpis={objectiveKPIs}
-            allKpis={kpis.length > 0 ? kpis : objectiveKPIs}
+            allKpis={allKpisWithChildren}
             onEdit={handleEditKPI}
             onRefresh={async () => {
               await refetch();
+              await refetchChildKpis();
               await refetchObjective();
             }}
             selected={selectedKPIs}

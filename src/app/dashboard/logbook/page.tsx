@@ -9,7 +9,9 @@ import { User, Users } from "lucide-react";
 import { useQuery } from "@apollo/client";
 import { GET_LOGBOOK_ENTRIES } from "@/lib/graphql/queries/logbook";
 import { GET_ME } from "@/lib/graphql/queries/auth";
+import { GET_MY_TRANSFER_HISTORY } from "@/lib/graphql/queries/target-rebalancing";
 import { LogbookTable } from "@/components/logbook/LogbookTable";
+import { getLogbookEntryPermissions } from "@/components/logbook/logbookPermissions";
 import { LogbookEntryDialog } from "@/components/logbook/LogbookEntryDialog";
 import { Button } from "@/components/ui/button";
 import SyncButton from "@/components/shared/SyncButton";
@@ -50,6 +52,7 @@ const mapEntryToFrontend = (entry: any): FrontendLogbookItem => ({
   evidenceApprovalRevision: entry.evidenceApprovalRevision ?? 0,
   evidenceReviewedAt: entry.evidenceReviewedAt ?? null,
   evidenceRejectionReason: entry.evidenceRejectionReason ?? null,
+  isHistoricalReadOnly: Boolean(entry.isHistoricalReadOnly),
   createdAt: entry.createdAt,
   updatedAt: entry.updatedAt,
   employee: entry.owner,
@@ -101,6 +104,13 @@ function PersonalLogbookPage() {
   const currentUser = userData?.me;
   const isOffboarded = currentUser?.status === "DISABLED";
 
+  const { data: transferHistoryData } = useQuery(GET_MY_TRANSFER_HISTORY, {
+    skip: !currentUser?.employeeId,
+    fetchPolicy: "cache-first",
+  });
+  const latestTransfer = transferHistoryData?.myTransferHistory?.[0] ?? null;
+  const latestTransferAt: string | null = latestTransfer?.transferredAt ?? null;
+
   // Get logbook entries
   const { data, loading, refetch } = useQuery(GET_LOGBOOK_ENTRIES, {
     variables: {
@@ -145,7 +155,17 @@ function PersonalLogbookPage() {
 
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedItems(paginatedData.map((item: any) => item.id));
+      setSelectedItems(
+        paginatedData
+          .filter(
+            (item: FrontendLogbookItem) =>
+              getLogbookEntryPermissions(item, {
+                isOffboarded,
+                latestTransferAt,
+              }).canSelect,
+          )
+          .map((item: FrontendLogbookItem) => item.id),
+      );
     } else {
       setSelectedItems([]);
     }
@@ -160,15 +180,20 @@ function PersonalLogbookPage() {
   };
 
   const handleEditEntry = (entry: FrontendLogbookItem) => {
-    const status = String(entry.status || "DRAFT").toUpperCase();
-    const isLocked =
-      entry.evidenceApprovalStatus === "PENDING" ||
-      status === "SUBMITTED" ||
-      status === "APPROVED";
-    if (isLocked) return;
+    const { canEdit } = getLogbookEntryPermissions(entry, {
+      isOffboarded,
+      latestTransferAt,
+    });
+    if (!canEdit) return;
     setEditingEntry(entry);
     setIsAddEntryOpen(true);
   };
+
+  const hasHistoricalReadOnlyEntries = entries.some(
+    (entry: FrontendLogbookItem) =>
+      getLogbookEntryPermissions(entry, { isOffboarded, latestTransferAt })
+        .isHistoricalReadOnly,
+  );
 
   const hasEntries = entries.length > 0;
 
@@ -181,6 +206,14 @@ function PersonalLogbookPage() {
       {isOffboarded && (
         <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 shadow-2xs dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
           <strong>Account Offboarded:</strong> Your past fulfilled tasks and approved evidence remain safely preserved for your historical record. New logbook submissions and edits are closed.
+        </div>
+      )}
+      {!isOffboarded && (latestTransfer || hasHistoricalReadOnlyEntries) && (
+        <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900 shadow-2xs dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <strong>Previous Department Logbooks Read-only:</strong>{" "}
+          {latestTransfer?.fromDepartmentName
+            ? `Entries created while in ${latestTransfer.fromDepartmentName} remain safely preserved in read-only mode.`
+            : "Entries created prior to your department transfer remain safely preserved in read-only mode."}
         </div>
       )}
 
@@ -337,6 +370,7 @@ function PersonalLogbookPage() {
             onSelectItem={handleSelectItem}
             onRefetch={refetch}
             onEditEntry={handleEditEntry}
+            latestTransferAt={latestTransferAt}
           />
 
           {/* Pagination */}

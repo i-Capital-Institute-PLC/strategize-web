@@ -22,7 +22,12 @@ export const useObjectives = (
   options: { skip?: boolean } = {},
 ) => {
   const user = useAuthStore((state) => state.user);
-  const personalOnly = usesPersonalObjectiveScope(user?.role);
+  const personalHistoryOnly = Boolean(
+    variables.includeHistorical && variables.historicalDepartmentId,
+  );
+  const personalOnly =
+    (usesPersonalObjectiveScope(user?.role) && !variables.includeHistorical) ||
+    personalHistoryOnly;
   const queryVariables = {
     page: 1,
     limit: 10,

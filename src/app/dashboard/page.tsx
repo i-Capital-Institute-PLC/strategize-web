@@ -4,10 +4,17 @@ import { useState } from "react";
 import { gql, useQuery } from "@apollo/client";
 import { useRouter } from "next/navigation";
 import { Building2, ChevronDown, User, Users } from "lucide-react";
-import { useAuthStore, useStrategicPeriodStore } from "@/stores";
+import {
+  useAuthStore,
+  useOrgUnitStore,
+  useStrategicPeriodStore,
+  useTransferViewStore,
+} from "@/stores";
+import { resolvePrimaryDepartmentId } from "@/lib/rbac/scopes";
 import { Button } from "@/components/ui/button";
 import AnalyticsSummary from "@/components/dashboard/AnalyticsSummary";
 import EmployeeLifecycleBanner from "@/components/dashboard/EmployeeLifecycleBanner";
+import TransferContextBar from "@/components/dashboard/TransferContextBar";
 
 import { OrganizationalHealthCard } from "@/components/dashboard/OrganizationalHealthCard";
 import { DepartmentHeatMap } from "@/components/dashboard/DepartmentHeatMap";
@@ -73,27 +80,45 @@ const GET_DEPARTMENTS_QUERY = gql`
 
 export default function DashboardPage() {
   const user = useAuthStore((state) => state.user);
+  const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
+  const selectedHistoryTransfer = useTransferViewStore(
+    (state) => state.selectedHistoryTransfer,
+  );
   const { selectedPeriod, selectionValidated } = useStrategicPeriodStore();
-  const hasDualDashboard = user?.role === "SMEAL" || user?.role === "HR";
+  const isHistoryView = Boolean(selectedHistoryTransfer);
+  const hasDualDashboard =
+    !isHistoryView && (user?.role === "SMEAL" || user?.role === "HR");
   const [dashboardView, setDashboardView] = useState<"organization" | "personal">(
     "organization",
   );
   const isPersonalMode = hasDualDashboard && dashboardView === "personal";
 
   const primaryDept = user?.departments?.[0];
-  const userDepartmentId = primaryDept?.departmentId;
-  const userDivisionId = (primaryDept as any)?.division?.divisionId;
+  const userDepartmentId = selectedHistoryTransfer
+    ? selectedHistoryTransfer.fromDepartmentId
+    : resolvePrimaryDepartmentId(user, selectedUnit);
+  const userDivisionId =
+    selectedHistoryTransfer
+      ? undefined
+      : selectedUnit?.type === "division"
+        ? selectedUnit.id
+        : (selectedUnit?.data as any)?.division?.divisionId ||
+          (primaryDept as any)?.division?.divisionId;
 
   const fullAccessRoles = new Set(["SUPER_ADMIN", "ADMIN", "SMEAL", "HR", "CEO", "DCEO"]);
   const hasFullAccess =
-    !!user?.role && fullAccessRoles.has(user.role as string);
-  const isDirector = user?.role === "DIRECTOR";
-  const isManager = user?.role === "MANAGER" || user?.role === "COORDINATOR";
+    !isHistoryView && !!user?.role && fullAccessRoles.has(user.role as string);
+  const isDirector = !isHistoryView && user?.role === "DIRECTOR";
+  const isManager =
+    !isHistoryView && (user?.role === "MANAGER" || user?.role === "COORDINATOR");
   const isLeadershipRole =
-    !isPersonalMode && (hasFullAccess || isDirector || isManager);
+    !isHistoryView && !isPersonalMode && (hasFullAccess || isDirector || isManager);
   const organizationId = user?.organizationId;
   const canLoadOrganizationHeatMap =
-    !isPersonalMode && Boolean(organizationId) && (hasFullAccess || isDirector);
+    !isHistoryView &&
+    !isPersonalMode &&
+    Boolean(organizationId) &&
+    (hasFullAccess || isDirector);
 
   // Fetch team performance for health metrics
   let teamFilters: any = {
@@ -149,6 +174,12 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto max-w-[1600px] space-y-7 pb-8">
       <EmployeeLifecycleBanner />
+      <TransferContextBar
+        currentDepartmentName={
+          (selectedUnit?.type === "department" ? selectedUnit.name : undefined) ||
+          (primaryDept as any)?.name
+        }
+      />
       {hasDualDashboard && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-4 py-3 shadow-xs dark:border-white/[0.08] dark:bg-zinc-900/90">
           <div>

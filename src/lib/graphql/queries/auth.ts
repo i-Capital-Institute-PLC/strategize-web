@@ -25,6 +25,7 @@ export const GET_ME = gql`
         departmentId
         name
       }
+      managedDepartmentIds
       createdAt
       updatedAt
     }

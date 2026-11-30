@@ -16,9 +16,16 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { X } from "lucide-react";
-import { useQuery } from "@apollo/client";
+import { useMutation, useQuery } from "@apollo/client";
+import { toast } from "sonner";
 import { useDepartmentMutations } from "@/hooks/departments/useDepartmentMutations";
 import { GET_DEPARTMENT } from "@/lib/graphql/queries/departments";
+import { REQUEST_DEPARTURE_CLEARANCE } from "@/lib/graphql/mutations/target-rebalancing";
+import { AssignmentTransferDialog } from "@/components/shared/AssignmentTransferDialog";
+import {
+  findDepartmentAssignmentConflicts,
+  type AssignmentConflict,
+} from "@/lib/org-structure/assignment-conflicts";
 import {
   GetDepartmentResponse,
   DepartmentQueryVariables,
@@ -36,6 +43,8 @@ interface EditDepartmentDialogProps {
   managers: Array<{ employeeId: string; fullName: string }>;
   divisions: Array<{ divisionId: string; name: string }>;
   allMembers: Array<{ employeeId: string; fullName: string }>;
+  allDepartments?: any[];
+  allEmployees?: any[];
   onEditSuccess?: () => void;
 }
 
@@ -45,10 +54,16 @@ const EditDepartmentDialog: React.FC<EditDepartmentDialogProps> = ({
   managers,
   divisions,
   allMembers,
+  allDepartments = [],
+  allEmployees = [],
   onEditSuccess,
 }) => {
   const [open, setOpen] = useState(false);
   const { updateDepartment, loading } = useDepartmentMutations();
+  const [requestDepartureClearance] = useMutation(REQUEST_DEPARTURE_CLEARANCE);
+  const [pendingConflicts, setPendingConflicts] = useState<AssignmentConflict[]>([]);
+  const [showTransferDialog, setShowTransferDialog] = useState(false);
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
 
   // Form state
   const [departmentName, setDepartmentName] = useState<string>("");
@@ -115,6 +130,77 @@ const EditDepartmentDialog: React.FC<EditDepartmentDialogProps> = ({
     setDepartmentMembers(departmentMembers.filter((m) => m !== memberId));
   };
 
+  const executeUpdate = async (
+    mode: "normal" | "requestApproval",
+    conflicts: AssignmentConflict[] = [],
+  ) => {
+    if (!departmentName.trim()) {
+      return;
+    }
+
+    const deptId = String(department.id);
+    const effectiveDate = new Date().toISOString().split("T")[0];
+    const conflictIds = new Set(conflicts.map((c) => c.id));
+    const headConflicted = Boolean(departmentManager && conflictIds.has(departmentManager));
+    const filteredMembers =
+      mode === "normal"
+        ? departmentMembers
+        : departmentMembers.filter((id) => !conflictIds.has(id));
+
+    try {
+      setTransferSubmitting(true);
+      await updateDepartment({
+        input: {
+          departmentId: deptId,
+          name: departmentName.trim(),
+          // Use null to explicitly remove division association, undefined if not changing
+          divisionId: selectedDivision === undefined ? null : selectedDivision,
+          headUserId:
+            mode === "requestApproval" && headConflicted
+              ? undefined
+              : departmentManager || undefined,
+        },
+        employeeIds: filteredMembers,
+        currentEmployeeIds: currentMemberIds,
+      });
+
+      if (conflicts.length > 0 && mode === "requestApproval") {
+        for (const conflict of conflicts) {
+          if (!conflict.fromDepartmentId) continue;
+          const roleTag = conflict.isDepartmentHeadConflict ? "[TARGET_ROLE=HEAD] " : "";
+          await requestDepartureClearance({
+            variables: {
+              input: {
+                employeeId: conflict.id,
+                departmentId: conflict.fromDepartmentId,
+                effectiveDate,
+                reason: `[INTERNAL_TRANSFER:toDepartmentId=${deptId}] ${roleTag}Transfer requested into ${departmentName.trim()}`,
+              },
+            },
+          });
+        }
+        toast.success(
+          `Transfer request notification(s) sent to CEO / DCEO / HR.`,
+        );
+      }
+
+      setShowTransferDialog(false);
+      setPendingConflicts([]);
+      setOpen(false);
+
+      if (onEditSuccess) {
+        onEditSuccess();
+      }
+    } catch (error) {
+      console.error("Failed to update department:", error);
+      toast.error(
+        error instanceof Error ? error.message : "Failed to update department.",
+      );
+    } finally {
+      setTransferSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -122,28 +208,27 @@ const EditDepartmentDialog: React.FC<EditDepartmentDialogProps> = ({
       return;
     }
 
-    try {
-      await updateDepartment({
-        input: {
-          departmentId: String(department.id),
-          name: departmentName.trim(),
-          // Use null to explicitly remove division association, undefined if not changing
-          divisionId: selectedDivision === undefined ? null : selectedDivision,
-          headUserId: departmentManager || undefined,
-        },
-        employeeIds: departmentMembers, // New member IDs
-        currentEmployeeIds: currentMemberIds, // Current member IDs
+    const deptId = String(department.id);
+    const newlyAddedMembers = departmentMembers.filter(
+      (id) => !currentMemberIds.includes(id),
+    );
+
+    if (allDepartments.length > 0 && (departmentManager || newlyAddedMembers.length > 0)) {
+      const conflicts = findDepartmentAssignmentConflicts({
+        targetDepartmentId: deptId,
+        selectedHeadId: departmentManager || undefined,
+        selectedMemberIds: newlyAddedMembers,
+        departments: allDepartments,
+        employees: allEmployees,
       });
-
-      setOpen(false);
-
-      // Call the success callback to refresh data
-      if (onEditSuccess) {
-        onEditSuccess();
+      if (conflicts.length > 0) {
+        setPendingConflicts(conflicts);
+        setShowTransferDialog(true);
+        return;
       }
-    } catch (error) {
-      console.error("Failed to update department:", error);
     }
+
+    await executeUpdate("normal");
   };
 
   const handleCancel = () => {
@@ -151,6 +236,7 @@ const EditDepartmentDialog: React.FC<EditDepartmentDialogProps> = ({
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="max-w-[320px] sm:max-w-[650px] rounded-xl p-0 overflow-hidden">
@@ -363,6 +449,17 @@ const EditDepartmentDialog: React.FC<EditDepartmentDialogProps> = ({
         </div>
       </DialogContent>
     </Dialog>
+
+    <AssignmentTransferDialog
+      open={showTransferDialog}
+      onOpenChange={setShowTransferDialog}
+      entityLabel="Department"
+      targetName={departmentName.trim() || department.departmentName}
+      conflicts={pendingConflicts}
+      loading={loading.update || transferSubmitting}
+      onRequestApproval={() => executeUpdate("requestApproval", pendingConflicts)}
+    />
+  </>
   );
 };
 

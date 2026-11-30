@@ -178,3 +178,17 @@ export const GET_DEPARTURE_CLEARANCE_REQUESTS = gql`
     }
   }
 `;
+
+export const GET_MY_TRANSFER_HISTORY = gql`
+  query GetMyTransferHistory {
+    myTransferHistory {
+      transferId
+      fromDepartmentId
+      fromDepartmentName
+      toDepartmentId
+      toDepartmentName
+      transferredAt
+      historyScope
+    }
+  }
+`;

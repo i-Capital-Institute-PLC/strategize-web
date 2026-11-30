@@ -23,8 +23,11 @@ export default function OrgUnitSelector() {
   const { user, isLoading: userLoading } = useAuthStore();
   const { selectedUnit, setSelectedUnit } = useOrgUnitStore();
 
-  // Directors and Managers need to fetch their managed units
-  const needsOrgUnitSelection = user?.role === "MANAGER" || user?.role === "DIRECTOR";
+  // Directors, Managers, and Coordinators need to fetch their managed units
+  const needsOrgUnitSelection =
+    user?.role === "MANAGER" ||
+    user?.role === "DIRECTOR" ||
+    user?.role === "COORDINATOR";
   
   const { data: divisionsData, loading: divisionsLoading } = useQuery(
     GET_DIVISIONS,
@@ -53,12 +56,13 @@ export default function OrgUnitSelector() {
         (d: Division) => d.head?.employeeId === user?.employeeId
       ) || [];
 
-    // Only include departments for Managers, not Directors
-    const departments = user?.role === "MANAGER"
-      ? departmentsData?.departments.items.filter(
-        (d: Department) => d.head?.employeeId === user?.employeeId
-        ) || []
-      : [];
+    // Only include departments for Managers/Coordinators, not Directors
+    const departments =
+      user?.role === "MANAGER" || user?.role === "COORDINATOR"
+        ? departmentsData?.departments.items.filter(
+            (d: Department) => d.head?.employeeId === user?.employeeId,
+          ) || []
+        : [];
 
     return [
       ...divisions.map((d: Division) => ({
@@ -78,7 +82,12 @@ export default function OrgUnitSelector() {
   // 1. No unit is selected AND units are available
   // 2. Selected unit is no longer in the available units (e.g., user switched accounts)
   useEffect(() => {
-    if (orgUnits.length === 0) return;
+    if (orgUnits.length === 0) {
+      if (needsOrgUnitSelection && !divisionsLoading && !departmentsLoading && selectedUnit) {
+        setSelectedUnit(null);
+      }
+      return;
+    }
 
     // Check if current selection is still valid
     const isCurrentSelectionValid = selectedUnit && orgUnits.some((u) => {
@@ -122,7 +131,7 @@ export default function OrgUnitSelector() {
     return <Skeleton className="h-10 w-48 ml-4" />;
   }
 
-  if (user?.role !== "MANAGER" && user?.role !== "DIRECTOR") {
+  if (!needsOrgUnitSelection) {
     return null;
   }
 

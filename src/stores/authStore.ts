@@ -14,6 +14,7 @@ import {
 } from "@/lib/auth-utils";
 import { authLogger } from "@/lib/logger";
 import { useOrgUnitStore } from "./orgUnitStore";
+import { useTransferViewStore } from "./transferViewStore";
 
 interface AuthState {
   // State
@@ -89,6 +90,7 @@ export const useAuthStore = create<AuthState>()(
       // Login
       login: (user, token) => {
         setAccessToken(token);
+        useTransferViewStore.getState().clearHistorySelection();
         set((state) => {
           state.user = structuredClone(user) as Employee;
           state.isAuthenticated = true;
@@ -100,8 +102,9 @@ export const useAuthStore = create<AuthState>()(
       // Logout
       logout: () => {
         removeAccessToken();
-        // Clear org unit selection on logout
+        // Clear org unit and transfer history selection on logout
         useOrgUnitStore.getState().clearSelection();
+        useTransferViewStore.getState().clearHistorySelection();
         set((state) => {
           state.user = null;
           state.isAuthenticated = false;

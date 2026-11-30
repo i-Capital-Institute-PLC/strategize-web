@@ -29,6 +29,7 @@ import {
   GET_MY_OBJECTIVES,
   GET_OBJECTIVES_HIERARCHY,
 } from '../queries/objectives';
+import { GET_MY_TRANSFER_HISTORY } from '../queries/target-rebalancing';
 
 // ─── Auth Queries ─────────────────────────────────────────────────────────────
 
@@ -297,5 +298,30 @@ describe('Objective Queries', () => {
     expect(printed).toContain('cascadeStatus');
     expect(printed).toContain('ownerUser');
     expect(printed).toContain('children');
+  });
+
+  it('supports includeHistorical on KPI/Objective queries and GET_MY_TRANSFER_HISTORY shape', () => {
+    const kpisPrinted = print(GET_KPIS);
+    const objectivesPrinted = print(GET_OBJECTIVES);
+    const historyPrinted = print(GET_MY_TRANSFER_HISTORY);
+
+    expect(kpisPrinted).toContain('$includeHistorical: Boolean');
+    expect(kpisPrinted).toContain('includeHistorical: $includeHistorical');
+    expect(kpisPrinted).toContain('$historicalDepartmentId: ID');
+    expect(kpisPrinted).toContain('historicalDepartmentId: $historicalDepartmentId');
+    expect(objectivesPrinted).toContain('$includeHistorical: Boolean');
+    expect(objectivesPrinted).toContain('includeHistorical: $includeHistorical');
+    expect(objectivesPrinted).toContain('$historicalDepartmentId: ID');
+    expect(objectivesPrinted).toContain('historicalDepartmentId: $historicalDepartmentId');
+
+    expect(historyPrinted).toContain('query GetMyTransferHistory');
+    expect(historyPrinted).toContain('myTransferHistory');
+    expect(historyPrinted).toContain('transferId');
+    expect(historyPrinted).toContain('fromDepartmentId');
+    expect(historyPrinted).toContain('fromDepartmentName');
+    expect(historyPrinted).toContain('toDepartmentId');
+    expect(historyPrinted).toContain('toDepartmentName');
+    expect(historyPrinted).toContain('transferredAt');
+    expect(historyPrinted).toContain('historyScope');
   });
 });

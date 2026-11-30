@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import React from "react";
 import ObjectiveFilterBar from "./ObjectiveFilterBar";
 import SyncButton from "@/components/shared/SyncButton";
+import TransferContextBar from "@/components/dashboard/TransferContextBar";
 import ObjectiveTable, {
   Objective,
 } from "@/components/features/objectives/ObjectiveTable";
@@ -15,7 +16,11 @@ import type { ObjectivesQueryVariables } from "@/types/graphql";
 import { useObjectiveMutations } from "@/hooks/objectives/useObjectiveMutations";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { useAuthStore, useOrgUnitStore } from "@/stores";
+import {
+  useAuthStore,
+  useOrgUnitStore,
+  useTransferViewStore,
+} from "@/stores";
 import { useUserDepartments } from "@/hooks/org-structure/useUserDepartments";
 import { useDepartmentSelection } from "@/context/DepartmentSelectionContext";
 import { useQuery } from "@apollo/client";
@@ -23,9 +28,16 @@ import {
   GET_KPI_SUBMISSIONS,
   GET_PENDING_SUBMISSIONS,
 } from "@/lib/graphql/queries/submissions";
+import { GET_MY_TRANSFER_HISTORY } from "@/lib/graphql/queries/target-rebalancing";
+import type { TransferHistoryItem } from "@/stores/transferViewStore";
 import BulkSubmitDialog from "../submissions/BulkSubmitDialog";
 import { isTopLevelCorporateObjective } from "@/lib/objectives/kpiWeightScope";
-import { isPersonalObjectiveAssignment } from "@/lib/objectives/personalObjectiveScope";
+import {
+  isPersonalObjectiveAssignment,
+  isPersonnelObjective,
+  matchesActiveDepartmentParent,
+  resolveAncestorDepartmentObjective,
+} from "@/lib/objectives/personalObjectiveScope";
 import {
   kpiSubmissionsQueryVariables,
   objectiveSubmissionsQueryVariables,
@@ -67,7 +79,7 @@ function ObjectivesApprovalTableContent() {
   >(null);
   const [activeTab, setActiveTab] = useState<string>("corporate");
   const [selectedPersonnelEmployeeId, setSelectedPersonnelEmployeeId] =
-    useState<string>("");
+    useState<string>("all");
   const [sortConfig, setSortConfig] = useState<{
     key: string;
     direction: "asc" | "desc";
@@ -83,11 +95,24 @@ function ObjectivesApprovalTableContent() {
 
   // Use RBAC permissions
   const { guards, objectives: objectivePermissions, scope } = usePermissions();
+  const selectedHistoryTransfer = useTransferViewStore(
+    (state) => state.selectedHistoryTransfer,
+  );
+  const isHistoryView = Boolean(selectedHistoryTransfer);
+  const isDepartmentHistory =
+    isHistoryView && selectedHistoryTransfer?.historyScope === "DEPARTMENT";
+  const isPersonalHistory = isHistoryView && !isDepartmentHistory;
 
   const isCorporateRole =
-    guards.isAdmin || guards.isSuperAdmin || guards.isSMEAL || guards.isDCEO;
+    !isHistoryView &&
+    (guards.isAdmin || guards.isSuperAdmin || guards.isSMEAL || guards.isDCEO);
   const showTabs =
-    isCorporateRole || guards.isDirector || guards.isManager || guards.isCoordinator;
+    isDepartmentHistory ||
+    (!isHistoryView &&
+      (isCorporateRole ||
+        guards.isDirector ||
+        guards.isManager ||
+        guards.isCoordinator));
 
   // Extract stable values from complex objects to avoid unnecessary re-renders
   const userRole = user?.role;
@@ -103,12 +128,18 @@ function ObjectivesApprovalTableContent() {
   const isCoordinator = guards.isCoordinator;
   // Every personal view must use personal assignment filtering, not just NORMAL.
   const isEmployee = !showTabs;
+  const defaultPersonnelAssigneeId =
+    isManager || isCoordinator || isDepartmentHistory
+      ? "all"
+      : userEmployeeId || "all";
 
   useEffect(() => {
-    if (userEmployeeId && (!selectedPersonnelEmployeeId || selectedPersonnelEmployeeId === "all")) {
-      setSelectedPersonnelEmployeeId(userEmployeeId);
-    }
-  }, [userEmployeeId, selectedPersonnelEmployeeId]);
+    setSelectedPersonnelEmployeeId(defaultPersonnelAssigneeId);
+  }, [
+    defaultPersonnelAssigneeId,
+    isHistoryView,
+    selectedHistoryTransfer?.fromDepartmentId,
+  ]);
 
   // Determine the assigneeId based on the user role and selected organizational unit
   const getAssigneeId = (): string | undefined => {
@@ -133,15 +164,32 @@ function ObjectivesApprovalTableContent() {
     if (searchTerm) {
       vars.search = searchTerm;
     }
+    if (isPersonalHistory && userEmployeeId && selectedHistoryTransfer) {
+      vars.assigneeId = userEmployeeId;
+      vars.includeHistorical = true;
+      vars.historicalDepartmentId = selectedHistoryTransfer.fromDepartmentId;
+      return vars;
+    }
     // Only filter at API level for employees (personnel)
     // Managers, Directors, and Admins fetch all objectives and filter on frontend
     // This allows them to see hierarchical objectives (parent + children)
-    if (isEmployee && assigneeId) {
+    if (isEmployee && assigneeId && !isHistoryView) {
       vars.assigneeId = assigneeId;
+    }
+    if (isHistoryView) {
+      vars.includeHistorical = true;
     }
 
     return vars;
-  }, [assigneeId, searchTerm, isEmployee]);
+  }, [
+    assigneeId,
+    searchTerm,
+    isEmployee,
+    isHistoryView,
+    isPersonalHistory,
+    userEmployeeId,
+    selectedHistoryTransfer,
+  ]);
 
   // Fetch a large set and paginate client-side for predictable counts
   const pathname = usePathname();
@@ -280,6 +328,20 @@ function ObjectivesApprovalTableContent() {
     skip: !showTabs,
   });
 
+  const { data: transferHistoryData } = useQuery<{
+    myTransferHistory: TransferHistoryItem[];
+  }>(GET_MY_TRANSFER_HISTORY, {
+    skip: !userEmployeeId,
+    fetchPolicy: "cache-first",
+  });
+
+  const latestTransferCutoffMs = useMemo(() => {
+    const items = transferHistoryData?.myTransferHistory || [];
+    if (items.length === 0) return null;
+    const ms = new Date(items[0].transferredAt).getTime();
+    return Number.isNaN(ms) ? null : ms;
+  }, [transferHistoryData]);
+
   // Allowed department employee IDs for manager personnel visibility
   const departmentEmployeeIdSet = useMemo(() => {
     const set = new Set<string>();
@@ -305,6 +367,19 @@ function ObjectivesApprovalTableContent() {
     employeesData?.employees?.items?.forEach((e: any) => {
       map[e.employeeId] = e.fullName;
     });
+    [...allObjectivesForLookup, ...objectives].forEach((o: any) => {
+      if (o?.ownerUser?.employeeId && o?.ownerUser?.fullName && !map[o.ownerUser.employeeId]) {
+        map[o.ownerUser.employeeId] = o.ownerUser.fullName;
+      }
+      if (
+        isPersonnelObjective(o) &&
+        o?.assigneeId &&
+        o?.ownerUser?.fullName &&
+        !map[o.assigneeId]
+      ) {
+        map[o.assigneeId] = o.ownerUser.fullName;
+      }
+    });
     return map;
   }, [
     divisionsData,
@@ -312,6 +387,8 @@ function ObjectivesApprovalTableContent() {
     employeesData,
     userEmployeeId,
     user?.fullName,
+    allObjectivesForLookup,
+    objectives,
   ]);
 
   // Build rejection reasons maps for Objectives and KPIs
@@ -454,7 +531,32 @@ function ObjectivesApprovalTableContent() {
     });
 
     // First, handle role-based scope filtering with strict hierarchical alignment
-    if (isEmployee) {
+    if (isPersonalHistory && selectedHistoryTransfer) {
+      filtered = filtered.filter((obj) =>
+        isPersonalObjectiveAssignment(obj, userEmployeeId),
+      );
+    } else if (isDepartmentHistory && selectedHistoryTransfer) {
+      const historyDeptIds = [selectedHistoryTransfer.fromDepartmentId];
+      const combinedLookup = [...allObjectivesForLookup, ...objectives];
+      filtered = filtered.filter((obj) => {
+        if (
+          obj.assigneeType === "DEPARTMENT" &&
+          obj.assigneeId === selectedHistoryTransfer.fromDepartmentId
+        ) {
+          return true;
+        }
+        if (isPersonnelObjective(obj)) {
+          const deptAncestor = resolveAncestorDepartmentObjective(
+            obj,
+            combinedLookup,
+          );
+          if (deptAncestor && deptAncestor.assigneeType === "DEPARTMENT") {
+            return historyDeptIds.includes(deptAncestor.assigneeId || "");
+          }
+        }
+        return false;
+      });
+    } else if (isEmployee) {
       console.log("🔍 [ObjectivesFilter] Applying EMPLOYEE filter");
       filtered = filtered.filter((obj) =>
         isPersonalObjectiveAssignment(obj, userEmployeeId),
@@ -468,71 +570,79 @@ function ObjectivesApprovalTableContent() {
       const myDeptIds = [
         ...new Set([
           ...(managedDepartmentIds || []),
+          ...(user?.managedDepartmentIds || []),
           ...(user?.departments?.map((d: any) => d.departmentId) || []),
         ]),
       ];
+      const activeDeptIds =
+        selectedUnitType === "department" &&
+        selectedUnitId &&
+        myDeptIds.includes(selectedUnitId)
+          ? [selectedUnitId]
+          : myDeptIds;
+      const combinedLookup = [...allObjectivesForLookup, ...objectives];
 
       filtered = filtered.filter((obj) => {
-        // Show objectives explicitly assigned to manager's departments
+        // Show objectives explicitly assigned to manager's active department(s)
         if (
           obj.assigneeType === "DEPARTMENT" &&
-          myDeptIds.includes(obj.assigneeId || "")
+          activeDeptIds.includes(obj.assigneeId || "")
         ) {
           console.log("✅ [ObjectivesFilter] DEPARTMENT match", obj.title);
           return true;
         }
 
-        // Show objectives assigned directly to the manager personally (Dawit Solomon)
-        if (
-          (obj.assigneeType === "PERSONNEL" ||
-            obj.assigneeType === "EMPLOYEE" ||
-            obj.type === "PERSONNEL") &&
-          obj.assigneeId === userEmployeeId
-        ) {
-          console.log("✅ [ObjectivesFilter] MANAGER PERSONAL match", obj.title);
-          return true;
+        // Show personal objectives assigned directly to the manager only when
+        // not cascaded from a previous department they no longer manage.
+        if (isPersonnelObjective(obj) && obj.assigneeId === userEmployeeId) {
+          return matchesActiveDepartmentParent(obj, activeDeptIds, combinedLookup);
         }
 
-        // Show personnel objectives that belong to manager's department team members
-        if (
-          obj.assigneeType === "PERSONNEL" ||
-          obj.assigneeType === "EMPLOYEE" ||
-          obj.type === "PERSONNEL"
-        ) {
-          // Employee must belong to the manager's department or direct reports
-          const isDeptMember =
-            (obj.assigneeId && departmentEmployeeIdSet.has(obj.assigneeId)) ||
-            obj.assigneeId === userEmployeeId;
-
-          if (!isDeptMember) {
+        // Show personnel objectives belonging to manager's current department team members.
+        if (isPersonnelObjective(obj)) {
+          if (!matchesActiveDepartmentParent(obj, activeDeptIds, combinedLookup)) {
             return false;
           }
-
-          // Check parent objective in allObjectivesForLookup or objectives
-          const parentObj =
-            allObjectivesForLookup.find(
-              (o) => o.objectiveId === obj.parent?.objectiveId,
-            ) ||
-            objectives.find(
-              (o) => o.objectiveId === obj.parent?.objectiveId,
-            );
-
-          const parentMatchesDept =
-            parentObj &&
-            parentObj.assigneeType === "DEPARTMENT" &&
-            myDeptIds.includes(parentObj.assigneeId || "");
 
           const emp = employeesData?.employees?.items?.find(
             (e: any) => e.employeeId === obj.assigneeId,
           );
-          const empInDept = emp?.departments?.some((d: any) =>
-            myDeptIds.includes(d.departmentId),
+          const empInDept = Boolean(
+            emp?.departments?.some((d: any) =>
+              activeDeptIds.includes(d.departmentId),
+            ) ||
+              emp?.managedDepartmentIds?.some((id: string) =>
+                activeDeptIds.includes(id),
+              ) ||
+              departmentsData?.departments?.items?.some(
+                (d: any) =>
+                  activeDeptIds.includes(d.departmentId) &&
+                  (d.headUserId === obj.assigneeId ||
+                    d.head?.employeeId === obj.assigneeId),
+              ),
           );
 
-          const match = Boolean(parentMatchesDept || empInDept);
-          if (match)
-            console.log("✅ [ObjectivesFilter] PERSONNEL match", obj.title);
-          return match;
+          const deptAncestor = resolveAncestorDepartmentObjective(
+            obj,
+            combinedLookup,
+          );
+          const hasExplicitActiveDeptParent = Boolean(
+            deptAncestor &&
+              deptAncestor.assigneeType === "DEPARTMENT" &&
+              activeDeptIds.includes(deptAncestor.assigneeId || ""),
+          );
+
+          if (empInDept) {
+            return true;
+          }
+
+          // Fallback when employee list is still loading or incomplete: allow objectives
+          // explicitly cascaded from the manager's active department to an active member.
+          return Boolean(
+            hasExplicitActiveDeptParent &&
+              (!employeesData ||
+                (obj.assigneeId && departmentEmployeeIdSet.has(obj.assigneeId))),
+          );
         }
 
         // Managers do NOT manage divisions; division objectives are hidden
@@ -600,10 +710,31 @@ function ObjectivesApprovalTableContent() {
         return false;
       });
     } else {
-      console.log(
-        "🔍 [ObjectivesFilter] ADMIN/SUPER_ADMIN - no role filter applied",
-      );
-      // ADMIN/SUPER_ADMIN see everything
+      const currentUserDeptIds = [
+        ...new Set([
+          ...(managedDepartmentIds || []),
+          ...(user?.managedDepartmentIds || []),
+          ...(user?.departments?.map((d: any) => d.departmentId) || []),
+        ]),
+      ];
+      const combinedLookup = [...allObjectivesForLookup, ...objectives];
+      filtered = filtered.filter((obj) => {
+        if (isPersonnelObjective(obj) && obj.assigneeId === userEmployeeId) {
+          if (
+            latestTransferCutoffMs &&
+            obj.createdAt &&
+            new Date(obj.createdAt).getTime() < latestTransferCutoffMs
+          ) {
+            return false;
+          }
+          return matchesActiveDepartmentParent(
+            obj,
+            currentUserDeptIds,
+            combinedLookup,
+          );
+        }
+        return true;
+      });
     }
 
     console.log("🔍 [ObjectivesFilter] After role-based filter", {
@@ -672,6 +803,8 @@ function ObjectivesApprovalTableContent() {
     isSuperAdmin,
     userEmployeeId,
     managedDepartmentIds,
+    user?.managedDepartmentIds,
+    user?.departments,
     managedDivisionIds,
     selectedPeriodId,
     selectedUnitId,
@@ -680,7 +813,17 @@ function ObjectivesApprovalTableContent() {
     departmentEmployeeIdSet,
     allObjectivesForLookup,
     employeesData?.employees?.items,
+    isHistoryView,
+    selectedHistoryTransfer,
+    latestTransferCutoffMs,
   ]);
+
+  useEffect(() => {
+    if (isHistoryView && !["department", "personnel"].includes(activeTab)) {
+      setActiveTab("department");
+      setCurrentPage(1);
+    }
+  }, [isHistoryView, activeTab]);
 
   // Set default tab based on role once - MUST be after filteredObjectives is defined
   const [hasSetDefaultTab, setHasSetDefaultTab] = useState(false);
@@ -860,7 +1003,14 @@ function ObjectivesApprovalTableContent() {
     });
 
     const map = new Map<string, string>();
-    if (userEmployeeId) {
+    map.set(
+      "all",
+      isHistoryView
+        ? `All (${selectedHistoryTransfer?.fromDepartmentName || "Previous Dept"})`
+        : "All Team Members",
+    );
+
+    if (!isHistoryView && userEmployeeId) {
       const myDept =
         empDeptMap.get(userEmployeeId) ||
         user?.departments?.[0]?.name;
@@ -872,13 +1022,16 @@ function ObjectivesApprovalTableContent() {
           : "My Personal Objectives",
       );
     }
+
     personnelObjectives.forEach((obj) => {
       if (obj.assigneeId && !map.has(obj.assigneeId)) {
-        const empName = unitNames[obj.assigneeId];
+        const empName =
+          unitNames[obj.assigneeId] || (obj as any).ownerUser?.fullName;
         const deptName = empDeptMap.get(obj.assigneeId);
-        const deptSuffix = deptName ? ` (${deptName})` : "";
+        const deptSuffix = !isHistoryView && deptName ? ` (${deptName})` : "";
+        const youSuffix = obj.assigneeId === userEmployeeId ? " (You)" : "";
         const label = empName
-          ? `${empName}${deptSuffix}`
+          ? `${empName}${youSuffix}${deptSuffix}`
           : `Employee (${obj.assigneeId.slice(0, 8)})${deptSuffix}`;
         map.set(obj.assigneeId, label);
       }
@@ -891,27 +1044,21 @@ function ObjectivesApprovalTableContent() {
     user?.departments,
     unitNames,
     employeesData,
+    isHistoryView,
+    selectedHistoryTransfer?.fromDepartmentName,
   ]);
 
-  useEffect(() => {
-    if (!selectedPersonnelEmployeeId || selectedPersonnelEmployeeId === "all") {
-      if (userEmployeeId) {
-        setSelectedPersonnelEmployeeId(userEmployeeId);
-      } else if (personnelAssignees.length > 0) {
-        setSelectedPersonnelEmployeeId(personnelAssignees[0].id);
-      }
-    }
-  }, [userEmployeeId, selectedPersonnelEmployeeId, personnelAssignees]);
-
   const displayedPersonnelObjectives = useMemo(() => {
-    const targetId = selectedPersonnelEmployeeId || userEmployeeId || personnelAssignees[0]?.id;
-    if (!targetId || targetId === "all") {
+    if (
+      !selectedPersonnelEmployeeId ||
+      selectedPersonnelEmployeeId === "all"
+    ) {
       return personnelObjectives;
     }
     return personnelObjectives.filter(
-      (obj) => obj.assigneeId === targetId,
+      (obj) => obj.assigneeId === selectedPersonnelEmployeeId,
     );
-  }, [personnelObjectives, selectedPersonnelEmployeeId, userEmployeeId, personnelAssignees]);
+  }, [personnelObjectives, selectedPersonnelEmployeeId]);
 
   const currentTabObjectives = useMemo(() => {
     if (!showTabs) return sortedObjectives;
@@ -1240,17 +1387,22 @@ function ObjectivesApprovalTableContent() {
 
   return (
     <div className="flex flex-col gap-6 px-2 md:px-6">
+      <TransferContextBar compact />
       {/* Context Header for Employees */}
       {isEmployee && (
         <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
           <h2 className="text-lg font-semibold text-blue-900 mb-2">
-            My Personal Objectives
+            {isPersonalHistory && selectedHistoryTransfer
+              ? `My Previous Personal Objectives (${selectedHistoryTransfer.fromDepartmentName} · Read-only)`
+              : "My Personal Objectives"}
           </h2>
           <p className="text-sm text-blue-700">
-            These are objectives assigned to you by your manager. You can create
-            KPIs for these objectives and submit them for approval.
+            {isPersonalHistory && selectedHistoryTransfer
+              ? `Read-only personal objectives associated with ${selectedHistoryTransfer.fromDepartmentName} before your transfer.`
+              : "These are objectives assigned to you by your manager. You can create KPIs for these objectives and submit them for approval."}
           </p>
-          {(selectedDepartment?.department || departmentNames.length > 0) && (
+          {!isPersonalHistory &&
+            (selectedDepartment?.department || departmentNames.length > 0) && (
             <div className="mt-3 pt-3 border-t border-blue-200">
               <p className="text-xs text-blue-600">
                 <span className="font-medium">
@@ -1272,6 +1424,9 @@ function ObjectivesApprovalTableContent() {
               <div className="flex gap-1">
                 {["corporate", "division", "department", "personnel"]
                   .filter((tab) => {
+                    if (isHistoryView) {
+                      return ["department", "personnel"].includes(tab);
+                    }
                     // Only ADMIN and SUPER_ADMIN can see corporate tab
                     if (isCorporateRole) return true;
                     // Directors can see division, department, and personnel tabs
@@ -1404,7 +1559,7 @@ function ObjectivesApprovalTableContent() {
         onStatusFilterChange={handleStatusFilterChange}
         onClearFilters={handleClearFilters}
         onAddObjective={handleAddObjective}
-        showAddButton={objectivePermissions.creatableTypes.length > 0}
+        showAddButton={!isHistoryView && objectivePermissions.creatableTypes.length > 0}
         activeTab={activeTab}
       />
 
@@ -1419,7 +1574,7 @@ function ObjectivesApprovalTableContent() {
           </p>
         </div>
         <div className="flex gap-2">
-          {selectedObjectivesForSubmission.length > 0 && (
+          {!isHistoryView && selectedObjectivesForSubmission.length > 0 && (
             <BulkSubmitDialog
               items={selectedObjectivesForSubmission}
               itemType="objectives"
@@ -1448,6 +1603,7 @@ function ObjectivesApprovalTableContent() {
         onEditSuccess={handleEditSuccess}
         onDeleteObjective={handleDeleteObjective}
         onAssignSuccess={handleAssignSuccess}
+        readOnly={isHistoryView}
         loading={loading || kpisLoading}
         error={error?.message}
         objectiveRejectionReasons={objectiveRejectionReasons}
@@ -1473,6 +1629,9 @@ function ObjectivesApprovalTableContent() {
           activeTab === "personnel" &&
           selectedPersonnelEmployeeId === userEmployeeId
             ? `No personal objectives assigned in ${selectedPeriodLabel}.`
+            : activeTab === "personnel" &&
+              selectedPersonnelEmployeeId === "all"
+            ? `No personnel objectives assigned in ${selectedPeriodLabel}.`
             : selectedPeriodId
             ? `No objectives in ${selectedPeriodLabel}.`
             : "No objectives found."
@@ -1480,7 +1639,12 @@ function ObjectivesApprovalTableContent() {
         emptyDescription={
           activeTab === "personnel" &&
           selectedPersonnelEmployeeId === userEmployeeId
-            ? "You do not have individual personal objectives assigned yet for this period. Your department objectives are available under the Department tab, or select a team member from the Assignee filter above to view their cascaded objectives."
+            ? "You do not have individual personal objectives assigned yet for this period. Your department objectives are available under the Department tab, or select All Team Members from the Assignee filter above."
+            : activeTab === "personnel" &&
+              selectedPersonnelEmployeeId === "all"
+            ? isHistoryView
+              ? "No historical personnel objectives were cascaded under this department in the selected period."
+              : "No team personnel objectives exist for this department in the selected period yet. Cascade objectives from the Department tab to assign them to team members."
             : selectedPeriodId
             ? "Objectives are shown only for the exact period or quarter where they were created."
             : "Change your filters or add a new objective."

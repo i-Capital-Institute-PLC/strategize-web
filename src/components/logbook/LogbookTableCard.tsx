@@ -14,6 +14,7 @@ import { format } from "date-fns";
 import type { FrontendLogbookItem } from "@/types/logbook";
 import { AttachmentList } from "@/components/files/AttachmentTrigger";
 import { useAuthStore } from "@/stores";
+import { getLogbookEntryPermissions } from "./logbookPermissions";
 
 interface LogbookTableCardProps {
   item: FrontendLogbookItem;
@@ -21,6 +22,7 @@ interface LogbookTableCardProps {
   onSelect: (checked: boolean) => void;
   onRefetch: () => void;
   onEditEntry?: (entry: FrontendLogbookItem) => void;
+  latestTransferAt?: string | null;
 }
 
 export function LogbookTableCard({
@@ -29,6 +31,7 @@ export function LogbookTableCard({
   onSelect,
   onRefetch,
   onEditEntry,
+  latestTransferAt,
 }: LogbookTableCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isSubmitDialogOpen, setIsSubmitDialogOpen] = useState(false);
@@ -40,19 +43,15 @@ export function LogbookTableCard({
 
   const user = useAuthStore((state) => state.user);
   const isOffboarded = user?.status === "DISABLED";
-  const normalizedStatus = String(item.status || "DRAFT").toUpperCase();
-  const isRejected = normalizedStatus === "REJECTED";
-  const evidencePending = item.evidenceApprovalStatus === "PENDING";
-  const canSubmit =
-    !isOffboarded &&
-    !evidencePending &&
-    (["DRAFT", "REJECTED"].includes(normalizedStatus) || !item.status);
-  const isLocked =
-    evidencePending || ["SUBMITTED", "APPROVED"].includes(normalizedStatus);
-  const canEdit =
-    !isOffboarded &&
-    !isLocked &&
-    (["DRAFT", "REJECTED"].includes(normalizedStatus) || !item.status);
+  const {
+    normalizedStatus,
+    isRejected,
+    evidencePending,
+    isHistoricalReadOnly,
+    canSubmit,
+    canEdit,
+    canSelect,
+  } = getLogbookEntryPermissions(item, { isOffboarded, latestTransferAt });
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
@@ -62,6 +61,7 @@ export function LogbookTableCard({
           <div className="flex items-start gap-3 flex-1">
             <Checkbox
               checked={isSelected}
+              disabled={!canSelect}
               onCheckedChange={onSelect}
               aria-label={`Select ${item.activity}`}
               className="mt-1"
@@ -80,13 +80,20 @@ export function LogbookTableCard({
                   </span>
                 </div>
               )}
-              <span className="inline-flex mb-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                {evidencePending
-                  ? "Evidence Review Pending"
-                  : normalizedStatus === "SUBMITTED"
-                  ? "Pending Approval"
-                  : normalizedStatus}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                <span className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                  {evidencePending
+                    ? "Evidence Review Pending"
+                    : normalizedStatus === "SUBMITTED"
+                    ? "Pending Approval"
+                    : normalizedStatus}
+                </span>
+                {isHistoricalReadOnly && (
+                  <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
+                    Previous Dept · Read-only
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
                 <CalendarIcon className="w-4 h-4" />
                 <span>{format(new Date(item.entryDate), "MMM d, yyyy")}</span>

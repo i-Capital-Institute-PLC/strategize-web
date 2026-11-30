@@ -4,8 +4,14 @@ import type { ReactNode } from "react";
 import { BarChart2, Building2, Flag, Target, Users } from "lucide-react";
 import AnalyticsCard from "./AnalyticsCard";
 import { useAnalytics } from "@/hooks/objectives/useAnalytics";
-import { useAuthStore, useOrgUnitStore, useStrategicPeriodStore } from "@/stores";
+import {
+  useAuthStore,
+  useOrgUnitStore,
+  useStrategicPeriodStore,
+  useTransferViewStore,
+} from "@/stores";
 import { isDashboardAnalyticsContextReady } from "@/lib/dashboard/dashboardAnalytics";
+import { resolvePrimaryDepartmentId } from "@/lib/rbac/scopes";
 
 interface PortfolioMetric {
   title: string;
@@ -28,15 +34,29 @@ export default function AnalyticsSummary({
   viewMode?: "organization" | "personal";
 }) {
   const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
+  const selectedHistoryTransfer = useTransferViewStore(
+    (state) => state.selectedHistoryTransfer,
+  );
   const user = useAuthStore((state) => state.user);
   const authLoading = useAuthStore((state) => state.isLoading);
   const { annualTimeline, selectedPeriod, selectionValidated } =
     useStrategicPeriodStore();
-  const effectiveRole = viewMode === "personal" ? "NORMAL" : user?.role;
+  const isHistoryView = Boolean(selectedHistoryTransfer);
+  const isDepartmentHistory =
+    isHistoryView && selectedHistoryTransfer?.historyScope === "DEPARTMENT";
+  const isPersonalHistory = isHistoryView && !isDepartmentHistory;
+  const effectiveRole = isDepartmentHistory
+    ? "MANAGER"
+    : isPersonalHistory
+      ? "NORMAL"
+      : viewMode === "personal"
+        ? "NORMAL"
+        : user?.role;
 
   const primaryDepartment = user?.departments?.[0] as
     | DashboardDepartment
     | undefined;
+  const fallbackDepartmentId = resolvePrimaryDepartmentId(user, null);
   const fallbackUnit =
     effectiveRole === "DIRECTOR" && primaryDepartment?.division?.divisionId
       ? {
@@ -44,21 +64,31 @@ export default function AnalyticsSummary({
           type: "division" as const,
         }
       : (effectiveRole === "MANAGER" || effectiveRole === "COORDINATOR") &&
-          primaryDepartment?.departmentId
+          fallbackDepartmentId
         ? {
-            id: primaryDepartment.departmentId,
+            id: fallbackDepartmentId,
             type: "department" as const,
           }
         : null;
-  const effectiveUnit = selectedUnit || fallbackUnit;
+  const effectiveUnit =
+    isDepartmentHistory && selectedHistoryTransfer
+      ? {
+          id: selectedHistoryTransfer.fromDepartmentId,
+          type: "department" as const,
+        }
+      : isPersonalHistory
+        ? null
+        : selectedUnit || fallbackUnit;
   const roleSelectedUnit =
-    (effectiveRole === "MANAGER" ||
+    (isDepartmentHistory ||
+      effectiveRole === "MANAGER" ||
       effectiveRole === "COORDINATOR" ||
       effectiveRole === "DIRECTOR") &&
     effectiveUnit
       ? { id: effectiveUnit.id, type: effectiveUnit.type }
       : null;
   const requiresOrgUnit =
+    isDepartmentHistory ||
     effectiveRole === "MANAGER" ||
     effectiveRole === "COORDINATOR" ||
     effectiveRole === "DIRECTOR";
@@ -80,6 +110,10 @@ export default function AnalyticsSummary({
     annualTimeline,
     selectedPeriodId: selectedPeriod?.strategicPeriodId,
     contextReady,
+    includeHistorical: isHistoryView,
+    historicalDepartmentId: isPersonalHistory
+      ? selectedHistoryTransfer?.fromDepartmentId
+      : undefined,
   });
 
   const metrics: PortfolioMetric[] = [
@@ -99,7 +133,7 @@ export default function AnalyticsSummary({
     },
   ];
 
-  if (effectiveRole === "DIRECTOR") {
+  if (!isHistoryView && effectiveRole === "DIRECTOR") {
     metrics.push({
       title: "Departments",
       value: analytics.departmentsCount,
@@ -109,7 +143,7 @@ export default function AnalyticsSummary({
     });
   }
 
-  if (effectiveRole === "MANAGER" || effectiveRole === "DIRECTOR") {
+  if (!isHistoryView && (effectiveRole === "MANAGER" || effectiveRole === "DIRECTOR")) {
     metrics.push({
       title: "Employees",
       value: analytics.employeesCount,

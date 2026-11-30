@@ -147,12 +147,6 @@ export default function Topbar() {
             </span>
           )}
 
-          {!isOffboarded && userDepartmentName && (
-            <span className="hidden lg:inline-flex items-center px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs dark:bg-zinc-800/90 dark:text-zinc-200 dark:border-zinc-700">
-              {userDepartmentName}
-            </span>
-          )}
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button

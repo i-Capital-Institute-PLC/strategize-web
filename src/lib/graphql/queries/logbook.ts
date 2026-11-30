@@ -273,6 +273,7 @@ export const GET_LOGBOOK_ENTRIES = gql`
         evidenceApprovalRevision
         evidenceReviewedAt
         evidenceRejectionReason
+        isHistoricalReadOnly
         evidenceApprover {
           employeeId
           fullName
