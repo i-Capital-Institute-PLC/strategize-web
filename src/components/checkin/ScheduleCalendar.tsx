@@ -26,6 +26,7 @@ import {
   formatDateOnly,
   groupScheduleWeeks,
 } from "@/utils/checkin-schedule-groups";
+import { hasCheckinSuperAdminAccess } from "@/utils/checkin-session-groups";
 import { GenerateScheduleDialog } from "./GenerateScheduleDialog";
 import type {
   CheckinoutSchedule,
@@ -51,10 +52,10 @@ export function ScheduleCalendar({
     ScheduleSession[]
   >([]);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
-  const isSuperAdmin = currentUser?.role === "SUPER_ADMIN";
+  const hasSuperAdminAccess = hasCheckinSuperAdminAccess(currentUser?.role);
   const isManager =
     currentUser?.role === "MANAGER" || currentUser?.role === "DIRECTOR";
-  const canGenerateSchedule = isSuperAdmin || isManager;
+  const canGenerateSchedule = hasSuperAdminAccess || isManager;
   const { data, loading, error, refetch } = useQuery(GET_CHECKINOUT_SCHEDULES, {
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
@@ -123,7 +124,7 @@ export function ScheduleCalendar({
     week.sessions.length > 0 &&
     week.sessions.every(
       (session) =>
-        isSuperAdmin ||
+        hasSuperAdminAccess ||
         session.supervisor?.employeeId === currentUser?.employeeId,
     );
 

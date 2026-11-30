@@ -30,6 +30,14 @@ export type CheckinoutSessionWeekGroup<T extends CheckinoutSessionLike> = {
 };
 
 /**
+ * Whether a user has Super Admin-level access to Check-In/Out controls,
+ * schedules, week activation, rescheduling, locking, and planning review.
+ */
+export const hasCheckinSuperAdminAccess = (
+  role?: string | null,
+): boolean => role === "SUPER_ADMIN" || role === "SMEAL";
+
+/**
  * Super Admin sees the full shared session list (all users), same as ADMIN.
  * Kept as a named helper so call sites stay explicit about the role path.
  */

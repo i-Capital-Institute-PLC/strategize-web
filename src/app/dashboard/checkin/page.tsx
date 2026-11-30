@@ -67,6 +67,7 @@ import {
   getCheckinoutSessionWeekKey,
   getSuperAdminCheckinoutSessions,
   groupCheckinoutSessionsByWeek,
+  hasCheckinSuperAdminAccess,
   type CheckinoutSessionLike,
 } from "@/utils/checkin-session-groups";
 import {
@@ -361,7 +362,8 @@ function EmployeeTaskCard({
             sessionId={session.checkinoutSessionId}
             canReview={
               !isCurrentUser &&
-              (isManagerOfThisEmployee || currentUser?.role === "SUPER_ADMIN")
+              (isManagerOfThisEmployee ||
+                hasCheckinSuperAdminAccess(currentUser?.role))
             }
           />
 
@@ -494,7 +496,7 @@ export default function CheckInPage() {
 
   // Get current user from auth store (no redundant GET_ME API call)
   const currentUser = useAuthStore((state) => state.user);
-  const isSuperAdmin = currentUser?.role === "SUPER_ADMIN";
+  const hasSuperAdminAccess = hasCheckinSuperAdminAccess(currentUser?.role);
 
   const [createMySession, { loading: creatingMySession }] = useMutation(
     CREATE_CHECKINOUT_SESSION,
@@ -535,7 +537,7 @@ export default function CheckInPage() {
     refetch: refetchAllSessions,
   } = useQuery(GET_CHECKINOUT_SESSIONS, {
     variables: { limit: 200, page: 1 },
-    skip: !isSuperAdmin,
+    skip: !hasSuperAdminAccess,
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
   });
@@ -568,9 +570,9 @@ export default function CheckInPage() {
       deduplicateCheckinoutSessions([
         ...employeeSessions,
         ...supervisedSessions,
-        ...(isSuperAdmin ? organizationSessions : []),
+        ...(hasSuperAdminAccess ? organizationSessions : []),
       ]),
-    [employeeSessions, isSuperAdmin, organizationSessions, supervisedSessions],
+    [employeeSessions, hasSuperAdminAccess, organizationSessions, supervisedSessions],
   );
 
   // Anchor the opened session even when it falls outside list pagination
@@ -613,7 +615,7 @@ export default function CheckInPage() {
     view === "detail" &&
       weekScope &&
       currentUser?.employeeId &&
-      (isSuperAdmin ||
+      (hasSuperAdminAccess ||
         weekScope.supervisorUserId === currentUser.employeeId),
   );
 
@@ -669,10 +671,10 @@ export default function CheckInPage() {
     // A self-supervised session is still the employee's own detail view.
     return (
       currentSession.employee?.employeeId !== currentUser.employeeId &&
-      (isSuperAdmin ||
+      (hasSuperAdminAccess ||
         currentSession.supervisor?.employeeId === currentUser.employeeId)
     );
-  }, [currentSession, currentUser, isSuperAdmin]);
+  }, [currentSession, currentUser, hasSuperAdminAccess]);
 
   const [weekTaskTypeSummary, setWeekTaskTypeSummary] =
     useState<TaskTypeSummary | null>(null);
@@ -694,7 +696,7 @@ export default function CheckInPage() {
       currentSession.supervisor?.employeeId === currentUser.employeeId;
 
     if (isManagerMode && weekParticipantSessions.length > 0) {
-      if (isSuperAdmin) {
+      if (hasSuperAdminAccess) {
         return weekParticipantSessions.filter(
           (session) =>
             session.employee?.employeeId !== currentUser.employeeId,
@@ -703,8 +705,8 @@ export default function CheckInPage() {
       return weekParticipantSessions;
     }
 
-    // Super admins share corporate-supervised groups, not division team groups.
-    if (isSuperAdmin) {
+    // Super admins and SMEAL share corporate-supervised groups, not division team groups.
+    if (hasSuperAdminAccess) {
       const selectedWeekKey = getCheckinoutSessionWeekKey(currentSession);
       return leadershipSessions.filter(
         (candidate) =>
@@ -732,7 +734,7 @@ export default function CheckInPage() {
     currentSession,
     currentUser,
     isManagerMode,
-    isSuperAdmin,
+    hasSuperAdminAccess,
     leadershipSessions,
     weekParticipantSessions,
   ]);
@@ -804,7 +806,7 @@ export default function CheckInPage() {
     () =>
       groupCheckinoutSessionsByWeek(
         isManagerMode
-          ? isSuperAdmin
+          ? hasSuperAdminAccess
             ? leadershipSessions
             : supervisedSessions
           : employeeSessions,
@@ -812,7 +814,7 @@ export default function CheckInPage() {
     [
       employeeSessions,
       isManagerMode,
-      isSuperAdmin,
+      hasSuperAdminAccess,
       leadershipSessions,
       supervisedSessions,
     ],
@@ -896,7 +898,7 @@ export default function CheckInPage() {
       
       const supervisorResult = await refetchSupervisorSessions();
       console.log("✅ [CHECKIN PAGE] Supervisor sessions refetched:", supervisorResult.data?.checkinoutSessions?.items?.length || 0);
-      if (isSuperAdmin) await refetchAllSessions();
+      if (hasSuperAdminAccess) await refetchAllSessions();
       if (canLoadWeekParticipants) await refetchWeekSessions();
       if (isManagerMode) await loadWeekTaskTypeSummary();
     } catch (error) {
@@ -1493,7 +1495,7 @@ export default function CheckInPage() {
         </div>
       </div>
 
-      {employeeLoading || supervisorLoading || (isSuperAdmin && allSessionsLoading) ? (
+      {employeeLoading || supervisorLoading || (hasSuperAdminAccess && allSessionsLoading) ? (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-gray-500">Loading...</div>
         </div>
@@ -1956,7 +1958,7 @@ export default function CheckInPage() {
                 sessionId={currentSession?.checkinoutSessionId || ""}
                 canReview={Boolean(
                   currentUser?.employeeId && 
-                  (isSuperAdmin || 
+                  (hasSuperAdminAccess || 
                    currentUser?.role === "ADMIN" || 
                    (currentSession?.supervisor?.employeeId === currentUser?.employeeId))
                 )}

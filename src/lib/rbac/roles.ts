@@ -335,6 +335,7 @@ const BASE_ROLE_PERMISSIONS: Record<EmployeeRole, Permission[]> = {
     'checkins:read_all',
     'checkins:create',
     'checkins:update_all',
+    'checkins:delete_all',
 
     // Logbooks - view all draft & submitted individual logbooks
     'logbook:read_all',
