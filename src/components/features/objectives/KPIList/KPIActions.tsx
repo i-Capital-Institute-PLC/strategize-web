@@ -14,6 +14,7 @@ import SubmitDialog from "@/components/submissions/SubmitDialog";
 import AssignKPIDialog from "@/components/objectives/AssignKPIDialog";
 import { Kpi } from "@/types/graphql";
 import usePermissions from "@/hooks/permissions/usePermissions";
+import { useAuthStore } from "@/stores";
 import { isTopLevelCorporateObjective } from "@/lib/objectives/kpiWeightScope";
 import { isKpiSubmittable } from "@/lib/objectives/submissionLevel";
 import {
@@ -40,7 +41,8 @@ const KPIActions: React.FC<KPIActionsProps> = ({
   const [showAssignDialog, setShowAssignDialog] = useState(false);
   const router = useRouter();
 
-  const { role } = usePermissions();
+  const { role, scope } = usePermissions();
+  const currentUser = useAuthStore((state) => state.user);
   const isKpiApproved = kpi.status === "APPROVED";
   const isObjectiveApproved =
     kpi.objective?.status === "APPROVED" ||
@@ -70,8 +72,36 @@ const KPIActions: React.FC<KPIActionsProps> = ({
   // Approved KPIs/objectives are locked, except for SUPER_ADMIN on unassigned KPIs
   const isReadOnly = (isKpiApproved || isObjectiveApproved) && !canSuperAdminEdit;
 
+  // Owners of the objective (personnel assignee, or manager of the assigned
+  // division/department) may always edit its KPIs — mirrors ObjectiveActions.
+  const isAssignedToCurrentUser = React.useMemo(() => {
+    const objective = kpi.objective;
+    if (!objective?.assigneeId) return false;
+    const assigneeType = objective.assigneeType?.toUpperCase();
+
+    if (assigneeType === "PERSONNEL" || !assigneeType) {
+      return objective.assigneeId === currentUser?.employeeId;
+    }
+    if (!scope) return false;
+    if (assigneeType === "DIVISION") {
+      return (
+        scope.managedDivisionIds.includes(objective.assigneeId) ||
+        scope.divisionIds.includes(objective.assigneeId)
+      );
+    }
+    if (assigneeType === "DEPARTMENT") {
+      return (
+        scope.managedDepartmentIds.includes(objective.assigneeId) ||
+        scope.departmentIds.includes(objective.assigneeId)
+      );
+    }
+    return false;
+  }, [currentUser?.employeeId, kpi.objective, scope]);
+
+  // Higher-level users viewing lower-level KPIs they cascaded: no edit (unless assignee)
+  const objectiveType = kpi.objective?.type || currentObjectiveType;
   const isCascaded = React.useMemo(() => {
-    if (!role) return false;
+    if (!role || isAssignedToCurrentUser) return false;
     const roleOrder: Record<string, number> = {
       SUPER_ADMIN: 4,
       ADMIN: 4,
@@ -87,9 +117,11 @@ const KPIActions: React.FC<KPIActionsProps> = ({
       PERSONNEL: 1,
     };
     const userLevel = roleOrder[role as string] || 0;
-    const objectiveLevel = typeOrder[kpi.objective?.type as string] || 0;
+    const objectiveLevel = typeOrder[objectiveType as string];
+    // Unknown objective type (e.g. partial cache data) must not lock editing.
+    if (!objectiveLevel) return false;
     return userLevel > objectiveLevel;
-  }, [role, kpi.objective?.type]);
+  }, [role, objectiveType, isAssignedToCurrentUser]);
 
   const childKpis = React.useMemo(
     () =>
