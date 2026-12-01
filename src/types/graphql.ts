@@ -46,6 +46,7 @@ export type EmployeeStatus = "ACTIVE" | "DISABLED" | "DELETED";
 
 // GraphQL Input Types
 export interface LoginEmployeeInput {
+  chooseSmealPortal?: boolean;
   email: string;
   password: string;
 }
@@ -453,7 +454,7 @@ export interface PaginatedObjectives {
 // KPI Types
 export type KpiWeightType = "NUMBER" | "PERCENT";
 export type KpiUnitType =
-  "NUMBER" | "PERCENT" | "CURRENCY" | "HOUR" | "RATIO" | "COUNT";
+  "NUMBER" | "PERCENT" | "PERCENTAGE_POINTS" | "CURRENCY" | "HOUR" | "RATIO" | "COUNT";
 export type KpiFrequency =
   | "WEEKLY"
   | "MONTHLY"
@@ -880,7 +881,10 @@ export interface CreateKpiInput {
   basisUnitType?: KpiUnitType | null;
 }
 
-export interface CreateSupportKpiInput {
+export interface CreateSupportKpiInput extends Pick<CreateKpiInput,
+  "calculationBasisSource" | "actualBasisSource" | "zeroDenominatorPolicy" |
+  "directBasisValue" | "directBasisTargets" | "numeratorLabel" | "denominatorLabel" | "basisUnitType"
+> {
   objectiveId: string;
   name: string;
   description?: string;
@@ -895,6 +899,10 @@ export interface CreateSupportKpiInput {
   targets: KpiTargetInput[];
   kpiMode?: string;
   managerRetentionPercent?: number;
+  aggregationMethod?: KpiAggregationMethod;
+  weightingBasisKpiId?: string | null;
+  aggregationWeightSource?: KpiAggregationWeightSource;
+  carryPolicy?: KpiCarryPolicy;
   sourceCorporateKpiIds: string[];
 }
 

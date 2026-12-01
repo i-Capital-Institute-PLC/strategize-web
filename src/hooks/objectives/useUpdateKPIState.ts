@@ -1,3 +1,4 @@
+import { buildAssignedQuarterTargets } from "@/utils/quarterTargetAllocation";
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { useApolloClient } from "@apollo/client";
 import { useKPI } from "@/hooks/objectives/useKPIs";
@@ -223,7 +224,7 @@ export function useUpdateKPIState({
       // Initialize annual target from existing targets
       if (targets && targets.length > 0 && strategicTimeline) {
         // PRIORITY 1: Use KPI's own assignedTargetValue if available (respects cascading)
-        if (kpi.assignedTargetValue && kpi.assignedTargetValue > 0) {
+        if (kpi.assignedTargetValue != null && kpi.assignedTargetValue >= 0) {
           setAnnualTarget(kpi.assignedTargetValue.toString());
         } else {
           // PRIORITY 2: Try to find an annual target (non-quarterly) for the strategic period
@@ -442,27 +443,15 @@ export function useUpdateKPIState({
           if (!hasExistingTarget) {
             // PRIORITY 1: Use the current KPI's own assignedTargetValue
             // This is the value assigned to THIS KPI during cascading
-            if (kpi.assignedTargetValue && kpi.assignedTargetValue > 0) {
+            if (kpi.assignedTargetValue != null && kpi.assignedTargetValue >= 0) {
               const assignedValue = kpi.assignedTargetValue;
               setAnnualTarget(assignedValue.toString());
 
-              // Initialize quarterly breakdown by distributing the assigned target
-              const quarterlyValue =
-                (kpi.quarterlyAggregationMethod ??
-                  (resolvedUnitType === "PERCENT" || resolvedUnitType === "RATIO"
-                    ? "AVERAGE"
-                    : "SUM")) === "SUM"
-                  ? (assignedValue / 4).toFixed(2)
-                  : assignedValue;
-
+              const [q1, q2, q3, q4] = buildAssignedQuarterTargets({ ...kpi, unitType: resolvedUnitType, targets: [] }, assignedValue, strategicTimeline)
+                .map(({ target }) => String(target));
               setYearlyQuarters((prev) => ({
                 ...prev,
-                [strategicTimeline]: {
-                  q1: quarterlyValue.toString(),
-                  q2: quarterlyValue.toString(),
-                  q3: quarterlyValue.toString(),
-                  q4: quarterlyValue.toString(),
-                },
+                [strategicTimeline]: { q1, q2, q3, q4 },
               }));
             } else if (parentKpi.targets?.length > 0) {
               // PRIORITY 2: Fall back to parent's targets only if no assignedTargetValue
@@ -486,24 +475,11 @@ export function useUpdateKPIState({
                 // Use the parent's annual target
                 setAnnualTarget(parentAnnualTarget.target.toString());
 
-                // Initialize quarterly breakdown by distributing the annual target
-                const quarterlyValue =
-                  (parentKpi.quarterlyAggregationMethod ??
-                    (parentKpi.unitType === "PERCENT" ||
-                    parentKpi.unitType === "RATIO"
-                      ? "AVERAGE"
-                      : "SUM")) === "AVERAGE"
-                    ? parentAnnualTarget.target
-                    : (parentAnnualTarget.target / 4).toFixed(2);
-
+                const [q1, q2, q3, q4] = buildAssignedQuarterTargets(parentKpi, parentAnnualTarget.target, strategicTimeline)
+                  .map(({ target }) => String(target));
                 setYearlyQuarters((prev) => ({
                   ...prev,
-                  [strategicTimeline]: {
-                    q1: quarterlyValue.toString(),
-                    q2: quarterlyValue.toString(),
-                    q3: quarterlyValue.toString(),
-                    q4: quarterlyValue.toString(),
-                  },
+                  [strategicTimeline]: { q1, q2, q3, q4 },
                 }));
               } else {
                 // If no annual target, try to get quarterly targets
@@ -605,7 +581,7 @@ export function useUpdateKPIState({
     // 1. PRIMARY: Use the current KPI's own assignedTargetValue
     // This is the value specifically assigned to THIS KPI during cascading (e.g., 168M for division)
     // NOT the parent's assignedTargetValue (which is what was assigned to the parent, e.g., 264M)
-    if (kpi?.assignedTargetValue && kpi.assignedTargetValue > 0) {
+    if (kpi?.assignedTargetValue != null && kpi.assignedTargetValue >= 0) {
       console.log(
         "🎯 Using KPI own assignedTargetValue:",
         kpi.assignedTargetValue,
@@ -724,7 +700,7 @@ export function useUpdateKPIState({
         throw new Error("At least one quarter must have a target value greater than zero");
       }
       const annualValue =
-        !isSupport && kpi.assignedTargetValue && kpi.assignedTargetValue > 0
+        !isSupport && kpi.assignedTargetValue != null && kpi.assignedTargetValue >= 0
           ? kpi.assignedTargetValue
           : !isSupport && assignedAnnualTarget && assignedAnnualTarget > 0
             ? assignedAnnualTarget
@@ -805,7 +781,7 @@ export function useUpdateKPIState({
         // Formula results are not additive allocations; each child unit plans
         // its own result and reconciles it from exact source components.
         calculatedTargetValue = Number(annualTarget);
-      } else if (kpi.assignedTargetValue && kpi.assignedTargetValue > 0) {
+      } else if (kpi.assignedTargetValue != null && kpi.assignedTargetValue >= 0) {
         // Preserve the original assigned target value — quarterly breakdown is in the targets array
         calculatedTargetValue = kpi.assignedTargetValue;
       } else if (assignedAnnualTarget && assignedAnnualTarget > 0) {

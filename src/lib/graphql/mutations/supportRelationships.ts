@@ -23,6 +23,7 @@ export const CREATE_SUPPORT_KPI = gql`
       weight
       kpiMode
       managerRetentionPercent
+      aggregationMethod
       targets {
         timeline
         target

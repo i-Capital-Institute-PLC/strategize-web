@@ -1,3 +1,4 @@
+import { hybridTargets, isShareablePercentageTarget } from "@/utils/hybrid-targets";
 import type {
   Assignment,
   ExistingAllocation,
@@ -53,6 +54,7 @@ export function buildExistingKpiAllocationsMap(
           "Assigned",
         targetValue,
         directBasisValue: child.directBasisValue || undefined,
+        targets: child.targets?.map(({ timeline, target }) => ({ timeline, target: Number(target) })),
       };
     });
 
@@ -80,6 +82,7 @@ export interface KpiCascadeQuota {
   isHybrid: boolean;
   managerRetentionPercent: number;
   fullParentTarget: number;
+  managerTarget: number;
   cascadeTarget: number;
   cascadeBasisString: string;
   cascadeBasis: number;
@@ -120,7 +123,6 @@ export function computeKpiCascadeQuota(params: {
   const assignmentStrategy = getTargetAssignmentStrategy(kpi);
   const isDirectBasis = assignmentStrategy === "DIRECT_BASIS_RATE";
   const isAdditive = assignmentStrategy === "ADDITIVE_SUM";
-  const isRateUnit = kpi.unitType === "PERCENT" || kpi.unitType === "RATIO";
   const isHybrid = (kpi.kpiMode || "AGGREGATED") === "HYBRID";
   const managerRetentionPercent = Number(kpi.managerRetentionPercent || 0);
   const cascadePercent = isHybrid
@@ -128,22 +130,21 @@ export function computeKpiCascadeQuota(params: {
     : 100;
 
   const resolvedTarget = resolveAnnualKpiTarget(kpi);
-  const fullParentTarget = isRateUnit
-    ? resolvedTarget
-    : roundCascadeValue(resolvedTarget);
-  const cascadeTarget =
-    isRateUnit || !isHybrid
-      ? fullParentTarget
-      : roundCascadeValue((fullParentTarget * cascadePercent) / 100);
+  const fullParentTarget = resolvedTarget;
+  const split = isHybrid ? hybridTargets(fullParentTarget, managerRetentionPercent, kpi) : null;
+  const managerTarget = split?.managerTarget ?? 0;
+  const cascadeTarget = split && isAdditive ? split.teamTarget : fullParentTarget;
 
   const cascadeBasisString = isHybrid
     ? multiplyBasisByPercent(kpi.directBasisValue || "0", cascadePercent) || "0"
     : kpi.directBasisValue || "0";
   const cascadeBasis = Number(cascadeBasisString);
 
+  const precision = isShareablePercentageTarget(kpi) ? 10000 : 100;
+  const roundTarget = (value: number) => Math.round(value * precision) / precision;
   const allocations = existing?.allocations || [];
   const existingCount = allocations.length;
-  const existingTotalTarget = roundCascadeValue(
+  const existingTotalTarget = roundTarget(
     allocations.reduce((sum, item) => sum + (Number(item.targetValue) || 0), 0),
   );
   const existingTotalBasis = roundCascadeValue(
@@ -153,7 +154,7 @@ export function computeKpiCascadeQuota(params: {
     ),
   );
 
-  const remainingBeforeStagingTarget = roundCascadeValue(
+  const remainingBeforeStagingTarget = roundTarget(
     cascadeTarget - existingTotalTarget,
   );
   const remainingBeforeStagingBasis = roundCascadeValue(
@@ -171,7 +172,7 @@ export function computeKpiCascadeQuota(params: {
       ),
   );
 
-  const otherAllocatedTarget = roundCascadeValue(
+  const otherAllocatedTarget = roundTarget(
     otherAllocations.reduce(
       (sum, item) => sum + (Number(item.targetValue) || 0),
       0,
@@ -184,14 +185,14 @@ export function computeKpiCascadeQuota(params: {
     ),
   );
 
-  const availableToAssignTarget = roundCascadeValue(
+  const availableToAssignTarget = roundTarget(
     cascadeTarget - otherAllocatedTarget,
   );
   const availableToAssignBasis = roundCascadeValue(
     cascadeBasis - otherAllocatedBasis,
   );
 
-  const stagedTarget = roundCascadeValue(
+  const stagedTarget = roundTarget(
     stagedAssignments.reduce(
       (sum, assignment) => sum + (Number(stagedTargets[assignment.assigneeId]) || 0),
       0,
@@ -205,9 +206,9 @@ export function computeKpiCascadeQuota(params: {
     ),
   );
 
-  const totalOverallTarget = roundCascadeValue(otherAllocatedTarget + stagedTarget);
+  const totalOverallTarget = roundTarget(otherAllocatedTarget + stagedTarget);
   const totalOverallBasis = roundCascadeValue(otherAllocatedBasis + stagedBasis);
-  const remainingTargetQuota = roundCascadeValue(cascadeTarget - totalOverallTarget);
+  const remainingTargetQuota = roundTarget(cascadeTarget - totalOverallTarget);
   const remainingBasisQuota = roundCascadeValue(cascadeBasis - totalOverallBasis);
 
   return {
@@ -217,6 +218,7 @@ export function computeKpiCascadeQuota(params: {
     isHybrid,
     managerRetentionPercent,
     fullParentTarget,
+    managerTarget,
     cascadeTarget,
     cascadeBasisString,
     cascadeBasis,
@@ -235,7 +237,7 @@ export function computeKpiCascadeQuota(params: {
     totalOverallBasis,
     remainingTargetQuota,
     remainingBasisQuota,
-    isTargetOverAllocated: totalOverallTarget > cascadeTarget + 0.01,
+    isTargetOverAllocated: totalOverallTarget > cascadeTarget + (precision === 10000 ? 1e-8 : 0.01),
     isBasisOverAllocated: totalOverallBasis > cascadeBasis + 0.01,
   };
 }

@@ -12,6 +12,7 @@ interface JWTPayload {
   sub: string;
   email: string;
   role: string;
+  smealPortal?: "SELECT" | "CORPORATE" | "MANAGER";
   iat: number;
   exp: number;
 }
@@ -31,7 +32,7 @@ function getRoleFromToken(token: string): string | null {
       return null;
     }
 
-    return decoded.role;
+    return decoded.role === "SMEAL" && decoded.smealPortal === "MANAGER" ? "MANAGER" : decoded.role;
   } catch {
     return null;
   }
@@ -41,7 +42,27 @@ function getRoleFromToken(token: string): string | null {
 // Note: Next.js 16 expects this to be exported as "proxy" when the file is named proxy.ts
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // The portal chooser uses the API before a workspace is selected.
+  // API handlers and the GraphQL server enforce their own authentication.
+  if (pathname === "/api" || pathname.startsWith("/api/")) {
+    return NextResponse.next();
+  }
+
   const accessToken = request.cookies.get("accessToken")?.value;
+  let smealPortal: JWTPayload["smealPortal"];
+  try {
+    const claims = accessToken ? jwtDecode<JWTPayload>(accessToken) : null;
+    if (claims?.role === "SMEAL") smealPortal = claims.smealPortal;
+  } catch {
+    // The existing token-expiration handling takes care of invalid cookies.
+  }
+  if (pathname === "/choose-portal" && (!accessToken || !getRoleFromToken(accessToken))) {
+    return NextResponse.redirect(new URL("/auth", request.url));
+  }
+  if (smealPortal === "SELECT" && getRoleFromToken(accessToken!) &&
+      pathname !== "/choose-portal" && !pathname.startsWith("/onboarding")) {
+    return NextResponse.redirect(new URL("/choose-portal", request.url));
+  }
 
   // Handle authentication logic
   if (isProtectedRoute(pathname)) {

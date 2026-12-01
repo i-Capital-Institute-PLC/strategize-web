@@ -1,3 +1,4 @@
+import { isRateTargetUnit } from "@/utils/hybrid-targets";
 import type { Kpi } from "@/types/graphql";
 
 export type TargetAssignmentStrategy =
@@ -17,6 +18,7 @@ export function getTargetAssignmentStrategy(
     | "calculationBasisSource"
     | "aggregationMethod"
     | "unitType"
+    | "measurementUnit"
   >,
 ): TargetAssignmentStrategy {
   if (kpi.calculationBasisSource === "DIRECT_VALUE") {
@@ -36,7 +38,7 @@ export function getTargetAssignmentStrategy(
   if (kpi.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE") {
     return "WEIGHTED_COMPONENT_RATE";
   }
-  if (kpi.unitType === "PERCENT" || kpi.unitType === "RATIO") {
+  if (isRateTargetUnit(kpi)) {
     return "REPEATED_RATE";
   }
   return "ADDITIVE_SUM";

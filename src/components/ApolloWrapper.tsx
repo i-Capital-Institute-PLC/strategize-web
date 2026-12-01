@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApolloProvider } from "@apollo/client";
 import { CachePersistor, LocalStorageWrapper } from "apollo3-cache-persist";
 import apolloClient from "@/lib/apollo-client";
+import { decodeToken, getAccessToken } from "@/lib/auth-utils";
 
 const CACHE_KEY = "strategize-apollo-cache-v2";
 const CACHE_VERSION_KEY = "strategize-cache-version";
@@ -33,6 +34,8 @@ export function ApolloWrapper({ children }: ApolloWrapperProps) {
 
     const restore = async () => {
       try {
+        const token = getAccessToken();
+        if (token && decodeToken(token)?.role === "SMEAL") return;
         // Check cache version, TTL (30 mins), and user isolation
         const storedVersion = window.localStorage.getItem(CACHE_VERSION_KEY);
         const storedTimestamp = window.localStorage.getItem(CACHE_TIMESTAMP_KEY);
@@ -126,8 +129,18 @@ export function ApolloWrapper({ children }: ApolloWrapperProps) {
     };
 
     void restore();
+    const syncPortal = (event: StorageEvent) => {
+      if (event.key !== "strategize-portal-session") return;
+      const token = getAccessToken();
+      if (token && decodeToken(token)?.role === "SMEAL") {
+        window.sessionStorage.removeItem("auth-storage");
+        window.location.reload();
+      }
+    };
+    window.addEventListener("storage", syncPortal);
     return () => {
       cancelled = true;
+      window.removeEventListener("storage", syncPortal);
     };
   }, []);
 

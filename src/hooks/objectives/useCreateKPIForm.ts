@@ -270,8 +270,6 @@ export function useCreateKPIForm({
         );
       }
       if (
-        !isSupport &&
-        formData.kpiMode !== "DIRECT" &&
         !isAggregationMethodAllowed({
           method: formData.aggregationMethod,
           unitType: formData.unitType,
@@ -283,7 +281,12 @@ export function useCreateKPIForm({
         );
       }
       if (
-        !isSupport &&
+        formData.aggregationMethod === "SIMPLE_AVERAGE" &&
+        formData.kpiMode !== "AGGREGATED"
+      ) {
+        throw new Error("Score average requires Aggregated KPI mode");
+      }
+      if (
         formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
         basisSource === "NONE" &&
         !formData.weightingBasisKpiId
@@ -311,16 +314,17 @@ export function useCreateKPIForm({
           formData.kpiMode === "HYBRID" && formData.managerRetentionPercent
             ? parseFloat(formData.managerRetentionPercent)
             : undefined,
-        aggregationMethod: isSupport ? "SUM" : formData.aggregationMethod,
+        aggregationMethod: formData.aggregationMethod,
         weightingBasisKpiId:
-          !isSupport &&
           formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
           basisSource !== "DIRECT_VALUE"
             ? formData.weightingBasisKpiId || undefined
             : undefined,
         aggregationWeightSource: formData.aggregationWeightSource,
         carryPolicy:
-          formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE"
+          formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" ||
+          formData.aggregationMethod === "SIMPLE_AVERAGE" ||
+          formData.unitType === "PERCENT" || formData.unitType === "RATIO"
             ? "NONE"
             : formData.carryPolicy,
         calculationBasisSource: basisSource,
@@ -365,6 +369,18 @@ export function useCreateKPIForm({
           targets: input.targets ?? [],
           kpiMode: input.kpiMode,
           managerRetentionPercent: input.managerRetentionPercent,
+          aggregationMethod: input.aggregationMethod,
+          weightingBasisKpiId: input.weightingBasisKpiId,
+          aggregationWeightSource: input.aggregationWeightSource,
+          carryPolicy: input.carryPolicy,
+          calculationBasisSource: input.calculationBasisSource,
+          actualBasisSource: input.actualBasisSource,
+          zeroDenominatorPolicy: input.zeroDenominatorPolicy,
+          directBasisValue: input.directBasisValue,
+          directBasisTargets: input.directBasisTargets,
+          numeratorLabel: input.numeratorLabel,
+          denominatorLabel: input.denominatorLabel,
+          basisUnitType: input.basisUnitType,
           sourceCorporateKpiIds: selectedSupportSourceIds,
         });
         console.log("🚀 [useCreateKPIForm] Submitting Support KPI:", supportInput);

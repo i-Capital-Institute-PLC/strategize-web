@@ -71,6 +71,7 @@ export default function LoginForm() {
     const result = await login({
       email,
       password,
+      chooseSmealPortal: true,
     });
 
     if (result?.success) {
@@ -104,6 +105,10 @@ export default function LoginForm() {
           : null;
 
       const userRole = result.user?.role;
+      if (userRole === "SMEAL" && result.user?.status === "ACTIVE" && result.user?.organizationId) {
+        navigateAfterLogin("/choose-portal");
+        return;
+      }
 
       // Only ADMIN and SUPER_ADMIN need to check organization setup
       if (userRole === "ADMIN" || userRole === "SUPER_ADMIN") {

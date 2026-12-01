@@ -29,6 +29,7 @@ import { useAuthContext } from "@/providers/AuthProvider";
 import { useRouter } from "next/navigation";
 import UserAvatar from "@/components/UserAvatar";
 import NotificationDropdown from "./NotificationDropdown";
+import { decodeToken, getAccessToken } from "@/lib/auth-utils";
 
 export default function Topbar() {
   const { theme, setTheme } = useTheme();
@@ -36,6 +37,8 @@ export default function Topbar() {
   const toggleSidebar = useUIStore((state) => state.toggleSidebar);
   const pathname = usePathname();
   const user = useAuthStore((state) => state.user);
+  const token = user ? getAccessToken() : undefined;
+  const hasSmealPortals = Boolean(token && user?.status === "ACTIVE" && decodeToken(token)?.role === "SMEAL");
   const userPicture = user?.picture;
   const userFullName = user?.fullName;
   const userEmail = user?.email;
@@ -215,6 +218,11 @@ export default function Topbar() {
                 <Settings className="mr-2 h-4 w-4" />
                 All Settings
               </DropdownMenuItem>
+              {hasSmealPortals && (
+                <DropdownMenuItem onClick={() => router.push("/choose-portal")}>
+                  Switch portal
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={handleLogout}

@@ -11,6 +11,7 @@ interface JWTPayload {
   sub: string;
   email: string;
   role: string;
+  smealPortal?: "SELECT" | "CORPORATE" | "MANAGER";
   iat: number;
   exp: number;
 }
@@ -234,6 +235,9 @@ export async function refreshAccessToken(): Promise<string | null> {
     }
 
     const result = await response.json();
+
+    // A portal switch or logout may have replaced this credential in flight.
+    if (getRefreshToken() !== refreshToken) return getAccessToken() ?? null;
 
     if (result.errors) {
       authLogger.error("❌ GraphQL errors in refresh:", result.errors);
