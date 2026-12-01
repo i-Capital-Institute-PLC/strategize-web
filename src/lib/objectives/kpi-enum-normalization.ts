@@ -63,6 +63,7 @@ export const measurementUnitForKpiUnitType = (
     case "HOUR":
       return "HOUR";
     case "NUMBER":
+    case "PERCENTAGE_POINTS":
     case "RATIO":
     case "COUNT":
       return "NUMBER";

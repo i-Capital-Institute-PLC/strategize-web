@@ -1,5 +1,6 @@
 "use client";
 
+import { apportionWholeTarget, hybridTargets, isRateTargetUnit, isShareablePercentageTarget, isWholeTargetUnit } from "@/utils/hybrid-targets";
 import { useState } from "react";
 import { useQuery } from "@apollo/client";
 import { Users, Loader2, UserPlus, TrendingUp } from "lucide-react";
@@ -78,21 +79,19 @@ export default function SingleKpiAssignmentDialog({
   const [corporateTargetLevel, setCorporateTargetLevel] = useState<
     "DIVISION" | "DEPARTMENT"
   >("DIVISION");
-  const isRateKpi = kpi.unitType === "PERCENT" || kpi.unitType === "RATIO";
+  const isRateKpi = isRateTargetUnit(kpi);
+  const wholeTarget = isWholeTargetUnit(kpi) && Number.isSafeInteger(kpi.targetValue);
+  const scale = isShareablePercentageTarget(kpi) ? 10000 : 1;
+  const target = Number(kpi.targetValue || 0);
+  const split = hybridTargets(target, Number(kpi.managerRetentionPercent || 0), kpi);
+  const cascadingTarget = kpi.kpiMode === "HYBRID" ? split.teamTarget : target;
   const isBasisDrivenRate =
     isRateKpi &&
     (kpi.calculationBasisSource === "DIRECT_VALUE" ||
       kpi.calculationBasisSource === "LINKED_KPI");
   // Auto-populate assignees with the cascading portion of target
   const initializeAssignees = () => {
-    const mode = (kpi as any).kpiMode || "AGGREGATED";
-    const retention = (kpi as any).managerRetentionPercent || 0;
-    const originalTarget = kpi.targetValue || 0;
-    const cascadingTarget = isRateKpi
-      ? originalTarget
-      : mode === "HYBRID"
-        ? originalTarget - (originalTarget * retention) / 100
-        : originalTarget;
+
     
     return [{ id: "", targetValue: cascadingTarget.toString() }];
   };
@@ -285,14 +284,7 @@ export default function SingleKpiAssignmentDialog({
   };
 
   const addAssignee = () => {
-    const mode = (kpi as any).kpiMode || "AGGREGATED";
-    const retention = (kpi as any).managerRetentionPercent || 0;
-    const originalTarget = kpi.targetValue || 0;
-    const cascadingTarget = isRateKpi
-      ? originalTarget
-      : mode === "HYBRID"
-        ? originalTarget - (originalTarget * retention) / 100
-        : originalTarget;
+
     
     setAssignees([...assignees, { id: "", targetValue: cascadingTarget.toString() }]);
   };
@@ -311,19 +303,16 @@ export default function SingleKpiAssignmentDialog({
 
   const calculateTargetDistribution = () => {
     // Rate targets repeat for every assignee; only additive targets are split.
-    const mode = (kpi as any).kpiMode || "AGGREGATED";
-    const retention = (kpi as any).managerRetentionPercent || 0;
-    const originalTarget = kpi.targetValue || 0;
-    const cascadingTarget = isRateKpi
-      ? originalTarget
-      : mode === "HYBRID"
-        ? originalTarget - (originalTarget * retention) / 100
-        : originalTarget;
+
 
     if (isRateKpi) {
-      return assignees.map(() => originalTarget.toString());
+      return assignees.map(() => target.toString());
     }
     if (distributionMethod === "equal") {
+      if (wholeTarget || scale > 1) {
+        return apportionWholeTarget(Math.round(cascadingTarget * scale), assignees.map(() => 1))
+          .map((value) => String(value / scale));
+      }
       const targetPerAssignee = cascadingTarget / assignees.length;
       return assignees.map(() => targetPerAssignee.toFixed(2));
     }
@@ -437,6 +426,15 @@ export default function SingleKpiAssignmentDialog({
       return;
     }
 
+    if (!isRateKpi && distributedTargets.some((value) => Number(value) < 0 || (wholeTarget && !Number.isSafeInteger(Number(value))))) {
+      toast.error("Enter a valid non-negative target for every assignee.");
+      return;
+    }
+    if (!isRateKpi && distributedTargets.reduce((sum, value) => sum + Number(value), 0) > cascadingTarget + 1e-8) {
+      toast.error("Assigned targets cannot exceed the team quota of " + cascadingTarget + ".");
+      return;
+    }
+
     if (distributionMethod === "custom" && !isValidWeightSum) {
       toast.error(
         `Custom weights must sum to cascading weight (${cascadingWeight.toFixed(2)}%). Current sum: ${totalWeight}%`
@@ -458,9 +456,7 @@ export default function SingleKpiAssignmentDialog({
               departmentKpiAssignmentId: assignmentId,
               employees: assignees.map((a, index) => ({
                 userId: a.id,
-                targetValue: distributionMethod === "equal" 
-                  ? parseFloat(distributedTargets[index])
-                  : parseFloat(a.targetValue),
+                targetValue: Number(distributedTargets[index]),
                 customParentWeightAllocation:
                   distributionMethod === "custom"
                     ? parseFloat(a.customWeight!)
@@ -484,10 +480,7 @@ export default function SingleKpiAssignmentDialog({
                   kpiId: kpi.kpiId,
                   departmentId: assignee.id,
                   strategicPeriodId,
-                  targetValue:
-                    distributionMethod === "equal"
-                      ? parseFloat(distributedTargets[index])
-                      : parseFloat(assignee.targetValue),
+                  targetValue: Number(distributedTargets[index]),
                   weight: parseFloat(weights[index]),
                   parentWeightAllocation: parseFloat(weights[index]),
                   cap: capValue,
@@ -506,9 +499,7 @@ export default function SingleKpiAssignmentDialog({
               divisionKpiAssignmentId: assignmentId,
               departments: assignees.map((a, index) => ({
                 departmentId: a.id,
-                targetValue: distributionMethod === "equal" 
-                  ? parseFloat(distributedTargets[index])
-                  : parseFloat(a.targetValue),
+                targetValue: Number(distributedTargets[index]),
                 customParentWeightAllocation:
                   distributionMethod === "custom"
                     ? parseFloat(a.customWeight!)
@@ -527,9 +518,7 @@ export default function SingleKpiAssignmentDialog({
               corporateKpiAssignmentId: assignmentId,
               divisions: assignees.map((a, index) => ({
                 divisionId: a.id,
-                targetValue: distributionMethod === "equal" 
-                  ? parseFloat(distributedTargets[index])
-                  : parseFloat(a.targetValue),
+                targetValue: Number(distributedTargets[index]),
                 customParentWeightAllocation:
                   distributionMethod === "custom"
                     ? parseFloat(a.customWeight!)
@@ -673,12 +662,7 @@ export default function SingleKpiAssignmentDialog({
                   if (mode === "HYBRID") {
                     const managerWeight = (parentWeight * retention) / 100;
                     const teamWeight = parentWeight - managerWeight;
-                    const managerTarget = isRateKpi
-                      ? kpi.targetValue || 0
-                      : ((kpi.targetValue || 0) * retention) / 100;
-                    const teamTarget = isRateKpi
-                      ? kpi.targetValue || 0
-                      : (kpi.targetValue || 0) - managerTarget;
+                    const { managerTarget, teamTarget } = split;
 
                     return (
                       <div className="mt-3 p-3 bg-white dark:bg-gray-900 rounded border border-purple-200 dark:border-purple-800">
@@ -693,7 +677,7 @@ export default function SingleKpiAssignmentDialog({
                               Manager's Portion ({retention}%)
                             </div>
                             <div className="text-purple-900 dark:text-purple-100">
-                              Target: <strong>{managerTarget.toFixed(2)}</strong> | 
+                              Target: <strong>{managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong> |
                               Weight: <strong>{managerWeight.toFixed(2)}%</strong>
                             </div>
                             <div className="text-xs text-purple-600 dark:text-purple-400 mt-1">
@@ -705,7 +689,7 @@ export default function SingleKpiAssignmentDialog({
                               Team's Portion ({100 - retention}%)
                             </div>
                             <div className="text-blue-900 dark:text-blue-100">
-                              Target: <strong>{teamTarget.toFixed(2)}</strong> | 
+                              Target: <strong>{teamTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong> |
                               Weight: <strong>{teamWeight.toFixed(2)}%</strong>
                             </div>
                             <div className="text-xs text-blue-600 dark:text-blue-400 mt-1">
@@ -860,7 +844,7 @@ export default function SingleKpiAssignmentDialog({
                             </div>
                           ) : (
                             <FormattedNumberInput
-                              step="0.01"
+                              step={wholeTarget ? 1 : scale > 1 ? 0.0001 : 0.01}
                               placeholder={
                                 kpi.unitType === "CURRENCY"
                                   ? "283,654,789"

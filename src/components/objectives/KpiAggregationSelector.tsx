@@ -35,6 +35,7 @@ interface KpiAggregationSelectorProps {
   unitType?: KpiUnitType;
   calculationBasisSource?: KpiCalculationBasisSource;
   calculationType?: KpiCalculationType;
+  kpiMode?: string;
   candidateKpis: Array<{
     kpiId: string;
     name: string;
@@ -63,6 +64,7 @@ export function KpiAggregationSelector({
   unitType,
   calculationBasisSource = "NONE",
   calculationType,
+  kpiMode = "AGGREGATED",
   candidateKpis,
   currentKpiId,
   disabled = false,
@@ -70,10 +72,13 @@ export function KpiAggregationSelector({
   const percentageCompatible = unitType === "PERCENT" || unitType === "RATIO";
   const formulaRatio = calculationType === "RATIO_FORMULA";
   const scoreAverageAllowed =
-    !formulaRatio && allowsScoreAverage(unitType, calculationBasisSource);
+    kpiMode === "AGGREGATED" &&
+    !formulaRatio &&
+    allowsScoreAverage(unitType, calculationBasisSource);
   const componentRatio =
     formulaRatio || isComponentRatioKpi(unitType, calculationBasisSource);
   const weighted = method === "DENOMINATOR_WEIGHTED_AVERAGE";
+  const noCarry = percentageCompatible || weighted || method === "SIMPLE_AVERAGE";
   const directBasis = calculationBasisSource === "DIRECT_VALUE";
   const linkedBasis = calculationBasisSource === "LINKED_KPI";
   const needsStandaloneBasis =
@@ -111,9 +116,10 @@ export function KpiAggregationSelector({
             onValueChange={(value) => {
               const next = value as KpiAggregationMethod;
               onMethodChange(next);
-              if (next === "DENOMINATOR_WEIGHTED_AVERAGE") {
+              if (next === "DENOMINATOR_WEIGHTED_AVERAGE" || next === "SIMPLE_AVERAGE") {
                 onCarryPolicyChange("NONE");
-              } else if (calculationBasisSource === "NONE") {
+              }
+              if (next !== "DENOMINATOR_WEIGHTED_AVERAGE" && calculationBasisSource === "NONE") {
                 onBasisChange("");
               }
             }}
@@ -135,8 +141,8 @@ export function KpiAggregationSelector({
                 className="py-2"
               >
                 <div className="flex flex-col gap-0.5 text-left">
-                  <span className="font-semibold text-xs sm:text-sm">Sum child values</span>
-                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">Direct arithmetic sum of child achievements</span>
+                  <span className="font-semibold text-xs sm:text-sm">{percentageCompatible ? "Default percentage average" : "Sum child values"}</span>
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">{percentageCompatible ? "Average the child percentages" : "Add the child actuals"}</span>
                 </div>
               </SelectItem>
               <SelectItem
@@ -188,6 +194,11 @@ export function KpiAggregationSelector({
               score aggregation, not arithmetic over numerator/denominator components.
             </p>
           )}
+          {unitType === "PERCENT" && kpiMode !== "AGGREGATED" && (
+            <p className="text-xs text-slate-500">
+              Score average is available only in Aggregated mode.
+            </p>
+          )}
           {componentRatio && (
             <p className="text-xs font-medium text-amber-700">
               Component ratios cannot be summed or score-averaged. Aggregated and
@@ -205,8 +216,8 @@ export function KpiAggregationSelector({
         <div className="space-y-2">
           <Label>Quarter carry-forward</Label>
           <Select
-            value={carryPolicy}
-            disabled={disabled || weighted}
+            value={noCarry ? "NONE" : carryPolicy}
+            disabled={disabled || noCarry}
             onValueChange={(value) =>
               onCarryPolicyChange(value as KpiCarryPolicy)
             }

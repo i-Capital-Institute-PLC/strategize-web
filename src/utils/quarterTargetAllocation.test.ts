@@ -130,3 +130,16 @@ describe("buildAssignedQuarterTargets", () => {
     expect(result.reduce((sum, target) => sum + target.target, 0)).toBe(10);
   });
 });
+
+it("keeps a whole annual assignment whole across all quarters", () => {
+  const result = buildAssignedQuarterTargets(
+    {
+      unitType: "COUNT",
+      kpiMode: "HYBRID",
+      managerRetentionPercent: 30,
+      targets: [2, 2, 2, 1].map((target, index) => ({ timeline: "2027-Q" + (index + 1), target })),
+    },
+    5,
+  );
+  expect(result.map(({ target }) => target)).toEqual([1, 1, 2, 1]);
+});

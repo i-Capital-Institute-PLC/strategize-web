@@ -19,6 +19,8 @@ export function getUnitLabel(unitType: KpiUnitType | string): string {
       return "Num";
     case "PERCENT":
       return "%";
+    case "PERCENTAGE_POINTS":
+      return "pp";
     case "CURRENCY":
       return "ETB";
     case "HOUR":
@@ -123,6 +125,8 @@ export function formatKpiValue(
     switch (unitType) {
       case "PERCENT":
         return `${formatted}%`;
+      case "PERCENTAGE_POINTS":
+        return formatted + " pp";
       case "CURRENCY":
         return `${
           compact

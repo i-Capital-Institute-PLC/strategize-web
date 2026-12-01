@@ -24,6 +24,7 @@ export interface ExistingAllocation {
   assigneeName?: string;
   targetValue: number;
   directBasisValue?: string;
+  targets?: Array<{ timeline: string; target: number }>;
 }
 
 export interface ExistingKpiAllocations {

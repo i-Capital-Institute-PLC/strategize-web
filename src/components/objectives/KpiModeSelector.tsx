@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { hybridTargets, isRateTargetUnit, isShareablePercentageTarget } from "@/utils/hybrid-targets";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Slider } from "@/components/ui/slider";
@@ -13,6 +14,10 @@ interface KpiModeSelectorProps {
   retentionPercent: string;
   onRetentionChange: (percent: string) => void;
   targetValue?: string;
+  unitType?: string | null;
+  quarterlyAggregationMethod?: string | null;
+  aggregationMethod?: string | null;
+  calculationBasisSource?: string | null;
   disabled?: boolean;
 }
 
@@ -22,8 +27,17 @@ export function KpiModeSelector({
   retentionPercent,
   onRetentionChange,
   targetValue = "0",
+  unitType,
+  quarterlyAggregationMethod,
+  aggregationMethod,
+  calculationBasisSource,
   disabled = false,
 }: KpiModeSelectorProps) {
+  const retention = Number(retentionPercent) || 30;
+  const unit = { unitType, quarterlyAggregationMethod, aggregationMethod, calculationBasisSource };
+  const { managerTarget, teamTarget } = hybridTargets(Number(targetValue) || 0, retention, unit);
+  const isRate = isRateTargetUnit(unit);
+  const suffix = isShareablePercentageTarget(unit) ? " pp" : unitType === "PERCENT" ? "%" : "";
   return (
     <div className="space-y-3 p-4 border rounded-lg bg-slate-50 dark:bg-slate-900">
       <div className="space-y-1">
@@ -119,13 +133,13 @@ export function KpiModeSelector({
             <div className="p-2 rounded bg-purple-50 dark:bg-purple-900/20">
               <div className="font-medium text-purple-700 dark:text-purple-300">Manager's Portion</div>
               <div className="text-xs text-muted-foreground">
-                {retentionPercent || 30}% of {targetValue} = {((parseFloat(targetValue) || 0) * (parseFloat(retentionPercent) || 30) / 100).toFixed(2)}
+                {managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}{suffix} · {retention}% {isRate ? "score weight" : "configured share"}
               </div>
             </div>
             <div className="p-2 rounded bg-blue-50 dark:bg-blue-900/20">
               <div className="font-medium text-blue-700 dark:text-blue-300">Team's Portion</div>
               <div className="text-xs text-muted-foreground">
-                {100 - (parseFloat(retentionPercent) || 30)}% of {targetValue} = {((parseFloat(targetValue) || 0) * (100 - (parseFloat(retentionPercent) || 30)) / 100).toFixed(2)}
+                {teamTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}{suffix} · {100 - retention}% {isRate ? "score weight" : "configured share"}
               </div>
             </div>
           </div>

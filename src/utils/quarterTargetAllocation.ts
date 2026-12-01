@@ -1,3 +1,4 @@
+import { apportionWholeTarget, hybridQuarterTargets, isRateTargetUnit, isShareablePercentageTarget, isWholeTargetUnit } from "./hybrid-targets";
 interface QuarterTarget {
   timeline: string;
   target: number;
@@ -5,6 +6,12 @@ interface QuarterTarget {
 
 interface QuarterTargetSource {
   unitType?: string | null;
+  measurementUnit?: string | null;
+  aggregationMethod?: string | null;
+  calculationBasisSource?: string | null;
+  calculationType?: string | null;
+  kpiMode?: string | null;
+  managerRetentionPercent?: number | null;
   quarterlyAggregationMethod?: "AVERAGE" | "SUM" | null;
   targetValue?: number | null;
   targets?: QuarterTarget[] | null;
@@ -37,9 +44,7 @@ export function resolveAnnualKpiTarget(sourceKpi: QuarterTargetSource): number {
   );
   const shouldAverage = sourceKpi.quarterlyAggregationMethod
     ? sourceKpi.quarterlyAggregationMethod === "AVERAGE"
-    : ["PERCENT", "RATIO"].includes(
-        String(sourceKpi.unitType || "").toUpperCase(),
-      );
+    : isRateTargetUnit(sourceKpi);
   return shouldAverage ? total / quarterTargets.length : total;
 }
 
@@ -53,9 +58,7 @@ export function buildAssignedQuarterTargets(
   );
   const isAverageBased = sourceKpi.quarterlyAggregationMethod
     ? sourceKpi.quarterlyAggregationMethod === "AVERAGE"
-    : ["PERCENT", "RATIO"].includes(
-        String(sourceKpi.unitType || "").toUpperCase(),
-      );
+    : isRateTargetUnit(sourceKpi);
 
   if (isAverageBased) {
     const timeline =
@@ -68,6 +71,24 @@ export function buildAssignedQuarterTargets(
       timeline: `${timeline}-Q${quarter}`,
       target: assignedAnnualTarget,
     }));
+  }
+
+  const scale = isShareablePercentageTarget(sourceKpi) ? 10000 : 1;
+  if ((isWholeTargetUnit(sourceKpi) && Number.isSafeInteger(assignedAnnualTarget)) ||
+      isShareablePercentageTarget(sourceKpi)) {
+    const timeline = annualTimeline || quarterTargets[0]?.timeline.replace(/-Q[1-4]$/i, "") ||
+      sourceKpi.targets?.find((target) => !/-Q[1-4]$/i.test(target.timeline))?.timeline;
+    if (!timeline) return [];
+    const periods = [1, 2, 3, 4].map((quarter) => {
+      const existing = quarterTargets.find((target) => new RegExp("-Q" + quarter + "$", "i").test(target.timeline));
+      return existing ?? { timeline: timeline + "-Q" + quarter, target: quarterTargets.length === 4 ? 0 : 1 };
+    });
+    const targets = periods.map((period) => Number(period.target));
+    const weights = sourceKpi.kpiMode === "HYBRID" && quarterTargets.length === 4
+      ? hybridQuarterTargets(targets, Number(sourceKpi.managerRetentionPercent), sourceKpi).map((split) => split.teamTarget)
+      : targets;
+    return apportionWholeTarget(Math.round(assignedAnnualTarget * scale), weights)
+      .map((target, index) => ({ timeline: periods[index].timeline, target: target / scale }));
   }
 
   if (quarterTargets.length !== 4) {
@@ -98,10 +119,10 @@ export function buildAssignedQuarterTargets(
 
   if (sourceAnnual <= 0) return [];
 
-  const scale = assignedAnnualTarget / sourceAnnual;
+  const proportion = assignedAnnualTarget / sourceAnnual;
   const assigned = quarterTargets.map((target) => ({
     timeline: target.timeline,
-    target: Number((Number(target.target || 0) * scale).toFixed(4)),
+    target: Number((Number(target.target || 0) * proportion).toFixed(4)),
   }));
 
   // Keep additive KPIs exactly reconciled after decimal rounding.

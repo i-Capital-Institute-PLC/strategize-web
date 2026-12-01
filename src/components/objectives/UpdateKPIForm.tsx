@@ -343,6 +343,10 @@ export default function UpdateKPIForm({
                 updateField("managerRetentionPercent", percent)
               }
               targetValue={targetToUse.toString()}
+              unitType={formData.unitType}
+              quarterlyAggregationMethod={formData.quarterlyAggregationMethod}
+              aggregationMethod={formData.aggregationMethod}
+              calculationBasisSource={formData.calculationBasisSource}
               disabled={!canEditStructure}
             />
           )}
@@ -390,6 +394,7 @@ export default function UpdateKPIForm({
             carryPolicy={formData.carryPolicy}
             onCarryPolicyChange={(value) => updateField("carryPolicy", value)}
             unitType={formData.unitType}
+            kpiMode={formData.kpiMode}
             calculationBasisSource={formData.calculationBasisSource}
             calculationType={kpi.calculationType}
             candidateKpis={existingKPIs}

@@ -192,7 +192,11 @@ export const useAuth = ({ bootstrap = false }: UseAuthOptions = {}) => {
         setTokenExpiresIn(getTokenExpiryDisplay(token));
 
         // Refetch active queries with the new session (objectives list, me, etc.)
-        await apolloClient.resetStore();
+        if (employee.role === "SMEAL") {
+          await apolloClient.clearStore();
+        } else {
+          await apolloClient.resetStore();
+        }
 
         authLogger.info("Login successful");
         return { success: true, user: data.loginEmployee.employee };

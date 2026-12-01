@@ -103,3 +103,33 @@ describe("kpiCascadeAllocation", () => {
     expect(quota.isTargetOverAllocated).toBe(false);
   });
 });
+
+describe("hybrid target units", () => {
+  const hybrid = { ...parentKpi, kpiMode: "HYBRID", managerRetentionPercent: 30 };
+
+  it.each(["NUMBER", "COUNT"] as const)("splits a seven-unit %s target into two and five", (unitType) => {
+    const quota = computeKpiCascadeQuota({ kpi: { ...hybrid, unitType, targetValue: 7 } as Kpi });
+    expect(quota).toMatchObject({ managerTarget: 2, cascadeTarget: 5, fullParentTarget: 7 });
+  });
+
+  it("retains the same target rate and splits only shareable percentage points", () => {
+    const rate = computeKpiCascadeQuota({ kpi: { ...hybrid, unitType: "PERCENT", targetValue: 90 } as Kpi });
+    const points = computeKpiCascadeQuota({ kpi: { ...hybrid, unitType: "PERCENTAGE_POINTS", targetValue: 20 } as Kpi });
+    expect(rate).toMatchObject({ managerTarget: 90, cascadeTarget: 90, isAdditive: false });
+    expect(points).toMatchObject({ managerTarget: 6, cascadeTarget: 14, isAdditive: true });
+  });
+});
+
+it("recognizes existing percentage KPIs explicitly configured to sum percentage points", () => {
+  const quota = computeKpiCascadeQuota({
+    kpi: {
+      ...parentKpi,
+      unitType: "PERCENT",
+      kpiMode: "HYBRID",
+      managerRetentionPercent: 30,
+      targetValue: 20,
+      quarterlyAggregationMethod: "SUM",
+    } as Kpi,
+  });
+  expect(quota).toMatchObject({ managerTarget: 6, cascadeTarget: 14, isAdditive: true });
+});

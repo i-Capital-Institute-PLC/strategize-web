@@ -175,6 +175,7 @@ export function KPIInformationCard({
                     <SelectItem value="HOUR">Hours (hrs)</SelectItem>
                     <SelectItem value="RATIO">Ratio (x:y)</SelectItem>
                     <SelectItem value="COUNT">Count (n)</SelectItem>
+                    <SelectItem value="PERCENTAGE_POINTS">Percentage points (shareable)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

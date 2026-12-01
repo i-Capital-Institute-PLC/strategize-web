@@ -1,3 +1,4 @@
+import { isRateTargetUnit, isShareablePercentageTarget } from "@/utils/hybrid-targets";
 import { Kpi } from "@/types/graphql";
 import {
   getTargetAssignmentDescription,
@@ -10,6 +11,8 @@ export type ExtendedUnitType = "NUMBER_MILLION" | "NUMBER_COUNT" | "PERCENT";
 // Get detailed unit label for display based on backend unitType and name analysis
 export const getDetailedUnitLabel = (kpi: Kpi): string => {
   const { unitType, name } = kpi; // "NUMBER" | "PERCENT" | "CURRENCY" | "RATIO"
+
+  if (isShareablePercentageTarget(kpi)) return "pp";
 
   if (unitType === "PERCENT") {
     return "%";
@@ -83,7 +86,7 @@ export const detectKPIType = (kpi: Kpi): "SUMMABLE" | "PERCENTAGE" => {
   const unitType = kpi.unitType; // "NUMBER" | "PERCENT"
 
   // Percentage and ratio KPIs are rate-like: each child keeps the target rate.
-  if (unitType === "PERCENT" || unitType === "RATIO") {
+  if (isRateTargetUnit(kpi)) {
     return "PERCENTAGE";
   }
 

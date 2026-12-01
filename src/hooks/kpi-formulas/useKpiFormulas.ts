@@ -32,6 +32,7 @@ export type KpiUnitType =
   | "CURRENCY"
   | "HOUR"
   | "RATIO"
+  | "PERCENTAGE_POINTS"
   | "COUNT";
 export type KpiMeasurementUnit =
   | "PERCENTAGE"

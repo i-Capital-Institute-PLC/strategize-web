@@ -1,5 +1,6 @@
 "use client";
 
+import { buildAssignedQuarterTargets } from "@/utils/quarterTargetAllocation";
 import React, { useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
@@ -125,6 +126,8 @@ export default function CreateKPIForm({
     switch (formData.unitType) {
       case "PERCENT":
         return "%";
+      case "PERCENTAGE_POINTS":
+        return "pp";
       case "CURRENCY":
         return "ETB";
       case "HOUR":
@@ -270,8 +273,6 @@ export default function CreateKPIForm({
     if (isSupport && supportSources.length === 0) return false;
     if (isSupport && selectedSupportSourceIds.length === 0) return false;
     if (
-      !isSupport &&
-      formData.kpiMode !== "DIRECT" &&
       !isAggregationMethodAllowed({
         method: formData.aggregationMethod,
         unitType: formData.unitType,
@@ -279,7 +280,10 @@ export default function CreateKPIForm({
       })
     ) return false;
     if (
-      !isSupport &&
+      formData.aggregationMethod === "SIMPLE_AVERAGE" &&
+      formData.kpiMode !== "AGGREGATED"
+    ) return false;
+    if (
       formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
       formData.calculationBasisSource !== "DIRECT_VALUE" &&
       !formData.weightingBasisKpiId
@@ -323,6 +327,17 @@ export default function CreateKPIForm({
   const handleAnnualTargetChange = (value: string) => {
     if (!strategicYear) return;
     setAnnualTargets((prev) => ({ ...prev, [strategicYear]: value }));
+    if (!isCorporate && value.trim() && Number.isFinite(Number(value)) && Number(value) >= 0 &&
+        (formData.unitType === "PERCENTAGE_POINTS" ||
+          ((formData.unitType === "COUNT" || formData.unitType === "NUMBER") && formData.kpiMode === "HYBRID"))) {
+      const [q1, q2, q3, q4] = buildAssignedQuarterTargets(
+        { unitType: formData.unitType, quarterlyAggregationMethod: formData.quarterlyAggregationMethod },
+        Number(value),
+        strategicYear,
+      ).map(({ target }) => String(target));
+      setYearlyQuarters((prev) => ({ ...prev, [strategicYear]: { q1, q2, q3, q4 } }));
+      return;
+    }
     if (
       !isCorporate &&
       (formData.unitType === "PERCENT" || formData.unitType === "RATIO")
@@ -455,16 +470,25 @@ export default function CreateKPIForm({
             effectiveObjectiveType?.toUpperCase() === "DEPARTMENT") && (
             <KpiModeSelector
               mode={formData.kpiMode || (isSupport ? "DIRECT" : "AGGREGATED")}
-              onModeChange={(mode) => updateField("kpiMode", mode)}
+              onModeChange={(mode) => {
+                updateField("kpiMode", mode);
+                if (mode !== "AGGREGATED" && formData.aggregationMethod === "SIMPLE_AVERAGE") {
+                  updateField("aggregationMethod", "SUM");
+                }
+              }}
               retentionPercent={formData.managerRetentionPercent || "30"}
               onRetentionChange={(percent) =>
                 updateField("managerRetentionPercent", percent)
               }
               targetValue={annualTargets[strategicYear || ""] || "0"}
+              unitType={formData.unitType}
+              quarterlyAggregationMethod={formData.quarterlyAggregationMethod}
+              aggregationMethod={formData.aggregationMethod}
+              calculationBasisSource={formData.calculationBasisSource}
             />
           )}
 
-          {!isSupport && (
+          {(formData.unitType === "PERCENT" || formData.unitType === "RATIO") && (
             <BasisCalculationCard
               unitType={formData.unitType}
               targetValue={annualTargets[strategicYear || ""] || ""}
@@ -499,27 +523,26 @@ export default function CreateKPIForm({
             />
           )}
 
-          {!isSupport && (
-            <KpiAggregationSelector
-              method={formData.aggregationMethod}
-              onMethodChange={(value) => updateField("aggregationMethod", value)}
-              basisKpiId={formData.weightingBasisKpiId}
-              onBasisChange={(value) => updateField("weightingBasisKpiId", value)}
-              weightSource={formData.aggregationWeightSource}
-              onWeightSourceChange={(value) =>
-                updateField("aggregationWeightSource", value)
-              }
-              carryPolicy={formData.carryPolicy}
-              onCarryPolicyChange={(value) => updateField("carryPolicy", value)}
-              unitType={formData.unitType}
-              calculationBasisSource={formData.calculationBasisSource}
-              candidateKpis={
-                existingKPIs.length > 0
-                  ? existingKPIs
-                  : ((objective.kpis as Kpi[] | undefined) ?? [])
-              }
-            />
-          )}
+          <KpiAggregationSelector
+            method={formData.aggregationMethod}
+            onMethodChange={(value) => updateField("aggregationMethod", value)}
+            basisKpiId={formData.weightingBasisKpiId}
+            onBasisChange={(value) => updateField("weightingBasisKpiId", value)}
+            weightSource={formData.aggregationWeightSource}
+            onWeightSourceChange={(value) =>
+              updateField("aggregationWeightSource", value)
+            }
+            carryPolicy={formData.carryPolicy}
+            onCarryPolicyChange={(value) => updateField("carryPolicy", value)}
+            unitType={formData.unitType}
+            kpiMode={formData.kpiMode || (isSupport ? "DIRECT" : "AGGREGATED")}
+            calculationBasisSource={formData.calculationBasisSource}
+            candidateKpis={
+              existingKPIs.length > 0
+                ? existingKPIs
+                : ((objective.kpis as Kpi[] | undefined) ?? [])
+            }
+          />
 
           {/* Weight Allocation Display */}
           <div

@@ -1,5 +1,6 @@
 "use client";
 
+import { hybridTargets } from "@/utils/hybrid-targets";
 import React, { useState, useEffect } from "react";
 import { useQuery } from "@apollo/client";
 import { useKpiMutations, type Kpi } from "@/hooks/kpis/useKpis";
@@ -60,6 +61,7 @@ const MEASUREMENT_UNITS = [
 const UNIT_TYPES = [
   { value: "NUMBER", label: "Number (absolute values)" },
   { value: "PERCENT", label: "Percentage (%)" },
+  { value: "PERCENTAGE_POINTS", label: "Percentage points (shareable)" },
   { value: "RATIO", label: "Ratio (e.g., 1:3 coverage)" },
   { value: "CURRENCY", label: "Currency (ETB)" },
   { value: "HOUR", label: "Hours" },
@@ -93,7 +95,7 @@ const defaultForm = {
   parentId: "", // For KPI cascade/hierarchy
   unitType: "", // Keep track of unitType mapping
   kpiMode: "AGGREGATED", // Default mode
-  managerRetentionPercent: "", // For HYBRID mode
+  managerRetentionPercent: "30", // For HYBRID mode
   aggregationMethod: "SUM" as KpiAggregationMethod,
   weightingBasisKpiId: "",
   aggregationWeightSource: "PLANNED_TARGET" as KpiAggregationWeightSource,
@@ -282,6 +284,9 @@ export function CreateKpiDialog({
   const handleUnitTypeChange = (val: string) => {
     setForm((f) => {
       // If changing to RATIO and measurementUnit is not set or incompatible, suggest "NUMBER"
+      if (val === "PERCENTAGE_POINTS") {
+        return { ...f, unitType: val, measurementUnit: "NUMBER", aggregationMethod: "SUM", weightingBasisKpiId: "" };
+      }
       if (val === "RATIO" && (!f.measurementUnit || f.measurementUnit === "PERCENTAGE")) {
         return { ...f, unitType: val, measurementUnit: "NUMBER" };
       }
@@ -444,13 +449,7 @@ export function CreateKpiDialog({
                         Manager's Portion
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {form.managerRetentionPercent || 30}% of{" "}
-                        {form.targetValue || 0} ={" "}
-                        {(
-                          ((parseFloat(form.targetValue) || 0) *
-                            (parseFloat(form.managerRetentionPercent) || 30)) /
-                          100
-                        ).toFixed(2)}
+                        {hybridTargets(Number(form.targetValue) || 0, Number(form.managerRetentionPercent) || 30, form).managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })} · {Number(form.managerRetentionPercent) || 30}% configured
                       </div>
                     </div>
                     <div className="p-2 rounded bg-blue-50 dark:bg-blue-900/20">
@@ -458,15 +457,7 @@ export function CreateKpiDialog({
                         Team's Portion
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {100 - (parseFloat(form.managerRetentionPercent) || 30)}
-                        % of {form.targetValue || 0} ={" "}
-                        {(
-                          ((parseFloat(form.targetValue) || 0) *
-                            (100 -
-                              (parseFloat(form.managerRetentionPercent) ||
-                                30))) /
-                          100
-                        ).toFixed(2)}
+                        {hybridTargets(Number(form.targetValue) || 0, Number(form.managerRetentionPercent) || 30, form).teamTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })} · {100 - (Number(form.managerRetentionPercent) || 30)}% configured
                       </div>
                     </div>
                   </div>
@@ -591,6 +582,7 @@ export function CreateKpiDialog({
               (form.unitType ||
                 mapMeasurementUnitToUnitType(form.measurementUnit)) as KpiUnitType
             }
+            kpiMode={form.kpiMode}
             candidateKpis={allKpis.map((candidate) => ({
               kpiId: candidate.kpiId,
               name: candidate.name,

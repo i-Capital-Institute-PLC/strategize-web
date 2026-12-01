@@ -1,5 +1,6 @@
 "use client";
 
+import { apportionWholeTarget, isShareablePercentageTarget, isWholeTargetUnit } from "@/utils/hybrid-targets";
 import React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -96,6 +97,15 @@ export function TargetAssignmentCard() {
       assignment.kpis.includes(kpiId),
     );
     if (assigned.length === 0) return;
+    const kpi = kpis.find((item) => item.kpiId === kpiId);
+    if (kpi && (isWholeTargetUnit(kpi) || isShareablePercentageTarget(kpi))) {
+      const scale = isShareablePercentageTarget(kpi) ? 10000 : 1;
+      const whole = Math.floor(targetToDistribute * scale + 1e-8);
+      apportionWholeTarget(whole, assigned.map(() => 1)).forEach((amount, index) =>
+        setTarget(kpiId, assigned[index].assigneeId, amount / scale),
+      );
+      return;
+    }
     const splitValue = roundValue(targetToDistribute / assigned.length);
     assigned.forEach((assignment, index) => {
       if (index === assigned.length - 1) {
@@ -167,6 +177,7 @@ export function TargetAssignmentCard() {
           const {
             isHybrid,
             managerRetentionPercent,
+            managerTarget,
             fullParentTarget,
             cascadeTarget: parentTarget,
             cascadeBasis,
@@ -235,7 +246,9 @@ export function TargetAssignmentCard() {
                     <p className="text-xs text-blue-600">
                       {isDirectBasis
                         ? `${managerRetentionPercent}% of deliverables stay with manager; ${100 - managerRetentionPercent}% allocated to team.`
-                        : `Full target ${formatTarget(fullParentTarget)} ${unitLabel}: ${managerRetentionPercent}% manager / ${100 - managerRetentionPercent}% cascade`}
+                        : isAdditive
+                          ? formatTarget(managerTarget) + " manager · " + formatTarget(parentTarget) + " team (" + managerRetentionPercent + "% / " + (100 - managerRetentionPercent) + "% configured)"
+                          : formatTarget(fullParentTarget) + " target for both sides"}
                     </p>
                   )}
                   {isDirectBasis && (
@@ -429,7 +442,7 @@ export function TargetAssignmentCard() {
                         <div className="flex items-center gap-2">
                           <span className="text-xs text-gray-500 font-medium">Target:</span>
                           <FormattedNumberInput
-                            step="any"
+                            step={isAdditive && isWholeTargetUnit(kpi) ? 1 : "any"}
                             value={
                               currentTarget == null ? "" : currentTarget.toString()
                             }

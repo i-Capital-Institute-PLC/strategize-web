@@ -1,5 +1,7 @@
 "use client";
 
+import { computeKpiCascadeQuota } from "@/utils/kpiCascadeAllocation";
+import { isShareablePercentageTarget, isWholeTargetUnit } from "@/utils/hybrid-targets";
 import { useApolloClient, useMutation } from "@apollo/client";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -163,10 +165,7 @@ export function useAssignmentActions({
 
       // Multi-session Quota Validation: Additive KPIs
       for (const sourceKpi of availableKPIs) {
-        const isAdditive =
-          sourceKpi.unitType !== "PERCENT" &&
-          sourceKpi.unitType !== "RATIO" &&
-          (sourceKpi.aggregationMethod === "SUM" || !sourceKpi.aggregationMethod);
+        const { isAdditive, cascadeTarget } = computeKpiCascadeQuota({ kpi: sourceKpi });
         if (!isAdditive) continue;
 
         const kpiRecipients = recipients.filter((recipient) =>
@@ -174,15 +173,13 @@ export function useAssignmentActions({
         );
         if (kpiRecipients.length === 0) continue;
 
-        const resolvedParentTarget = resolveAnnualKpiTarget(sourceKpi);
-        const retention =
-          sourceKpi.kpiMode === "HYBRID"
-            ? Number(sourceKpi.managerRetentionPercent || 0)
-            : 0;
-        const cascadeTarget =
-          sourceKpi.kpiMode === "HYBRID"
-            ? Math.round(((resolvedParentTarget * Math.max(0, 100 - retention)) / 100) * 100) / 100
-            : resolvedParentTarget;
+        if (isWholeTargetUnit(sourceKpi) && Number.isSafeInteger(resolveAnnualKpiTarget(sourceKpi)) &&
+            kpiRecipients.some(({ assigneeId }) => {
+              const target = targets[sourceKpi.kpiId]?.[assigneeId];
+              return target != null && (!Number.isSafeInteger(target) || target < 0);
+            })) {
+          throw new Error("Enter whole-number targets for " + sourceKpi.name + ".");
+        }
 
         const otherAllocations = (
           existingAllocationsByKpiId?.[sourceKpi.kpiId]?.allocations || []
@@ -203,9 +200,9 @@ export function useAssignmentActions({
             sum + (Number(targets[sourceKpi.kpiId]?.[assigneeId]) || 0),
           0,
         );
-        const totalOverallTarget = Math.round((previouslyAllocatedTarget + stagedTarget) * 100) / 100;
-
-        if (totalOverallTarget > cascadeTarget + 0.01) {
+        const totalOverallTarget = previouslyAllocatedTarget + stagedTarget;
+        const tolerance = isShareablePercentageTarget(sourceKpi) ? 1e-8 : 0.01;
+        if (totalOverallTarget > cascadeTarget + tolerance) {
           throw new Error(
             `Total target allocated across all sessions (${totalOverallTarget.toLocaleString()}) cannot exceed the parent goal target (${cascadeTarget.toLocaleString()}) for "${sourceKpi.name}".`,
           );
@@ -260,6 +257,7 @@ export function useAssignmentActions({
         }
       }
 
+      const remainingQuartersByKpi = new Map<string, ReturnType<typeof buildAssignedQuarterTargets>>();
       const recipientInputs = recipients.map((recipient) => ({
         assigneeType: recipient.assigneeType,
         assigneeId: recipient.assigneeId,
@@ -287,14 +285,39 @@ export function useAssignmentActions({
             )?.timeline ||
             sourceObjective.strategicPeriod?.startDate?.slice(0, 4) ||
             "2026";
+          let quarterlyTargets = buildAssignedQuarterTargets(sourceKpi, targetValue, timeline);
+          const { isAdditive, cascadeTarget } = computeKpiCascadeQuota({ kpi: sourceKpi });
+          const isPoints = isShareablePercentageTarget(sourceKpi);
+          if (isAdditive &&
+              (isPoints || (isWholeTargetUnit(sourceKpi) && Number.isSafeInteger(cascadeTarget))) &&
+              sourceKpi.targets?.filter(({ timeline }) => /-Q[1-4]$/i.test(timeline)).length === 4) {
+            let remaining = remainingQuartersByKpi.get(kpiId);
+            if (!remaining) {
+              const assigned = existingAllocationsByKpiId?.[kpiId]?.allocations ?? [];
+              remaining = buildAssignedQuarterTargets(sourceKpi, cascadeTarget, timeline).map((quarter) => {
+                const used = assigned
+                  .filter((child) => !recipients.some((candidate) =>
+                    candidate.kpiIds.has(kpiId) && candidate.assigneeId === child.assigneeId &&
+                    (!child.assigneeType || candidate.assigneeType === child.assigneeType)))
+                  .reduce((sum, child) => sum + Number(child.targets?.find((item) => item.timeline === quarter.timeline)?.target ?? 0), 0);
+                const scale = isPoints ? 10000 : 1;
+                return { ...quarter, target: Math.max(0, Math.floor((quarter.target - used) * scale + 1e-8) / scale) };
+              });
+            }
+            if (targetValue > remaining.reduce((sum, quarter) => sum + quarter.target, 0) + 1e-8)
+              throw new Error("The remaining quarter quotas cannot cover the requested target for " + sourceKpi.name + ".");
+            quarterlyTargets = buildAssignedQuarterTargets(
+              { ...sourceKpi, kpiMode: "AGGREGATED", targets: remaining },
+              targetValue,
+              timeline,
+            );
+            const next = remaining.map((quarter, index) => ({ ...quarter, target: quarter.target - quarterlyTargets[index].target }));
+            remainingQuartersByKpi.set(kpiId, next);
+          }
           return {
             kpiId,
             targetValue,
-            targets: buildAssignedQuarterTargets(
-              sourceKpi,
-              targetValue,
-              timeline,
-            ),
+            targets: quarterlyTargets,
             directBasisValue,
             directBasisTargets:
               isDirectBasis && directBasisValue

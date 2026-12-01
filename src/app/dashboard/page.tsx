@@ -87,7 +87,7 @@ export default function DashboardPage() {
   const { selectedPeriod, selectionValidated } = useStrategicPeriodStore();
   const isHistoryView = Boolean(selectedHistoryTransfer);
   const hasDualDashboard =
-    !isHistoryView && (user?.role === "SMEAL" || user?.role === "HR");
+    !isHistoryView && user?.role === "HR";
   const [dashboardView, setDashboardView] = useState<"organization" | "personal">(
     "organization",
   );
