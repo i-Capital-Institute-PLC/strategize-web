@@ -250,10 +250,9 @@ export default function QuarterlyPerformanceReport() {
       },
       {
         id: "status",
-        accessor: (row: KpiQuarterReportRow) =>
-          row.isNotDue ? "Not due this quarter" : row.resultStatus ?? row.planStatus ?? "",
+        accessor: (row: KpiQuarterReportRow) => quarterResultStatus(row),
         filterFn: (row: KpiQuarterReportRow, value: string) =>
-          (row.isNotDue ? "Not due this quarter" : row.resultStatus ?? row.planStatus ?? "") === value,
+          quarterResultStatus(row) === value,
       },
     ],
     [],
@@ -1388,6 +1387,12 @@ function MetricCell({
   );
 }
 
+function quarterResultStatus(row: KpiQuarterReportRow): string {
+  if (row.isNotDue) return "Not due this quarter";
+  if (row.calculationStatus === "NOT_CALCULABLE") return "Awaiting calculable inputs";
+  return row.resultStatus ?? "No result";
+}
+
 function ResultStatus({ row }: { row: KpiQuarterReportRow }) {
   if (row.isNotDue) {
     return (
@@ -1414,7 +1419,7 @@ function ResultStatus({ row }: { row: KpiQuarterReportRow }) {
   }
   return (
     <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:border-zinc-800 dark:bg-zinc-800/80 dark:text-zinc-400">
-      {row.planStatus}
+      {quarterResultStatus(row)}
     </span>
   );
 }
@@ -1526,7 +1531,7 @@ function QuarterDetailDialog({
           />
           <DetailCard
             label="Result status"
-            value={row.isNotDue ? "Not due this quarter" : row.resultStatus ?? "Not calculated"}
+            value={quarterResultStatus(row)}
           />
         </div>
 

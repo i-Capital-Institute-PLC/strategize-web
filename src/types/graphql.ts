@@ -772,6 +772,7 @@ export interface KpiQuarterReportRow {
   carryOut?: number | null;
   managerCarryOut?: number | null;
   teamCarryOut?: number | null;
+  calculationStatus?: KpiFormulaCalculationStatus | null;
   resultStatus?: KpiQuarterResultStatus | null;
   calculatedAt?: string | null;
   finalizedAt?: string | null;

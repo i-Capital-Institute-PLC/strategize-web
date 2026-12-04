@@ -283,6 +283,7 @@ export const GET_KPI_QUARTER_PERFORMANCE_REPORT = gql`
         carryOut
         managerCarryOut
         teamCarryOut
+        calculationStatus
         resultStatus
         calculatedAt
         finalizedAt
