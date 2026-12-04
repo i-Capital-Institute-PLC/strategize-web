@@ -9,11 +9,13 @@ export const GET_REALTIME_INDIVIDUAL_SCORECARD = gql`
     $employeeId: ID!
     $periodId: ID!
     $capFinalScore: Boolean
+    $historicalDepartmentId: ID
   ) {
     realtimeIndividualScorecard(
       employeeId: $employeeId
       periodId: $periodId
       capFinalScore: $capFinalScore
+      historicalDepartmentId: $historicalDepartmentId
     ) {
       totalScore
       uncappedTotalScore
@@ -64,6 +66,8 @@ export const GET_REALTIME_INDIVIDUAL_SCORECARD = gql`
         }
         level
         actualValue
+        actualAvailable
+        resultAvailable
         targetValue
         weight
         cap

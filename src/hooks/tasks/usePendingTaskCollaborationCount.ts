@@ -28,7 +28,7 @@ export function usePendingTaskCollaborationCount(
     );
 
   return {
-    pendingCount: data?.pendingTaskCollaborationRequests.length ?? 0,
+    pendingCount: skip ? 0 : (data?.pendingTaskCollaborationRequests.length ?? 0),
     loading,
     error,
     refetch,

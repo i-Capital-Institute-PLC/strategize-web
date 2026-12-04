@@ -9,6 +9,7 @@ export const SubmissionsFragment = gql`
     submissionId
     type
     level
+    approvalDepartmentId
     status
     reason
     createdAt

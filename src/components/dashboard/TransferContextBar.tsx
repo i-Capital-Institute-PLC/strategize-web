@@ -17,11 +17,13 @@ import { useAuthStore, useTransferViewStore, type TransferHistoryItem } from "@/
 interface TransferContextBarProps {
   currentDepartmentName?: string;
   compact?: boolean;
+  personalScorecard?: boolean;
 }
 
 export default function TransferContextBar({
   currentDepartmentName,
   compact = false,
+  personalScorecard = false,
 }: TransferContextBarProps) {
   const user = useAuthStore((state) => state.user);
   const { selectedHistoryTransfer, setSelectedHistoryTransfer } =
@@ -94,7 +96,7 @@ export default function TransferContextBar({
             </p>
             <p className="text-xs text-slate-500 dark:text-zinc-400">
               {selectedHistoryTransfer
-                ? selectedHistoryTransfer.historyScope === "DEPARTMENT"
+                ? !personalScorecard && selectedHistoryTransfer.historyScope === "DEPARTMENT"
                   ? `Read-only department history prior to transfer on ${formatDate(selectedHistoryTransfer.transferredAt)}.`
                   : `Read-only personal history associated with ${selectedHistoryTransfer.fromDepartmentName} prior to transfer on ${formatDate(selectedHistoryTransfer.transferredAt)}.`
                 : "Active dashboard and planning scope for your current assignment."}

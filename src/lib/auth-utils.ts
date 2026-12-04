@@ -81,6 +81,12 @@ export function decodeToken(token: string): JWTPayload | null {
   }
 }
 
+export function isSmealManagerPortalSession(): boolean {
+  const token = getAccessToken();
+  const claims = token ? decodeToken(token) : null;
+  return claims?.role === "SMEAL" && claims.smealPortal === "MANAGER";
+}
+
 /**
  * Check if a token is expired
  */

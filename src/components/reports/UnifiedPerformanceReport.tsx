@@ -231,7 +231,7 @@ export default function UnifiedPerformanceReport({
       },
     },
     skip: isTeamView || !selectedPeriodId || !user?.employeeId,
-    fetchPolicy: "cache-first",
+    fetchPolicy: "cache-and-network",
   });
 
   // Team Performance Query
@@ -249,7 +249,7 @@ export default function UnifiedPerformanceReport({
       },
     },
     skip: !isTeamView || !selectedPeriodId,
-    fetchPolicy: "cache-first",
+    fetchPolicy: "cache-and-network",
   });
 
   const loading = isTeamView ? teamLoading : personalLoading;

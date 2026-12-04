@@ -1,6 +1,11 @@
 "use client";
 import Logo from "@/components/Logo";
-import { canCeoAccessRoute, canDceoAccessRoute } from '@/lib/rbac/routePolicy';
+import {
+  canCeoAccessRoute,
+  canDceoAccessRoute,
+  canSmealManagerAccessRoute,
+} from "@/lib/rbac/routePolicy";
+import { isSmealManagerPortalSession } from "@/lib/auth-utils";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useUIStore } from "@/stores";
@@ -804,6 +809,7 @@ function CollapsibleCategory({
   currentSearch,
   can,
   userRole,
+  isSmealManagerPortal,
   isEvidenceApprover,
   openSidebar,
 }: {
@@ -815,6 +821,7 @@ function CollapsibleCategory({
   currentSearch: string;
   can: (permission: Permission) => boolean;
   userRole?: string;
+  isSmealManagerPortal: boolean;
   isEvidenceApprover: boolean;
   openSidebar: () => void;
 }) {
@@ -826,6 +833,7 @@ function CollapsibleCategory({
     .filter((link) => {
       if (userRole === 'CEO' && !canCeoAccessRoute(link.href)) return false;
       if (userRole === 'DCEO' && !canDceoAccessRoute(link.href)) return false;
+      if (isSmealManagerPortal && !canSmealManagerAccessRoute(link.href)) return false;
       if (!can(link.permission)) return false;
       if (link.managerOnly && !isManagerRole) return false;
       if (link.rolesOnly && !link.rolesOnly.includes(userRole || "")) return false;
@@ -948,10 +956,11 @@ export default function Sidebar({
   const openSidebar = useUIStore((state) => state.openSidebar);
   const { can } = usePermissions();
   const userRole = useAuthStore((state) => state.user?.role);
+  const isSmealManagerPortal = isSmealManagerPortalSession();
   const { count: pendingApprovalsCount } = usePendingApprovalsBadge();
-  const { count: flaggedKpiCount } = useFlaggedKpiCount();
+  const { count: flaggedKpiCount } = useFlaggedKpiCount({ skip: isSmealManagerPortal });
   const { pendingCount: pendingTaskRequestCount } =
-    usePendingTaskCollaborationCount({ skip: !userRole });
+    usePendingTaskCollaborationCount({ skip: !userRole || isSmealManagerPortal });
   const { data: evidenceAuthorizationData } = useQuery(
     GET_MY_EVIDENCE_APPROVER_AUTHORIZATION,
     { skip: !userRole, fetchPolicy: "cache-and-network" },
@@ -1029,6 +1038,7 @@ export default function Sidebar({
             currentSearch={currentSearch}
             can={can}
             userRole={userRole}
+            isSmealManagerPortal={isSmealManagerPortal}
             isEvidenceApprover={isEvidenceApprover}
             openSidebar={openSidebar}
           />

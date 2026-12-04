@@ -75,6 +75,13 @@ export function canRoleAccessRoute(
   return userLevel >= requiredLevel;
 }
 
+export function canSmealManagerAccessRoute(path: string): boolean {
+  const [pathname] = path.split("?");
+  return !["/dashboard/flagged-kpis", "/dashboard/task-requests"].some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );
+}
+
 /** Deliberate observer surface, independent from the administrator hierarchy. */
 export function canCeoAccessRoute(path: string): boolean {
   const [pathname, query] = path.split('?');

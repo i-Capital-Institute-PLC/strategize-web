@@ -3,6 +3,7 @@ import type { MinimalSubmission } from "./types";
 import {
   filterSubmissionsByHierarchy,
   getDepartmentIdFromSubmission,
+  resolveApprovalUnitScope,
 } from "./utils";
 
 const selfCreatedManagerKpi: MinimalSubmission = {
@@ -56,5 +57,21 @@ describe("submission hierarchy routing", () => {
     };
 
     expect(getDepartmentIdFromSubmission(cascaded)).toBe("department-2");
+  });
+
+  it("keeps the director's inbox in their division when a department is selected", () => {
+    const owned = { ...selfCreatedManagerKpi, approvalDepartmentId: "department-1" };
+    const elsewhere = { ...selfCreatedManagerKpi, submissionId: "other", approvalDepartmentId: "department-2" };
+    const scope = resolveApprovalUnitScope(
+      "DIVISION",
+      { type: "department", id: "department-1" },
+      ["division-1"],
+      null,
+      new Map([["department-1", "division-1"], ["department-2", "division-2"]]),
+    );
+    expect(scope).toEqual({ type: "division", id: "division-1" });
+    expect(filterSubmissionsByHierarchy(
+      [owned, elsewhere], "DIVISION", scope.type, new Set(), new Set(["department-1"]), scope.id,
+    )).toEqual([owned]);
   });
 });

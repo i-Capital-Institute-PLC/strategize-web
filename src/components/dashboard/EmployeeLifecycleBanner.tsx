@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useQuery } from "@apollo/client";
 import { useAuthStore } from "@/stores";
+import { isSmealManagerPortalSession } from "@/lib/auth-utils";
 import { GET_DEPARTURE_CLEARANCE_REQUESTS } from "@/lib/graphql/queries/target-rebalancing";
 import { ShieldAlert, ArrowRightLeft, X, History, Building2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -48,16 +49,17 @@ export function persistTransferBannerDismissal(
 export default function EmployeeLifecycleBanner() {
   const user = useAuthStore((state) => state.user);
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const canReadDepartureRequests = Boolean(user?.employeeId) && !isSmealManagerPortalSession();
 
   const { data } = useQuery(GET_DEPARTURE_CLEARANCE_REQUESTS, {
     variables: {
       status: "APPROVED" as any,
     },
-    skip: !user?.employeeId,
+    skip: !canReadDepartureRequests,
     fetchPolicy: "cache-first",
   });
 
-  const requests: any[] = data?.departureClearanceRequests || [];
+  const requests: any[] = canReadDepartureRequests ? (data?.departureClearanceRequests ?? []) : [];
   const myApprovedRequest = user?.employeeId
     ? [...requests]
         .sort(

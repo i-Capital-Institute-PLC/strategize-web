@@ -6,6 +6,7 @@ import { ArrowLeft, Users, Layers } from "lucide-react";
 import DepartmentDetailsTable from "@/components/departments/DepartmentDetailsTable";
 import DepartmentHoldingPoolManager from "@/components/departments/DepartmentHoldingPoolManager";
 import { GET_DEPARTMENT, GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
+import { isSmealManagerPortalSession } from "@/lib/auth-utils";
 import type { Department, PaginatedDepartments } from "@/types/graphql";
 
 interface DepartmentData {
@@ -21,6 +22,8 @@ const DepartmentDetailsPage = () => {
   const params = useParams();
   const departmentId = params.departmentId as string;
   const [activeTab, setActiveTab] = useState<"members" | "holding-pool">("members");
+  const canAccessHoldingPool = !isSmealManagerPortalSession();
+  const showHoldingPool = canAccessHoldingPool && activeTab === "holding-pool";
 
   // Fetch department details
   const {
@@ -38,6 +41,7 @@ const DepartmentDetailsPage = () => {
   const { data: allDeptsData } = useQuery<DepartmentsData>(GET_DEPARTMENTS, {
     variables: { limit: 100 },
     fetchPolicy: "cache-first",
+    skip: !canAccessHoldingPool,
   });
 
   const department = departmentData?.department;
@@ -164,7 +168,7 @@ const DepartmentDetailsPage = () => {
           type="button"
           onClick={() => setActiveTab("members")}
           className={`pb-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-            activeTab === "members"
+            !showHoldingPool
               ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400"
               : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
           }`}
@@ -172,22 +176,24 @@ const DepartmentDetailsPage = () => {
           <Users className="w-4 h-4" />
           Overview & Members
         </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("holding-pool")}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-            activeTab === "holding-pool"
-              ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400"
-              : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          }`}
-        >
-          <Layers className="w-4 h-4" />
-          Holding Pool & Target Rebalance
-        </button>
+        {canAccessHoldingPool && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("holding-pool")}
+            className={`pb-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
+              showHoldingPool
+                ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400"
+                : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            Holding Pool & Target Rebalance
+          </button>
+        )}
       </div>
 
       {/* Tab Content */}
-      {activeTab === "members" ? (
+      {!showHoldingPool ? (
         <div className="dark:bg-muted rounded-lg border overflow-x-auto custom-scrollbar">
           <DepartmentDetailsTable department={department} loading={false} />
         </div>

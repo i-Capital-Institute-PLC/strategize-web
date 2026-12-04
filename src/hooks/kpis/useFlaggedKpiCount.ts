@@ -13,9 +13,10 @@ import { useAuthStore } from "@/stores";
  * - Dashboard alerts
  * - Navigation indicators
  */
-export function useFlaggedKpiCount() {
+export function useFlaggedKpiCount({ skip = false }: { skip?: boolean } = {}) {
   const user = useAuthStore((state) => state.user);
-  const canViewTeam = [
+  const canViewPersonal = Boolean(user) && !skip;
+  const canViewTeam = canViewPersonal && [
     "COORDINATOR",
     "MANAGER",
     "DIRECTOR",
@@ -31,7 +32,7 @@ export function useFlaggedKpiCount() {
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
     pollInterval: 120_000,
-    skip: !user,
+    skip: !canViewPersonal,
   });
 
   // Fetch team flagged KPI count (for supervisors/managers)
@@ -39,11 +40,11 @@ export function useFlaggedKpiCount() {
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
     pollInterval: 120_000,
-    skip: !user || !canViewTeam,
+    skip: !canViewTeam,
   });
 
-  const myCount = myData?.myFlaggedKpiCount || 0;
-  const teamCount = teamData?.teamFlaggedKpiCount || 0;
+  const myCount = canViewPersonal ? (myData?.myFlaggedKpiCount ?? 0) : 0;
+  const teamCount = canViewTeam ? (teamData?.teamFlaggedKpiCount ?? 0) : 0;
 
   // Total count is personal + team (for supervisors)
   const totalCount = myCount + teamCount;
@@ -52,6 +53,6 @@ export function useFlaggedKpiCount() {
     count: totalCount,
     myCount,
     teamCount,
-    loading: myLoading || (canViewTeam && teamLoading),
+    loading: (canViewPersonal && myLoading) || (canViewTeam && teamLoading),
   };
 }

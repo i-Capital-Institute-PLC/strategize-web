@@ -17,6 +17,7 @@ import {
 } from "./useDepartmentHierarchy";
 import {
   filterSubmissionsByHierarchy,
+  resolveApprovalUnitScope,
   filterSubmissionsByListMode,
   deduplicateSubmissions,
 } from "./utils";
@@ -226,6 +227,7 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
 
   const {
     departmentsWithoutDivision,
+    departmentToDivision,
     getDepartmentsForDivision,
     loading: departmentsLoading,
   } = useDepartmentHierarchy({
@@ -234,29 +236,14 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
       (approverRole === "CORPORATE" || approverRole === "DIVISION"),
   });
 
-  const selectedUnitType = selectedUnit?.type as
-    | "division"
-    | "department"
-    | null;
-  const selectedUnitId = selectedUnit?.id || null;
-
-  const effectiveSelectedUnitType: "division" | "department" | null =
-    selectedUnitType ??
-    (approverRole === "DIVISION"
-      ? "division"
-      : approverRole === "DEPARTMENT"
-        ? "department"
-        : null);
-
-  const effectiveSelectedUnitId: string | null =
-    selectedUnitId ??
-    (approverRole === "DIVISION"
-      ? (scope?.managedDivisionIds?.[0] ?? null)
-      : approverRole === "DEPARTMENT"
-        ? (scope?.managedDepartmentIds?.[0] ??
-          user?.departments?.[0]?.departmentId ??
-          null)
-        : null);
+  const { type: effectiveSelectedUnitType, id: effectiveSelectedUnitId } =
+    resolveApprovalUnitScope(
+      approverRole,
+      selectedUnit,
+      scope?.managedDivisionIds ?? [],
+      scope?.managedDepartmentIds?.[0] ?? user?.departments?.[0]?.departmentId ?? null,
+      departmentToDivision,
+    );
 
   const departmentsInSelectedDivision =
     effectiveSelectedUnitId && effectiveSelectedUnitType === "division"

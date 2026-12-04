@@ -111,7 +111,7 @@ function ReportsContent() {
       },
     },
     skip: !hasFullAccess || !selectedPeriod?.strategicPeriodId,
-    fetchPolicy: "cache-first",
+    fetchPolicy: "cache-and-network",
     nextFetchPolicy: "cache-first",
   });
 

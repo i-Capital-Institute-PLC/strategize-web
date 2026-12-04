@@ -12,6 +12,7 @@ import {
 } from "@/stores";
 import { isDashboardAnalyticsContextReady } from "@/lib/dashboard/dashboardAnalytics";
 import { resolvePrimaryDepartmentId } from "@/lib/rbac/scopes";
+import { isSmealManagerPortalSession } from "@/lib/auth-utils";
 
 interface PortfolioMetric {
   title: string;
@@ -45,6 +46,7 @@ export default function AnalyticsSummary({
   const isDepartmentHistory =
     isHistoryView && selectedHistoryTransfer?.historyScope === "DEPARTMENT";
   const isPersonalHistory = isHistoryView && !isDepartmentHistory;
+  const useSmealManagerScope = !isHistoryView && isSmealManagerPortalSession();
   const effectiveRole = isDepartmentHistory
     ? "MANAGER"
     : isPersonalHistory
@@ -79,7 +81,9 @@ export default function AnalyticsSummary({
       : isPersonalHistory
         ? null
         : selectedUnit || fallbackUnit;
+  // The API resolves a SMEAL Manager's portal scope even for leads with no department.
   const roleSelectedUnit =
+    !useSmealManagerScope &&
     (isDepartmentHistory ||
       effectiveRole === "MANAGER" ||
       effectiveRole === "COORDINATOR" ||
@@ -88,10 +92,14 @@ export default function AnalyticsSummary({
       ? { id: effectiveUnit.id, type: effectiveUnit.type }
       : null;
   const requiresOrgUnit =
-    isDepartmentHistory ||
-    effectiveRole === "MANAGER" ||
-    effectiveRole === "COORDINATOR" ||
-    effectiveRole === "DIRECTOR";
+    !useSmealManagerScope &&
+    (isDepartmentHistory ||
+      effectiveRole === "MANAGER" ||
+      effectiveRole === "COORDINATOR" ||
+      effectiveRole === "DIRECTOR");
+  const missingPeriod =
+    !authLoading && !!user && selectionValidated &&
+    (!selectedPeriod?.strategicPeriodId || !annualTimeline);
   const contextReady = isDashboardAnalyticsContextReady({
     authLoading,
     hasUser: !!user,
@@ -110,6 +118,7 @@ export default function AnalyticsSummary({
     annualTimeline,
     selectedPeriodId: selectedPeriod?.strategicPeriodId,
     contextReady,
+    useSmealManagerScope,
     includeHistorical: isHistoryView,
     historicalDepartmentId: isPersonalHistory
       ? selectedHistoryTransfer?.fromDepartmentId
@@ -204,15 +213,27 @@ export default function AnalyticsSummary({
         </div>
       </div>
 
-      {analytics.error ? (
-        <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive shadow-sm">
+      {missingPeriod ? (
+        <p className="text-sm text-muted-foreground">
+          Portfolio metrics will appear once a planning period is available.
+        </p>
+      ) : analytics.error ? (
+        <div role="alert" className="rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive shadow-sm">
           Portfolio metrics could not be loaded. Performance data below remains available.
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <div
+          aria-busy={metrics.some((metric) => metric.loading)}
+          className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-6"
+        >
           {metrics.map((metric) => (
             <AnalyticsCard key={metric.title} {...metric} />
           ))}
+          {useSmealManagerScope && !analytics.objectivesLoading && analytics.objectivesCount === 0 && (
+            <p className="col-span-full text-sm text-muted-foreground">
+              No objectives with KPI targets are available in your managed scope for this planning period.
+            </p>
+          )}
         </div>
       )}
     </section>
