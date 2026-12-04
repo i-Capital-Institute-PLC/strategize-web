@@ -152,7 +152,9 @@ export default function QuarterlyPerformanceOverview({
     variables: {
       filters: {
         ...sharedDirectFilters,
-        level: isDepartmentHistoryMode
+        level: user?.smealManagedUnitIds?.length && !isHistoryMode
+          ? undefined
+          : isDepartmentHistoryMode
           ? "DEPARTMENT"
           : isPersonalHistoryMode || isPersonalMode
             ? "INDIVIDUAL"

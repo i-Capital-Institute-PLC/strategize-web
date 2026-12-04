@@ -136,6 +136,7 @@ export interface Employee {
   updatedAt: string;
   departments?: Array<{ departmentId: string; name: string }>;
   managedDepartmentIds?: string[];
+  smealManagedUnitIds?: string[] | null;
   // Alias for single department (first in array)
   department?: { departmentId: string; name?: string };
 }

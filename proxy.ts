@@ -32,7 +32,11 @@ function getRoleFromToken(token: string): string | null {
       return null;
     }
 
-    return decoded.role === "SMEAL" && decoded.smealPortal === "MANAGER" ? "MANAGER" : decoded.role;
+    if (decoded.role === "SMEAL") {
+      if (decoded.smealPortal === "MANAGER") return "MANAGER";
+      if (decoded.smealPortal === "CORPORATE") return "SUPER_ADMIN";
+    }
+    return decoded.role;
   } catch {
     return null;
   }

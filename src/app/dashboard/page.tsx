@@ -88,6 +88,7 @@ export default function DashboardPage() {
   const isHistoryView = Boolean(selectedHistoryTransfer);
   const hasDualDashboard =
     !isHistoryView && user?.role === "HR";
+  const isSmealUnitLead = Boolean(user?.smealManagedUnitIds?.length);
   const [dashboardView, setDashboardView] = useState<"organization" | "personal">(
     "organization",
   );
@@ -169,7 +170,7 @@ export default function DashboardPage() {
     ? "Organization performance"
     : isDirector
       ? "Division performance"
-      : "Department performance";
+      : isSmealUnitLead ? "SMEAL unit performance" : "Department performance";
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-7 pb-8">

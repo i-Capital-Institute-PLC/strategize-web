@@ -33,6 +33,8 @@ describe("SMEAL portal routes", () => {
     const path = "/dashboard/admin/kpi-formulas";
     expect(proxy(request(path, "MANAGER")).headers.get("location")).toContain("access_denied=true");
     expect(proxy(request(path, "CORPORATE")).headers.get("location")).toBeNull();
+    expect(proxy(request("/dashboard/admin/evidence-approvers", "CORPORATE")).headers.get("location")).toBeNull();
+    expect(proxy(request("/dashboard/admin/evidence-approvers", "MANAGER")).headers.get("location")).toContain("access_denied=true");
     expect(proxy(request("/dashboard/checkin", "MANAGER")).headers.get("location")).toBeNull();
   });
 });
