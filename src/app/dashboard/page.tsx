@@ -144,7 +144,7 @@ export default function DashboardPage() {
         !isLeadershipRole ||
         !selectionValidated ||
         !selectedPeriod?.strategicPeriodId,
-      fetchPolicy: "cache-first",
+      fetchPolicy: "cache-and-network",
       nextFetchPolicy: "cache-first",
     },
   );

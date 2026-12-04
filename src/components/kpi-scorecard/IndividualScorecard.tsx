@@ -24,6 +24,7 @@ import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
 import { GET_STRATEGIC_PERIODS } from "@/lib/graphql/queries/strategicPeriods";
 import { GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
 import EmployeeLifecycleBanner from "@/components/dashboard/EmployeeLifecycleBanner";
+import TransferContextBar from "@/components/dashboard/TransferContextBar";
 import {
   Select,
   SelectContent,
@@ -39,7 +40,7 @@ import { stickyFirstColumnTableClassName } from "@/components/ui/table";
 import type { KpiQuarterPlan, KpiQuarterResult } from "@/types/graphql";
 import { SortableFilterableHeader } from "@/components/ui/sortable-filterable-header";
 import { useTableColumnControls } from "@/hooks/table/useTableColumnControls";
-import { useStrategicPeriodStore } from "@/stores";
+import { useStrategicPeriodStore, useTransferViewStore } from "@/stores";
 import { cn } from "@/lib/utils";
 import { PredictiveScorecardSimulator } from "./PredictiveScorecardSimulator";
 import { EarlyWarningAtRiskAlert } from "./EarlyWarningAtRiskAlert";
@@ -57,6 +58,8 @@ interface KpiScore {
   };
   level: string;
   actualValue: number;
+  actualAvailable?: boolean;
+  resultAvailable?: boolean;
   targetValue: number;
   weight: number;
   cap: number;
@@ -95,6 +98,11 @@ export default function IndividualScorecard({
   );
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
   const [showSimulator, setShowSimulator] = useState<boolean>(false);
+  const selectedHistoryTransfer = useTransferViewStore((state) => state.selectedHistoryTransfer);
+  const isOwnScorecard = Boolean(user?.employeeId) && selectedEmployeeId === user?.employeeId;
+  const historicalDepartmentId = isOwnScorecard
+    ? selectedHistoryTransfer?.fromDepartmentId ?? null
+    : null;
 
   // Active fiscal quarter and calendar elapsed pacing calculation
   const { currentQuarterNumber, calendarElapsed } = useMemo(() => {
@@ -135,23 +143,11 @@ export default function IndividualScorecard({
   const periods = periodsData?.strategicPeriods?.items || [];
   const activePeriod = periods.find((p: any) => p.status === "ACTIVE");
 
-  // Prefer the parent-selected period, then global store, otherwise fall back to the active period.
+  const preferredPeriodId =
+    strategicPeriodId || globalSelectedPeriod?.strategicPeriodId || activePeriod?.strategicPeriodId;
   useEffect(() => {
-    if (strategicPeriodId && strategicPeriodId !== selectedPeriodId) {
-      setSelectedPeriodId(strategicPeriodId);
-      return;
-    }
-
-    // Use the global store's selected period (same as Dashboard)
-    if (globalSelectedPeriod && globalSelectedPeriod.strategicPeriodId !== selectedPeriodId) {
-      setSelectedPeriodId(globalSelectedPeriod.strategicPeriodId);
-      return;
-    }
-
-    if (activePeriod && !selectedPeriodId) {
-      setSelectedPeriodId(activePeriod.strategicPeriodId);
-    }
-  }, [activePeriod, selectedPeriodId, strategicPeriodId, globalSelectedPeriod]);
+    if (preferredPeriodId) setSelectedPeriodId(preferredPeriodId);
+  }, [preferredPeriodId]);
 
   // Fetch employees (for HR/Admin)
   const { data: employeesData } = useQuery(GET_EMPLOYEES, {
@@ -162,16 +158,17 @@ export default function IndividualScorecard({
   const employees = employeesData?.employees?.items || [];
 
   // Fetch scorecard data - REAL-TIME CALCULATION
-  const { data: scorecardData, loading: scorecardLoading } = useQuery(
+  const { data: scorecardData, loading: scorecardLoading, error: scorecardError } = useQuery(
     GET_REALTIME_INDIVIDUAL_SCORECARD,
     {
       variables: {
         employeeId: selectedEmployeeId,
         periodId: selectedPeriodId,
         capFinalScore,
+        historicalDepartmentId,
       },
       skip: !selectedEmployeeId || !selectedPeriodId,
-      fetchPolicy: "cache-first",
+      fetchPolicy: "cache-and-network",
       nextFetchPolicy: "cache-first",
     },
   );
@@ -269,12 +266,12 @@ export default function IndividualScorecard({
   }, [kpiScoreRows, assignmentMap, deptMap, activeDeptId]);
 
   const displayedRows = useMemo(() => {
-    if (selectedDeptFilter === "ALL") return kpiScoreRows;
+    if (historicalDepartmentId || selectedDeptFilter === "ALL") return kpiScoreRows;
     return kpiScoreRows.filter((row) => {
       const info = getKpiDeptInfo(row.kpi.kpiId);
       return info?.id === selectedDeptFilter;
     });
-  }, [kpiScoreRows, selectedDeptFilter, assignmentMap, deptMap, activeDeptId]);
+  }, [kpiScoreRows, selectedDeptFilter, assignmentMap, deptMap, activeDeptId, historicalDepartmentId]);
 
   const getAchievementColor = (rate: number | null | undefined): string => {
     if (rate === null || rate === undefined || isNaN(Number(rate))) return "text-muted-foreground";
@@ -330,6 +327,7 @@ export default function IndividualScorecard({
   return (
     <div className="space-y-6">
       <EmployeeLifecycleBanner />
+      {isOwnScorecard && <TransferContextBar compact personalScorecard />}
       {/* Header with Simulator Toggle */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
@@ -341,7 +339,7 @@ export default function IndividualScorecard({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {hasIndividualKpis && (
+          {hasIndividualKpis && !historicalDepartmentId && (
             <Button
               type="button"
               variant={showSimulator ? "default" : "outline"}
@@ -435,12 +433,22 @@ export default function IndividualScorecard({
       )}
 
       {/* No Data State */}
-      {!scorecardLoading && !hasIndividualKpis && selectedPeriodId && (
+      {scorecardError && (
+        <Card>
+          <CardContent className="p-6 text-center" role="alert">
+            The individual scorecard could not be loaded. {scorecardError.message}
+          </CardContent>
+        </Card>
+      )}
+
+      {!scorecardLoading && !scorecardError && !hasIndividualKpis && selectedPeriodId && (
         <Card>
           <CardContent className="p-12 text-center">
             <AlertCircle className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
             <p className="text-muted-foreground">
-              No individual KPI assignments were found for this period.
+              {historicalDepartmentId
+                ? "No historical individual KPI assignments were found for this period."
+                : "No current individual KPI assignments were found for this period."}
             </p>
             <p className="text-sm text-muted-foreground mt-2">
               Department-owned support KPIs are shown in the Department
@@ -455,16 +463,18 @@ export default function IndividualScorecard({
       )}
 
       {/* Scorecard Summary */}
-      {!scorecardLoading && scorecard && hasIndividualKpis && (
+      {!scorecardLoading && !scorecardError && scorecard && hasIndividualKpis && (
         <>
           {/* Early Warning & At-Risk Alert */}
-          <EarlyWarningAtRiskAlert
-            kpiScores={scorecard.kpiScores}
-            currentQuarter={currentQuarterNumber}
-          />
+          {!historicalDepartmentId && (
+            <EarlyWarningAtRiskAlert
+              kpiScores={scorecard.kpiScores}
+              currentQuarter={currentQuarterNumber}
+            />
+          )}
 
           {/* Predictive Performance Simulator (What-If Analysis) */}
-          {showSimulator && (
+          {showSimulator && !historicalDepartmentId && (
             <PredictiveScorecardSimulator
               currentTotalScore={scorecard.totalScore}
               maxPossibleScore={scorecard.maxPossibleScore}
@@ -535,7 +545,7 @@ export default function IndividualScorecard({
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">
-                  Active KPIs
+                  {historicalDepartmentId ? "Historical KPIs" : "Active KPIs"}
                 </CardTitle>
                 <TrendingUp className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
@@ -569,7 +579,7 @@ export default function IndividualScorecard({
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  {distinctDepts.length > 1 && (
+                  {!historicalDepartmentId && distinctDepts.length > 1 && (
                     <div className="flex items-center rounded-xl bg-slate-100 p-1 dark:bg-zinc-800 text-xs">
                       <button
                         type="button"
@@ -610,12 +620,14 @@ export default function IndividualScorecard({
                       ))}
                     </div>
                   )}
-                  <Badge variant="outline" className="text-xs font-mono">
-                    Active Quarter: Q{currentQuarterNumber}
-                  </Badge>
+                  {!historicalDepartmentId && (
+                    <Badge variant="outline" className="text-xs font-mono">
+                      Active Quarter: Q{currentQuarterNumber}
+                    </Badge>
+                  )}
                 </div>
               </div>
-              {selectedDeptFilter !== "ALL" &&
+              {!historicalDepartmentId && selectedDeptFilter !== "ALL" &&
                 distinctDepts.find((d) => d.id === selectedDeptFilter && !d.isActive) && (
                   <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200 flex items-center gap-2">
                     <History className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
@@ -731,6 +743,7 @@ export default function IndividualScorecard({
                       const activeDelivered = activeResult ? Number(activeResult.finalActual ?? 0) : 0;
                       const isZeroQTarget = activePlan != null && activeEffTarget === 0;
                       const isRowAtRisk =
+                        !historicalDepartmentId &&
                         !isZeroQTarget &&
                         activeEffTarget != null &&
                         activeEffTarget > 0 &&
@@ -770,7 +783,7 @@ export default function IndividualScorecard({
                                     🚨 At-Risk
                                   </Badge>
                                 )}
-                                {isZeroQTarget && (
+                                {isZeroQTarget && !historicalDepartmentId && (
                                   <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-300 dark:border-slate-700">
                                     No Q{currentQuarterNumber} Target
                                   </Badge>
@@ -814,7 +827,7 @@ export default function IndividualScorecard({
                             />
                           </td>
                           <td className="text-right p-3 font-medium">
-                            {formatNumber(kpiScore.actualValue)}
+                            {kpiScore.actualAvailable === false ? "—" : formatNumber(kpiScore.actualValue)}
                           </td>
                           <td className="text-right p-3">
                             {formatNumber(kpiScore.targetValue)}
@@ -822,7 +835,7 @@ export default function IndividualScorecard({
                           <td
                             className={`text-right p-3 font-medium ${getAchievementColor(kpiScore.achievementRate)}`}
                           >
-                            {formatPercentage(kpiScore.achievementRate)}
+                            {kpiScore.resultAvailable === false ? "—" : formatPercentage(kpiScore.achievementRate)}
                           </td>
                           <td className="text-right p-3">
                             <div className="flex flex-col items-end gap-1">
