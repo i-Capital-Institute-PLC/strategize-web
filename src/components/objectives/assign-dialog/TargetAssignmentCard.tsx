@@ -220,9 +220,18 @@ export function TargetAssignmentCard() {
                 </div>
                 <div className="text-right">
                   <p className="text-sm text-blue-700">
-                    {isHybrid ? "Cascade Target" : "Parent Target"}:{" "}
-                    {formatTarget(parentTarget)} {unitLabel}
+                    {isHybrid
+                      ? kpi.isSupervisoryMode
+                        ? "Supervisory Full Cascade"
+                        : "Cascade Target"
+                      : "Parent Target"}
+                    : {formatTarget(parentTarget)} {unitLabel}
                   </p>
+                  {kpi.kpiMode === "HYBRID" && kpi.isSupervisoryMode && (
+                    <span className="inline-flex items-center rounded border border-purple-200 bg-purple-100 px-2 py-0.5 text-[11px] font-medium text-purple-800 mt-0.5">
+                      Supervisory mode
+                    </span>
+                  )}
                   {isAdditive && previouslyAllocatedTarget > 0 && (
                     <div className="mt-0.5 text-xs space-y-0.5">
                       <p className="text-amber-700 font-medium">
@@ -244,11 +253,17 @@ export function TargetAssignmentCard() {
                   )}
                   {isHybrid && (
                     <p className="text-xs text-blue-600">
-                      {isDirectBasis
-                        ? `${managerRetentionPercent}% of deliverables stay with manager; ${100 - managerRetentionPercent}% allocated to team.`
-                        : isAdditive
-                          ? formatTarget(managerTarget) + " manager · " + formatTarget(parentTarget) + " team (" + managerRetentionPercent + "% / " + (100 - managerRetentionPercent) + "% configured)"
-                          : formatTarget(fullParentTarget) + " target for both sides"}
+                      {kpi.isSupervisoryMode
+                        ? isDirectBasis
+                          ? `Supervisory mode: 100% of deliverables (${formatBasisNumber(cascadeBasis)} ${basisUnitLabel}) available to subordinates; manager earns ${managerRetentionPercent}% credit on unachieved remainder worked directly.`
+                          : isAdditive
+                            ? `Supervisory mode: full ${formatTarget(parentTarget)} target available to subordinates (${managerRetentionPercent}% credit on unachieved remainder worked by manager).`
+                            : formatTarget(fullParentTarget) + " target for both sides"
+                        : isDirectBasis
+                          ? `${managerRetentionPercent}% of deliverables stay with manager; ${100 - managerRetentionPercent}% allocated to team.`
+                          : isAdditive
+                            ? formatTarget(managerTarget) + " manager · " + formatTarget(parentTarget) + " team (" + managerRetentionPercent + "% / " + (100 - managerRetentionPercent) + "% configured)"
+                            : formatTarget(fullParentTarget) + " target for both sides"}
                     </p>
                   )}
                   {isDirectBasis && (

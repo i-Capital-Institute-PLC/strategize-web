@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@apollo/client";
+import { invalidateLogbookScorecardCaches } from "@/lib/graphql/cache-invalidation";
 import { UPDATE_LOGBOOK_ENTRY } from "@/lib/graphql/mutations/logbook";
 import {
   GET_LOGBOOK_ENTRY,
@@ -276,7 +277,12 @@ export function SubmitApprovalDialog({
         : [createEmptyEvidenceItem()],
     );
     setEvidenceApproverId("");
-  }, [item.attachmentUrl, item.evidenceItems, item.id, open]);
+  }, [
+    item.attachmentUrl,
+    item.evidenceItems,
+    item.id,
+    open,
+  ]);
 
   const addEvidenceItem = () => {
     setEvidenceItems((items) => [
@@ -334,7 +340,12 @@ export function SubmitApprovalDialog({
         );
 
   const [updateLogbookEntry] = useMutation(UPDATE_LOGBOOK_ENTRY, {
-    refetchQueries: ["GetLogbookEntries"],
+    refetchQueries: ["GetLogbookEntries", "GetLogbookPendingBadge"],
+    update: (cache, { data }) => {
+      if (data?.updateLogbookEntry) {
+        invalidateLogbookScorecardCaches(cache);
+      }
+    },
   });
 
   const handleSubmit = async () => {

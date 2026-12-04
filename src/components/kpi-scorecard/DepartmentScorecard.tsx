@@ -77,10 +77,12 @@ export default function DepartmentScorecard({
   capFinalScore = false,
   scopeDepartmentId,
   scopeDepartmentName,
+  strategicPeriodId,
 }: {
   capFinalScore?: boolean;
   scopeDepartmentId?: string;
   scopeDepartmentName?: string;
+  strategicPeriodId?: string;
 }) {
   const { can } = usePermissions();
   const canReadAll = can("evaluations:read_all");
@@ -98,10 +100,27 @@ export default function DepartmentScorecard({
   });
 
   const periods = periodsData?.strategicPeriods?.items || [];
-  const activePeriod = periods.find((p: any) => p.isActive);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const activePeriod =
+    periods.find(
+      (p: any) =>
+        String(p.periodType || "").toLowerCase() === "quarterly" &&
+        String(p.startDate || "").slice(0, 10) <= todayIso &&
+        String(p.endDate || "").slice(0, 10) >= todayIso,
+    ) ||
+    periods.find(
+      (p: any) =>
+        Boolean(p.isActive) || String(p.status || "").toLowerCase() === "active",
+    ) ||
+    periods[0];
 
-  // Set period from global store, then fall back to active period
+  // Prefer the parent-selected period, then global store, otherwise fall back to the active period.
   useEffect(() => {
+    if (strategicPeriodId && strategicPeriodId !== selectedPeriodId) {
+      setSelectedPeriodId(strategicPeriodId);
+      return;
+    }
+
     // Use the global store's selected period (same as Dashboard)
     if (globalSelectedPeriod && globalSelectedPeriod.strategicPeriodId !== selectedPeriodId) {
       setSelectedPeriodId(globalSelectedPeriod.strategicPeriodId);
@@ -111,7 +130,7 @@ export default function DepartmentScorecard({
     if (activePeriod && !selectedPeriodId) {
       setSelectedPeriodId(activePeriod.strategicPeriodId);
     }
-  }, [activePeriod, selectedPeriodId, globalSelectedPeriod]);
+  }, [activePeriod, selectedPeriodId, strategicPeriodId, globalSelectedPeriod]);
 
   // Fetch departments
   const { data: departmentsData } = useQuery(GET_DEPARTMENTS, {

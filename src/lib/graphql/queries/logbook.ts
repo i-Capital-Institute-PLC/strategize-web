@@ -215,6 +215,9 @@ export const GET_LOGBOOK_ENTRIES = gql`
           unitType
           measurementUnit
           calculationType
+          kpiMode
+          isSupervisoryMode
+          managerRetentionPercent
           zeroDenominatorPolicy
           calculationBasisSource
           actualBasisSource
@@ -369,6 +372,9 @@ export const GET_LOGBOOK_ENTRY = gql`
         unitType
         measurementUnit
         calculationType
+        kpiMode
+        isSupervisoryMode
+        managerRetentionPercent
         calculationBasisSource
         actualBasisSource
         directBasisValue
@@ -552,6 +558,9 @@ export const GET_EVIDENCE_APPROVAL_INBOX = gql`
           linkedKpi {
             kpiId
             name
+            kpiMode
+            isSupervisoryMode
+            managerRetentionPercent
           }
           owner {
             employeeId

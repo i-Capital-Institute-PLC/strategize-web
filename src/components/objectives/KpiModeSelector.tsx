@@ -13,11 +13,14 @@ interface KpiModeSelectorProps {
   onModeChange: (mode: string) => void;
   retentionPercent: string;
   onRetentionChange: (percent: string) => void;
+  isSupervisoryMode?: boolean;
+  onSupervisoryModeChange?: (isSupervisoryMode: boolean) => void;
   targetValue?: string;
   unitType?: string | null;
   quarterlyAggregationMethod?: string | null;
   aggregationMethod?: string | null;
   calculationBasisSource?: string | null;
+  calculationType?: string | null;
   disabled?: boolean;
 }
 
@@ -26,17 +29,38 @@ export function KpiModeSelector({
   onModeChange,
   retentionPercent,
   onRetentionChange,
+  isSupervisoryMode = false,
+  onSupervisoryModeChange,
   targetValue = "0",
   unitType,
   quarterlyAggregationMethod,
   aggregationMethod,
   calculationBasisSource,
+  calculationType,
   disabled = false,
 }: KpiModeSelectorProps) {
   const retention = Number(retentionPercent) || 30;
-  const unit = { unitType, quarterlyAggregationMethod, aggregationMethod, calculationBasisSource };
+  const isRate = isRateTargetUnit({
+    unitType,
+    quarterlyAggregationMethod,
+    aggregationMethod,
+    calculationBasisSource,
+    calculationType,
+  });
+  const isNumeratorDenominator =
+    (calculationBasisSource && calculationBasisSource !== "NONE") ||
+    calculationType === "RATIO_FORMULA";
+  const canUseSupervisoryMode = !isRate || Boolean(isNumeratorDenominator);
+  const supervisoryActive = Boolean(isSupervisoryMode && canUseSupervisoryMode);
+  const unit = {
+    unitType,
+    quarterlyAggregationMethod,
+    aggregationMethod,
+    calculationBasisSource,
+    calculationType,
+    isSupervisoryMode: supervisoryActive,
+  };
   const { managerTarget, teamTarget } = hybridTargets(Number(targetValue) || 0, retention, unit);
-  const isRate = isRateTargetUnit(unit);
   const suffix = isShareablePercentageTarget(unit) ? " pp" : unitType === "PERCENT" ? "%" : "";
   return (
     <div className="space-y-3 p-4 border rounded-lg bg-slate-50 dark:bg-slate-900">
@@ -129,23 +153,57 @@ export function KpiModeSelector({
             disabled={disabled}
             className="w-full"
           />
+          {canUseSupervisoryMode && onSupervisoryModeChange && (
+            <div className="rounded-lg border border-purple-200 bg-purple-50/60 dark:border-purple-800 dark:bg-purple-950/20 p-3 space-y-1.5">
+              <label
+                htmlFor="supervisory-mode-checkbox"
+                className={`flex items-start gap-2.5 text-sm font-medium ${
+                  disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                }`}
+              >
+                <input
+                  id="supervisory-mode-checkbox"
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                  checked={supervisoryActive}
+                  disabled={disabled}
+                  onChange={(e) => onSupervisoryModeChange(e.target.checked)}
+                />
+                <span>Supervisory mode</span>
+              </label>
+              <p className="text-xs text-muted-foreground pl-6">
+                100% of the operational target{isNumeratorDenominator ? " and full denominator" : ""} is available to cascade to subordinates (no{" "}
+                {100 - retention}% / {retention}% quota split). Team achievements earn full 100% combined credit without double-counting, while manager direct work on any unachieved team remainder earns {retention}% supervisory credit.
+              </p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-4 text-sm">
             <div className="p-2 rounded bg-purple-50 dark:bg-purple-900/20">
-              <div className="font-medium text-purple-700 dark:text-purple-300">Manager's Portion</div>
+              <div className="font-medium text-purple-700 dark:text-purple-300">
+                {supervisoryActive ? "Manager Supervisory Credit" : "Manager's Portion"}
+              </div>
               <div className="text-xs text-muted-foreground">
-                {managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}{suffix} · {retention}% {isRate ? "score weight" : "configured share"}
+                {supervisoryActive
+                  ? `${retention}% on manager-worked unachieved team remainder (full ${managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}${suffix} oversight)`
+                  : `${managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}${suffix} · ${retention}% ${isRate ? "score weight" : "configured share"}`}
               </div>
             </div>
             <div className="p-2 rounded bg-blue-50 dark:bg-blue-900/20">
-              <div className="font-medium text-blue-700 dark:text-blue-300">Team's Portion</div>
+              <div className="font-medium text-blue-700 dark:text-blue-300">
+                {supervisoryActive ? "Full Team Cascade Pool" : "Team's Portion"}
+              </div>
               <div className="text-xs text-muted-foreground">
-                {teamTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}{suffix} · {100 - retention}% {isRate ? "score weight" : "configured share"}
+                {supervisoryActive
+                  ? `${teamTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}${suffix} · 100% target${isNumeratorDenominator ? " & denominator" : ""} cascade (${100 - retention}% eval weight)`
+                  : `${teamTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}${suffix} · ${100 - retention}% ${isRate ? "score weight" : "configured share"}`}
               </div>
             </div>
           </div>
           <Alert>
             <AlertDescription className="text-xs">
-              Manager will log achievements for their portion. The team portion cascades to subordinates.
+              {supervisoryActive
+                ? `Subordinates can divide 100% of the target${isNumeratorDenominator ? " and full denominator" : ""}. If the team falls short and the manager completes remaining work, the manager earns ${retention}% on that unachieved remainder.`
+                : "Manager will log achievements for their portion. The team portion cascades to subordinates."}
             </AlertDescription>
           </Alert>
         </div>

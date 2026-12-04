@@ -49,6 +49,7 @@ export const SubmissionsFragment = gql`
       quarterlyAggregationMethod
       kpiMode
       managerRetentionPercent
+      isSupervisoryMode
       quarterPlans {
         kpiQuarterPlanId
         quarterNumber
@@ -58,6 +59,7 @@ export const SubmissionsFragment = gql`
         effectiveTarget
         status
         version
+        isApplicable
       }
       objective {
         objectiveId
@@ -93,6 +95,7 @@ export const SubmissionsFragment = gql`
         quarterlyAggregationMethod
         kpiMode
         managerRetentionPercent
+        isSupervisoryMode
         quarterPlans {
           kpiQuarterPlanId
           quarterNumber
@@ -102,6 +105,7 @@ export const SubmissionsFragment = gql`
           effectiveTarget
           status
           version
+          isApplicable
         }
       }
       parent {

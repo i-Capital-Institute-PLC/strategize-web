@@ -9,8 +9,11 @@ import { Loader2, TrendingUp, Target, Award, Activity, AlertCircle } from "lucid
 import { GET_EMPLOYEE_PERFORMANCE } from "@/lib/graphql/queries/unified-performance";
 import PerformanceOverviewCard from "./PerformanceOverviewCard";
 import IndividualScorecard from "@/components/kpi-scorecard/IndividualScorecard";
+import DepartmentScorecard from "@/components/kpi-scorecard/DepartmentScorecard";
+import DivisionScorecard from "@/components/kpi-scorecard/DivisionScorecard";
 import Employee360Results from "@/components/evaluations/Employee360Results";
 import ActivityMetricsView from "./ActivityMetricsView";
+import { useAuthStore, useOrgUnitStore } from "@/stores";
 
 interface UnifiedPerformanceOverviewProps {
   employeeId: string;
@@ -28,6 +31,8 @@ export default function UnifiedPerformanceOverview({
   divisionId,
 }: UnifiedPerformanceOverviewProps) {
   const [activeTab, setActiveTab] = useState("overview");
+  const currentUserRole = useAuthStore((state) => state.user?.role);
+  const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
 
   console.log('UnifiedPerformanceOverview props:', {
     employeeId,
@@ -156,13 +161,61 @@ export default function UnifiedPerformanceOverview({
             overallPercentage={overviewPerformanceData.overallPercentage}
             rating={overviewPerformanceData.rating}
             breakdown={overviewPerformanceData.breakdown}
+            isAnnualPeriod={overviewPerformanceData.isAnnualPeriod}
+            elapsedQuartersCount={overviewPerformanceData.elapsedQuartersCount}
+            totalQuartersCount={overviewPerformanceData.totalQuartersCount}
+            dueQuarterPacePercentage={overviewPerformanceData.dueQuarterPacePercentage}
             calculatedAt={overviewPerformanceData.calculatedAt}
           />
         </TabsContent>
 
         {/* KPI Scorecard Tab */}
         <TabsContent value="kpi" className="space-y-6">
-          <IndividualScorecard strategicPeriodId={strategicPeriodId} />
+          {(() => {
+            const kpiScope = overviewPerformanceData.breakdown?.kpiScore?.scope;
+            if (
+              kpiScope === "DEPARTMENT" ||
+              (!kpiScope && currentUserRole === "MANAGER")
+            ) {
+              const employeeDept = overviewPerformanceData.employee?.departments?.[0];
+              const deptId =
+                (selectedUnit?.type === "department" ? selectedUnit.id : undefined) ||
+                employeeDept?.departmentId ||
+                departmentId;
+              const deptName =
+                (selectedUnit?.type === "department" ? selectedUnit.name : undefined) ||
+                employeeDept?.name;
+              return (
+                <DepartmentScorecard
+                  scopeDepartmentId={deptId}
+                  scopeDepartmentName={deptName}
+                  strategicPeriodId={strategicPeriodId}
+                />
+              );
+            }
+            if (
+              kpiScope === "DIVISION" ||
+              (!kpiScope && currentUserRole === "DIRECTOR")
+            ) {
+              const employeeDiv =
+                overviewPerformanceData.employee?.departments?.[0]?.division;
+              const divId =
+                (selectedUnit?.type === "division" ? selectedUnit.id : undefined) ||
+                employeeDiv?.divisionId ||
+                divisionId;
+              const divName =
+                (selectedUnit?.type === "division" ? selectedUnit.name : undefined) ||
+                employeeDiv?.name;
+              return (
+                <DivisionScorecard
+                  scopeDivisionId={divId}
+                  scopeDivisionName={divName}
+                  strategicPeriodId={strategicPeriodId}
+                />
+              );
+            }
+            return <IndividualScorecard strategicPeriodId={strategicPeriodId} />;
+          })()}
         </TabsContent>
 
         {/* 360° Evaluation Tab */}

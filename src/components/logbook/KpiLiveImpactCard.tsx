@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -13,15 +12,17 @@ import {
   Calendar,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { LiveKpiImpactSummary } from "./live-kpi-impact";
 
 interface KpiLiveImpactCardProps {
   kpiName?: string;
   quarterNumber: number;
   quarterTarget: number;
   annualTarget: number;
-  deliveredPriorQuarter: number;
-  deliveredPriorAnnual: number;
-  enteredValue: number;
+  impact?: LiveKpiImpactSummary;
+  deliveredPriorQuarter?: number;
+  deliveredPriorAnnual?: number;
+  enteredValue?: number;
   unitType?: string | null;
   measurementUnit?: string | null;
   className?: string;
@@ -32,24 +33,31 @@ export function KpiLiveImpactCard({
   quarterNumber,
   quarterTarget,
   annualTarget,
-  deliveredPriorQuarter,
-  deliveredPriorAnnual,
-  enteredValue,
+  impact,
+  deliveredPriorQuarter = 0,
+  deliveredPriorAnnual = 0,
+  enteredValue = 0,
   unitType,
   measurementUnit,
   className,
 }: KpiLiveImpactCardProps) {
   const displayUnit =
-    measurementUnit ||
-    (unitType === "PERCENT"
+    unitType === "PERCENT" || measurementUnit?.toLowerCase() === "percentage"
       ? "%"
-      : unitType === "CURRENCY"
-        ? "USD"
-        : "");
+      : measurementUnit || (unitType === "CURRENCY" ? "USD" : "");
+
+  const isRateKpi = impact?.isRateKpi ?? false;
+  const isAverageAcrossQuarters = impact?.isAverageAcrossQuarters ?? false;
+  const hasEnteredValue = impact?.hasEnteredValue ?? enteredValue > 0;
+  const baselineQuarter = impact?.baselineQuarter ?? deliveredPriorQuarter;
+  const newDeliveredQuarter =
+    impact?.projectedQuarter ?? deliveredPriorQuarter + enteredValue;
+  const baselineAnnual = impact?.baselineAnnual ?? deliveredPriorAnnual;
+  const newDeliveredAnnual =
+    impact?.projectedAnnual ?? deliveredPriorAnnual + enteredValue;
 
   // Quarter calculations
   const isZeroQuarterTarget = quarterTarget <= 0;
-  const newDeliveredQuarter = deliveredPriorQuarter + enteredValue;
   const remainingQuarter = isZeroQuarterTarget
     ? 0
     : Math.max(0, quarterTarget - newDeliveredQuarter);
@@ -58,14 +66,14 @@ export function KpiLiveImpactCard({
     : (newDeliveredQuarter / quarterTarget) * 100;
   const baselineQuarterPct = isZeroQuarterTarget
     ? 0
-    : (deliveredPriorQuarter / quarterTarget) * 100;
+    : (baselineQuarter / quarterTarget) * 100;
   const quarterGain = quarterAchievementPct - baselineQuarterPct;
-  const isQuarterExceeded = !isZeroQuarterTarget && newDeliveredQuarter > quarterTarget;
+  const isQuarterExceeded =
+    !isZeroQuarterTarget && newDeliveredQuarter > quarterTarget;
   const quarterSurplus = newDeliveredQuarter - quarterTarget;
 
   // Annual calculations
   const isZeroAnnualTarget = annualTarget <= 0;
-  const newDeliveredAnnual = deliveredPriorAnnual + enteredValue;
   const remainingAnnual = isZeroAnnualTarget
     ? 0
     : Math.max(0, annualTarget - newDeliveredAnnual);
@@ -74,12 +82,14 @@ export function KpiLiveImpactCard({
     : (newDeliveredAnnual / annualTarget) * 100;
   const baselineAnnualPct = isZeroAnnualTarget
     ? 0
-    : (deliveredPriorAnnual / annualTarget) * 100;
+    : (baselineAnnual / annualTarget) * 100;
   const annualGain = annualAchievementPct - baselineAnnualPct;
 
   const formatVal = (val: number) => {
     return Number.isInteger(val) ? val.toString() : val.toFixed(2);
   };
+  const formatGain = (gain: number) =>
+    `${gain >= 0 ? "+" : ""}${gain.toFixed(1)}% Live Impact`;
 
   return (
     <Card
@@ -144,9 +154,16 @@ export function KpiLiveImpactCard({
                 Quarter {quarterNumber} Target Achievement
               </span>
               <div className="flex items-center gap-2">
-                {enteredValue > 0 && quarterGain > 0 && (
-                  <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200 text-[10px] px-1.5 py-0">
-                    +{quarterGain.toFixed(1)}% Live Impact
+                {hasEnteredValue && Math.abs(quarterGain) >= 0.05 && (
+                  <Badge
+                    className={cn(
+                      "text-[10px] px-1.5 py-0",
+                      quarterGain > 0
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200",
+                    )}
+                  >
+                    {formatGain(quarterGain)}
                   </Badge>
                 )}
                 <span className="font-bold text-sm text-slate-900 dark:text-slate-100">
@@ -163,14 +180,14 @@ export function KpiLiveImpactCard({
               />
               <div className="flex justify-between items-center text-[11px] text-slate-500 dark:text-slate-400">
                 <span>
-                  Delivered:{" "}
+                  {isRateKpi ? "Quarter Average:" : "Delivered:"}{" "}
                   <strong className="text-slate-800 dark:text-slate-200">
                     {formatVal(newDeliveredQuarter)}
                   </strong>{" "}
                   / {formatVal(quarterTarget)} {displayUnit}
                 </span>
                 <span>
-                  Remaining:{" "}
+                  {isRateKpi ? "Gap to Target:" : "Remaining:"}{" "}
                   <strong
                     className={
                       remainingQuarter === 0
@@ -197,9 +214,16 @@ export function KpiLiveImpactCard({
                 Annual Overall Target Progress
               </span>
               <div className="flex items-center gap-2">
-                {enteredValue > 0 && annualGain > 0 && (
-                  <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-200 text-[10px] px-1.5 py-0">
-                    +{annualGain.toFixed(1)}% Live Impact
+                {hasEnteredValue && Math.abs(annualGain) >= 0.05 && (
+                  <Badge
+                    className={cn(
+                      "text-[10px] px-1.5 py-0",
+                      annualGain > 0
+                        ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-200"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200",
+                    )}
+                  >
+                    {formatGain(annualGain)}
                   </Badge>
                 )}
                 <span className="font-bold text-xs text-slate-900 dark:text-slate-100">
@@ -215,14 +239,14 @@ export function KpiLiveImpactCard({
               />
               <div className="flex justify-between items-center text-[11px] text-slate-500 dark:text-slate-400">
                 <span>
-                  Annual Delivered:{" "}
+                  {isAverageAcrossQuarters ? "Annual Average:" : "Annual Delivered:"}{" "}
                   <strong className="text-slate-800 dark:text-slate-200">
                     {formatVal(newDeliveredAnnual)}
                   </strong>{" "}
                   / {formatVal(annualTarget)} {displayUnit}
                 </span>
                 <span>
-                  Remaining Annual Goal:{" "}
+                  {isAverageAcrossQuarters ? "Annual Gap:" : "Remaining Annual Goal:"}{" "}
                   <strong className="text-indigo-600 dark:text-indigo-400 font-semibold">
                     {formatVal(remainingAnnual)} {displayUnit}
                   </strong>

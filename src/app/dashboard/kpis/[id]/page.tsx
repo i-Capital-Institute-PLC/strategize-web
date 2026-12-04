@@ -44,6 +44,7 @@ import {
   SharedKpiParticipants,
 } from "@/components/kpis";
 import { getUnitLabel, getUnitName } from "@/utils/kpi-format";
+import { useAuthStore } from "@/stores";
 
 const labelize = (value?: string | null) =>
   value
@@ -314,6 +315,7 @@ export default function KpiDetailPage() {
   const params = useParams();
   const router = useRouter();
   const kpiId = params.id as string;
+  const currentUser = useAuthStore((state) => state.user);
 
   const [editOpen, setEditOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
@@ -335,6 +337,11 @@ export default function KpiDetailPage() {
     kpi?.objective?.createdBy?.employeeId;
   const hasEmployeeOwner =
     assigneeType === "PERSONNEL" || assigneeType === "EMPLOYEE";
+  const canAssignKpi =
+    !hasEmployeeOwner &&
+    currentUser?.role !== "NORMAL" &&
+    currentUser?.role !== "CEO" &&
+    currentUser?.role !== "DCEO";
 
   const { data: employeeOwnerData, loading: employeeOwnerLoading } = useQuery(GET_EMPLOYEES_BY_ID, {
     variables: { employeeId: assigneeId || "" },
@@ -706,14 +713,16 @@ export default function KpiDetailPage() {
                 <Pencil className="h-4 w-4" />
                 Edit
               </Button>
-              <Button
-                size="sm"
-                className="gap-1.5 bg-[#3838EC] hover:bg-[#2e2ed1] text-white"
-                onClick={() => setAssignOpen(true)}
-              >
-                <UserPlus className="h-4 w-4" />
-                Assign
-              </Button>
+              {canAssignKpi && (
+                <Button
+                  size="sm"
+                  className="gap-1.5 bg-[#3838EC] hover:bg-[#2e2ed1] text-white"
+                  onClick={() => setAssignOpen(true)}
+                >
+                  <UserPlus className="h-4 w-4" />
+                  Assign
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -1154,7 +1163,7 @@ export default function KpiDetailPage() {
         />
       )}
 
-      {assignOpen && strategicPeriodId && (
+      {canAssignKpi && assignOpen && strategicPeriodId && (
         <KpiAssignmentDialog
           kpi={{
             kpiId: kpi.kpiId,

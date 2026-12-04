@@ -151,8 +151,16 @@ const KPIActions: React.FC<KPIActionsProps> = ({
     return true;
   }, [childKpis, kpi]);
 
+  const isEmployeeOrPersonnelKpi =
+    role === "NORMAL" ||
+    kpi.assigneeType?.toUpperCase() === "PERSONNEL" ||
+    kpi.objective?.assigneeType?.toUpperCase() === "PERSONNEL" ||
+    kpi.objective?.type?.toUpperCase() === "PERSONNEL";
+
   // Determine if "Assign KPI" option should be shown
   const canAssignKpi = React.useMemo(() => {
+    if (isEmployeeOrPersonnelKpi) return false;
+
     // Must be approved
     if (kpi.status !== "APPROVED") return false;
 
@@ -167,7 +175,7 @@ const KPIActions: React.FC<KPIActionsProps> = ({
     if (!targetOwnerAvailable) return false;
 
     return objectiveType === "DIVISION" || objectiveType === "DEPARTMENT";
-  }, [isCorporate, kpi.kpiMode, kpi.objective?.type, kpi.status, targetOwnerAvailable]);
+  }, [isCorporate, isEmployeeOrPersonnelKpi, kpi.kpiMode, kpi.objective?.type, kpi.status, targetOwnerAvailable]);
 
   return (
     <>
@@ -202,7 +210,7 @@ const KPIActions: React.FC<KPIActionsProps> = ({
           )}
 
           {/* DEBUG: Show why Assign KPI is not available */}
-          {!canAssignKpi && kpi.status === "APPROVED" && (
+          {!canAssignKpi && !isEmployeeOrPersonnelKpi && kpi.status === "APPROVED" && (
             <DropdownMenuItem
               disabled
               className="text-xs text-gray-400 italic px-2 py-1.5"

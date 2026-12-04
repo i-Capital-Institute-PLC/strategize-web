@@ -38,6 +38,10 @@ interface PerformanceOverviewCardProps {
   overallPercentage: number;
   rating: string;
   breakdown: PerformanceBreakdown;
+  isAnnualPeriod?: boolean;
+  elapsedQuartersCount?: number;
+  totalQuartersCount?: number;
+  dueQuarterPacePercentage?: number;
   calculatedAt?: string;
 }
 
@@ -175,6 +179,10 @@ export default function PerformanceOverviewCard({
   overallPercentage,
   rating,
   breakdown,
+  isAnnualPeriod,
+  elapsedQuartersCount,
+  totalQuartersCount,
+  dueQuarterPacePercentage,
   calculatedAt,
 }: PerformanceOverviewCardProps) {
   return (
@@ -200,17 +208,37 @@ export default function PerformanceOverviewCard({
         <div className="text-center space-y-2 pb-6 border-b border-gray-200 dark:border-gray-800">
           <div className="flex items-center justify-center gap-2">
             <Award className="w-6 h-6 text-primary" />
-            <span className={`text-5xl font-bold ${getScoreColor(overallPercentage)}`}>
-              {overallPercentage.toFixed(1)}
+            <span className={`text-5xl font-bold ${getScoreColor(Number(overallPercentage ?? 0))}`}>
+              {Number(overallPercentage ?? 0).toFixed(1)}
             </span>
             <span className="text-2xl font-semibold text-gray-500">%</span>
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            {totalScore.toFixed(2)} out of {maxPossibleScore.toFixed(2)} available points
+            {Number(totalScore ?? 0).toFixed(2)} out of {Number(maxPossibleScore ?? 0).toFixed(2)} available points
           </p>
-          {isProvisional && (
+          {Boolean(isAnnualPeriod) &&
+            typeof elapsedQuartersCount === "number" &&
+            typeof totalQuartersCount === "number" &&
+            totalQuartersCount > 0 &&
+            elapsedQuartersCount < totalQuartersCount && (
+              <div className="mx-auto max-w-md rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-2.5 text-xs text-blue-900 dark:text-blue-200 space-y-1">
+                <p className="font-semibold">
+                  Year-to-Date Progress ({elapsedQuartersCount} of {totalQuartersCount} quarters started)
+                </p>
+                {typeof dueQuarterPacePercentage === "number" && (
+                  <p>
+                    KPI Pace on Due Quarters:{' '}
+                    <span className="font-bold">{dueQuarterPacePercentage.toFixed(1)}%</span>{' '}
+                    <span className="text-muted-foreground">
+                      (Full-year view includes upcoming quarters in target weight)
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
+          {Boolean(isProvisional) && (
             <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
-              Provisional · {componentCoverage.toFixed(0)}% component coverage ({maxPossibleScore.toFixed(0)} of {configuredMaxPossibleScore.toFixed(0)} configured weight)
+              Provisional · {Number(componentCoverage ?? 0).toFixed(0)}% component coverage ({Number(maxPossibleScore ?? 0).toFixed(0)} of {Number(configuredMaxPossibleScore ?? 0).toFixed(0)} configured weight)
             </p>
           )}
           {calculatedAt && (
@@ -224,8 +252,8 @@ export default function PerformanceOverviewCard({
         <div className="space-y-2">
           <div className="flex items-center justify-between text-sm">
             <span className="font-medium text-gray-700 dark:text-gray-300">Overall Progress</span>
-            <span className={`font-bold ${getScoreColor(overallPercentage)}`}>
-              {overallPercentage.toFixed(1)}%
+            <span className={`font-bold ${getScoreColor(Number(overallPercentage ?? 0))}`}>
+              {Number(overallPercentage ?? 0).toFixed(1)}%
             </span>
           </div>
           <Progress

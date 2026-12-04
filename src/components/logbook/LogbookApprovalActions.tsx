@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation } from "@apollo/client";
 import { UPDATE_LOGBOOK_ENTRY } from "@/lib/graphql/mutations/logbook";
+import { invalidateLogbookScorecardCaches } from "@/lib/graphql/cache-invalidation";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,6 +49,12 @@ export function LogbookApprovalActions({
   const [rejectionReason, setRejectionReason] = useState("");
 
   const [updateLogbookEntry, { loading }] = useMutation(UPDATE_LOGBOOK_ENTRY, {
+    refetchQueries: ["GetLogbookEntries", "GetLogbookPendingBadge"],
+    update: (cache, { data }) => {
+      if (data?.updateLogbookEntry) {
+        invalidateLogbookScorecardCaches(cache);
+      }
+    },
     onCompleted: () => {
       toast.success("Logbook entry updated successfully");
       onSuccess?.();

@@ -159,43 +159,43 @@ export default function CreateKPIForm({
     const q = yearlyQuarters[strategicYear];
     if (!q) return false;
 
-    const q1 = parseFloat(q.q1) || 0;
-    const q2 = parseFloat(q.q2) || 0;
-    const q3 = parseFloat(q.q3) || 0;
-    const q4 = parseFloat(q.q4) || 0;
-    const values = [q1, q2, q3, q4];
-    
+    const quarterKeys = ["q1", "q2", "q3", "q4"] as const;
+    const entries = quarterKeys.map((qKey) => {
+      const notApplicable = Boolean(q.notApplicable?.[qKey]);
+      return {
+        qKey,
+        notApplicable,
+        value: notApplicable ? 0 : parseFloat(q[qKey]) || 0,
+      };
+    });
+    const values = entries.map((entry) => entry.value);
+    const applicableEntries = entries.filter((entry) => !entry.notApplicable);
+    if (applicableEntries.length === 0) return false;
+
     const isRateLike =
       formData.unitType === "PERCENT" || formData.unitType === "RATIO";
-    const isCountOrHour = 
-      formData.unitType === "COUNT" || formData.unitType === "HOUR";
-    
-    if (isRateLike) {
-      // Rate/percent KPIs: all quarters must be > 0
-      if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
-        return false;
-      }
-    } else if (isCountOrHour) {
-      // Count/hour KPIs: quarters can be 0, but at least the sum must equal annual
-      if (values.some((value) => !Number.isFinite(value) || value < 0)) {
-        return false;
-      }
-    } else {
-      // Other KPIs: all quarters must be >= 0
-      if (values.some((value) => !Number.isFinite(value) || value < 0)) {
-        return false;
-      }
+
+    if (values.some((value) => !Number.isFinite(value) || value < 0)) {
+      return false;
     }
-    const sum = q1 + q2 + q3 + q4;
+    if (applicableEntries.every((entry) => entry.value <= 0)) {
+      return false;
+    }
+    const sum = applicableEntries.reduce((acc, entry) => acc + entry.value, 0);
 
     const annual = parseFloat(annualTargets[strategicYear] || "0") || 0;
     if (annual <= 0) return false;
 
     const TOLERANCE = 0.01;
-    const plannedAnnual =
-      formData.quarterlyAggregationMethod === "AVERAGE"
-        ? sum / values.length
-        : sum;
+    const shouldAverage =
+      formData.quarterlyAggregationMethod === "AVERAGE" ||
+      (!formData.quarterlyAggregationMethod && isRateLike);
+    const activeCount = applicableEntries.filter(
+      (entry) => entry.value > 0,
+    ).length;
+    const divisor =
+      activeCount > 0 ? activeCount : applicableEntries.length || 1;
+    const plannedAnnual = shouldAverage ? sum / divisor : sum;
     return Math.abs(plannedAnnual - annual) <= TOLERANCE;
   }, [
     isCorporate,
@@ -472,6 +472,9 @@ export default function CreateKPIForm({
               mode={formData.kpiMode || (isSupport ? "DIRECT" : "AGGREGATED")}
               onModeChange={(mode) => {
                 updateField("kpiMode", mode);
+                if (mode !== "HYBRID") {
+                  updateField("isSupervisoryMode", false);
+                }
                 if (mode !== "AGGREGATED" && formData.aggregationMethod === "SIMPLE_AVERAGE") {
                   updateField("aggregationMethod", "SUM");
                 }
@@ -479,6 +482,10 @@ export default function CreateKPIForm({
               retentionPercent={formData.managerRetentionPercent || "30"}
               onRetentionChange={(percent) =>
                 updateField("managerRetentionPercent", percent)
+              }
+              isSupervisoryMode={formData.isSupervisoryMode}
+              onSupervisoryModeChange={(checked) =>
+                updateField("isSupervisoryMode", checked)
               }
               targetValue={annualTargets[strategicYear || ""] || "0"}
               unitType={formData.unitType}

@@ -95,6 +95,7 @@ export const GET_OBJECTIVES = gql`
           carryPolicy
           kpiMode
           managerRetentionPercent
+          isSupervisoryMode
           measurementUnit
           parent {
             kpiId
@@ -102,6 +103,7 @@ export const GET_OBJECTIVES = gql`
           targets {
             target
             timeline
+            isApplicable
           }
           quarterPlans {
             kpiQuarterPlanId
@@ -113,6 +115,7 @@ export const GET_OBJECTIVES = gql`
           directBasisTarget
             status
             version
+            isApplicable
           }
         }
       }
@@ -228,6 +231,7 @@ export const GET_OBJECTIVE = gql`
         carryPolicy
         kpiMode
         managerRetentionPercent
+        isSupervisoryMode
         createdAt
         updatedAt
         parent {
@@ -237,6 +241,7 @@ export const GET_OBJECTIVE = gql`
         targets {
           target
           timeline
+          isApplicable
         }
         quarterPlans {
           kpiQuarterPlanId
@@ -248,6 +253,7 @@ export const GET_OBJECTIVE = gql`
           directBasisTarget
           status
           version
+          isApplicable
         }
         quarterResults {
           kpiQuarterResultId
@@ -331,6 +337,7 @@ export const GET_OBJECTIVES_FOR_APPROVAL = gql`
           directBasisTarget
             status
             version
+            isApplicable
           }
         }
       }
@@ -398,6 +405,7 @@ export const GET_MY_OBJECTIVES = gql`
           directBasisTarget
             status
             version
+            isApplicable
           }
         }
       }

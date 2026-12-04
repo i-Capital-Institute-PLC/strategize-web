@@ -24,7 +24,16 @@ interface PerformanceFiltersProps {
   onFiltersChange: (filters: Partial<PerformanceFilterState>) => void;
   onReset: () => void;
   onExport?: () => void;
-  periods?: Array<{ strategicPeriodId: string; name: string; isActive?: boolean }>;
+  periods?: Array<{
+    strategicPeriodId: string;
+    name: string;
+    status?: string;
+    periodType?: string;
+    startDate?: string;
+    endDate?: string;
+    isActive?: boolean;
+    isCurrent?: boolean;
+  }>;
   divisions?: Array<{ divisionId: string; name: string }>;
   departments?: Array<{ departmentId: string; name: string }>;
   showDivisionFilter?: boolean;
@@ -83,7 +92,10 @@ export function PerformanceFilters({
     filters.search,
   ].filter(Boolean).length;
 
-  const activePeriod = periods.find((p) => p.isActive);
+  const isPeriodActive = (period: { isActive?: boolean; isCurrent?: boolean; status?: string }) =>
+    Boolean(period.isCurrent || period.isActive || period.status?.toLowerCase() === 'active');
+
+  const activePeriod = periods.find(isPeriodActive);
 
   return (
     <Card>
@@ -122,17 +134,23 @@ export function PerformanceFilters({
             <div className="flex-1 flex flex-wrap gap-2">
               {/* Period Filter */}
               <Select
-                value={filters.periodId || 'all'}
-                onValueChange={(value) => onFiltersChange({ periodId: value === 'all' ? undefined : value })}
+                value={filters.periodId || activePeriod?.strategicPeriodId || ''}
+                onValueChange={(value) => onFiltersChange({ periodId: value || undefined })}
               >
-                <SelectTrigger className="w-[180px]">
-                  <SelectValue placeholder={activePeriod ? `${activePeriod.name} (Active)` : 'All Periods'} />
+                <SelectTrigger className="w-[210px]">
+                  <SelectValue
+                    placeholder={activePeriod ? `${activePeriod.name} (Current)` : 'Select Period'}
+                  />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Periods</SelectItem>
                   {periods.map((period) => (
                     <SelectItem key={period.strategicPeriodId} value={period.strategicPeriodId}>
-                      {period.name} {period.isActive ? '(Active)' : ''}
+                      {period.name}{' '}
+                      {period.isCurrent
+                        ? '(Current)'
+                        : period.status?.toLowerCase() === 'active'
+                          ? '(Active)'
+                          : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>

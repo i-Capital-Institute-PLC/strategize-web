@@ -5,6 +5,7 @@ type TargetUnit = {
   aggregationMethod?: string | null;
   calculationBasisSource?: string | null;
   calculationType?: string | null;
+  isSupervisoryMode?: boolean | null;
 };
 
 export function isWholeTargetUnit({ unitType, measurementUnit }: TargetUnit): boolean {
@@ -30,7 +31,7 @@ export function isRateTargetUnit(unit: TargetUnit): boolean {
 }
 
 export function hybridTargets(target: number, retention: number, unit: TargetUnit) {
-  if (isRateTargetUnit(unit)) {
+  if (unit.isSupervisoryMode || isRateTargetUnit(unit)) {
     return { managerTarget: target, teamTarget: target };
   }
 
@@ -65,6 +66,9 @@ export function apportionWholeTarget(total: number, weights: number[]): number[]
 
 /** Reconcile a set of additive quarter plans to the annual hybrid allocation. */
 export function hybridQuarterTargets(quarters: number[], retention: number, unit: TargetUnit) {
+  if (unit.isSupervisoryMode) {
+    return quarters.map((target) => ({ managerTarget: target, teamTarget: target }));
+  }
   const scale = isShareablePercentageTarget(unit) ? 10000 : 1;
   if ((!isWholeTargetUnit(unit) && scale === 1) ||
       !quarters.every((value) => value >= 0 && Number.isSafeInteger(scale === 1 ? value : Math.round(value * scale)))) {

@@ -254,7 +254,11 @@ function KpiList({ kpis, onViewKpi, showHybridSplit, emptyMessage = "No KPIs fou
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1">
                 <h4 className="font-medium truncate">{kpi.name}</h4>
-                <KpiModeBadge mode={kpi.kpiMode} size="sm" />
+                <KpiModeBadge
+                  mode={kpi.kpiMode}
+                  isSupervisoryMode={(kpi as any).isSupervisoryMode}
+                  size="sm"
+                />
                 {kpi.weight && (
                   <Badge variant="secondary" className="text-xs">
                     {kpi.weight}%

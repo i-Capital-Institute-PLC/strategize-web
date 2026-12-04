@@ -337,16 +337,26 @@ export default function UpdateKPIForm({
           {showModeSelector && (
             <KpiModeSelector
               mode={formData.kpiMode || "AGGREGATED"}
-              onModeChange={(mode) => updateField("kpiMode", mode)}
+              onModeChange={(mode) => {
+                updateField("kpiMode", mode);
+                if (mode !== "HYBRID") {
+                  updateField("isSupervisoryMode", false);
+                }
+              }}
               retentionPercent={formData.managerRetentionPercent || "30"}
               onRetentionChange={(percent) =>
                 updateField("managerRetentionPercent", percent)
+              }
+              isSupervisoryMode={formData.isSupervisoryMode}
+              onSupervisoryModeChange={(checked) =>
+                updateField("isSupervisoryMode", checked)
               }
               targetValue={targetToUse.toString()}
               unitType={formData.unitType}
               quarterlyAggregationMethod={formData.quarterlyAggregationMethod}
               aggregationMethod={formData.aggregationMethod}
               calculationBasisSource={formData.calculationBasisSource}
+              calculationType={kpi.calculationType}
               disabled={!canEditStructure}
             />
           )}

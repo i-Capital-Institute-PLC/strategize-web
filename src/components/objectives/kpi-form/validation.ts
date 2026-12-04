@@ -33,11 +33,11 @@ export const calculateQuarterlySum = (
   const quarters = yearlyQuarters[year];
   if (!quarters) return 0;
 
-  const sum =
-    (quarters.q1 === "" ? 0 : Number(quarters.q1)) +
-    (quarters.q2 === "" ? 0 : Number(quarters.q2)) +
-    (quarters.q3 === "" ? 0 : Number(quarters.q3)) +
-    (quarters.q4 === "" ? 0 : Number(quarters.q4));
+  const sum = (["q1", "q2", "q3", "q4"] as const).reduce((acc, qKey) => {
+    if (quarters.notApplicable?.[qKey]) return acc;
+    const raw = quarters[qKey];
+    return acc + (raw === "" ? 0 : Number(raw));
+  }, 0);
 
   // Round to avoid floating-point precision issues
   return Math.round(sum * 100) / 100;
@@ -85,13 +85,21 @@ export const getAssignedTarget = (
     );
 
     if (quarterlyTargets.length > 0) {
-      const sum = quarterlyTargets.reduce((acc, t) => acc + t.target, 0);
+      const applicableTargets = quarterlyTargets.filter(
+        (t) => t.isApplicable !== false,
+      );
+      const sum = applicableTargets.reduce((acc, t) => acc + t.target, 0);
       const shouldAverage =
         kpi.quarterlyAggregationMethod === "AVERAGE" ||
         (!kpi.quarterlyAggregationMethod &&
           (kpi.unitType === "PERCENT" || kpi.unitType === "RATIO"));
-      const activeTargets = quarterlyTargets.filter((t) => Number(t.target) > 0);
-      const divisor = activeTargets.length > 0 ? activeTargets.length : (quarterlyTargets.length || 1);
+      const activeTargets = applicableTargets.filter(
+        (t) => Number(t.target) > 0,
+      );
+      const divisor =
+        activeTargets.length > 0
+          ? activeTargets.length
+          : applicableTargets.length || 1;
       return shouldAverage ? sum / divisor : sum;
     }
   }
@@ -137,12 +145,29 @@ export const validateQuarterlyBreakdown = (
   //here is tollerance 0.01
   const TOLERANCE = 0.001;
   const quarters = yearlyQuarters[year];
+  const quarterKeys = ["q1", "q2", "q3", "q4"] as const;
+  const applicableKeys = quarters
+    ? quarterKeys.filter((qKey) => !quarters.notApplicable?.[qKey])
+    : [];
+  if (quarters && applicableKeys.length === 0) {
+    return {
+      isValid: false,
+      message: "At least one quarter must remain applicable",
+      assignedTarget,
+      currentSum,
+      unitLabel,
+      remainingAllocation: remainingAllocation?.remaining,
+    };
+  }
   const activeQuarters = quarters
-    ? [quarters.q1, quarters.q2, quarters.q3, quarters.q4].filter(
-        (v) => v !== "" && Number(v) > 0,
+    ? applicableKeys.filter(
+        (qKey) => quarters[qKey] !== "" && Number(quarters[qKey]) > 0,
       )
     : [];
-  const divisor = activeQuarters.length > 0 ? activeQuarters.length : 1;
+  const divisor =
+    activeQuarters.length > 0
+      ? activeQuarters.length
+      : applicableKeys.length || 1;
   const currentVal = shouldAverage ? currentSum / divisor : currentSum;
 
   if (currentVal < assignedTarget - TOLERANCE) {

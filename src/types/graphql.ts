@@ -518,6 +518,7 @@ export interface KpiQuarterPlan {
   status: KpiQuarterPlanStatus;
   source: KpiQuarterPlanSource;
   version: number;
+  isApplicable?: boolean;
   submittedById?: string | null;
   submittedAt?: string | null;
   approvedById?: string | null;
@@ -531,11 +532,13 @@ export interface KpiQuarterPlan {
 export interface KpiTarget {
   timeline: string;
   target: number; // Float in GraphQL schema
+  isApplicable?: boolean;
 }
 
 export interface KpiTargetInput {
   timeline: string;
   target: number; // Float in GraphQL schema
+  isApplicable?: boolean;
 }
 
 export type KpiQuarterResultStatus = "PROVISIONAL" | "FINAL";
@@ -815,6 +818,7 @@ export interface Kpi {
   assignedTargetValue?: number; // Target value assigned to current user (from assignment)
   kpiMode?: string; // AGGREGATED, DIRECT, HYBRID
   managerRetentionPercent?: number; // For HYBRID mode
+  isSupervisoryMode?: boolean;
   aggregationMethod?: KpiAggregationMethod;
   weightingBasisKpiId?: string | null;
   weightingBasisKpi?: Pick<
@@ -867,6 +871,7 @@ export interface CreateKpiInput {
   assignerId?: string;
   kpiMode?: string; // KPI mode: AGGREGATED, DIRECT, HYBRID
   managerRetentionPercent?: number; // For HYBRID mode: percentage manager retains (1-99)
+  isSupervisoryMode?: boolean;
   aggregationMethod?: KpiAggregationMethod;
   weightingBasisKpiId?: string | null;
   aggregationWeightSource?: KpiAggregationWeightSource;
@@ -899,6 +904,7 @@ export interface CreateSupportKpiInput extends Pick<CreateKpiInput,
   targets: KpiTargetInput[];
   kpiMode?: string;
   managerRetentionPercent?: number;
+  isSupervisoryMode?: boolean;
   aggregationMethod?: KpiAggregationMethod;
   weightingBasisKpiId?: string | null;
   aggregationWeightSource?: KpiAggregationWeightSource;
@@ -921,6 +927,7 @@ export interface UpdateKpiInput {
   parentId?: string;
   kpiMode?: string;
   managerRetentionPercent?: number;
+  isSupervisoryMode?: boolean;
   aggregationMethod?: KpiAggregationMethod;
   weightingBasisKpiId?: string | null;
   aggregationWeightSource?: KpiAggregationWeightSource;

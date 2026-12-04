@@ -57,6 +57,7 @@ export interface Kpi {
   assignerId?: string;
   kpiMode?: string;
   managerRetentionPercent?: number;
+  isSupervisoryMode?: boolean;
   aggregationMethod?: "SUM" | "SIMPLE_AVERAGE" | "DENOMINATOR_WEIGHTED_AVERAGE";
   weightingBasisKpiId?: string | null;
   aggregationWeightSource?: "PLANNED_TARGET" | "APPROVED_ACTUAL";

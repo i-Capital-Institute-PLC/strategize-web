@@ -43,6 +43,7 @@ export interface CreateKPIFormData {
   quarterlyAggregationMethod: KpiQuarterlyAggregationMethod;
   kpiMode?: string;
   managerRetentionPercent?: string;
+  isSupervisoryMode: boolean;
   aggregationMethod: KpiAggregationMethod;
   weightingBasisKpiId: string;
   aggregationWeightSource: KpiAggregationWeightSource;
@@ -61,6 +62,12 @@ export interface YearlyQuarters {
   q2: string;
   q3: string;
   q4: string;
+  notApplicable?: {
+    q1?: boolean;
+    q2?: boolean;
+    q3?: boolean;
+    q4?: boolean;
+  };
 }
 
 interface UseCreateKPIFormProps {
@@ -118,6 +125,7 @@ export function useCreateKPIForm({
     quarterlyAggregationMethod: "SUM",
     kpiMode: isSupport ? "DIRECT" : "AGGREGATED",
     managerRetentionPercent: "30",
+    isSupervisoryMode: false,
     aggregationMethod: "SUM",
     weightingBasisKpiId: "",
     aggregationWeightSource: "PLANNED_TARGET",
@@ -190,37 +198,47 @@ export function useCreateKPIForm({
           );
         }
 
-        const q1 = parseFloat(quarters.q1 || "0") || 0;
-        const q2 = parseFloat(quarters.q2 || "0") || 0;
-        const q3 = parseFloat(quarters.q3 || "0") || 0;
-        const q4 = parseFloat(quarters.q4 || "0") || 0;
-        const values = [q1, q2, q3, q4];
-        
-        console.log("📊 [useCreateKPIForm] Quarterly Breakdown Values:", {
-          strategicYear,
-          annualValue,
-          quarters: { q1, q2, q3, q4 },
-          unitType: formData.unitType,
-          aggregationMethod: formData.quarterlyAggregationMethod,
+        const quarterKeys = ["q1", "q2", "q3", "q4"] as const;
+        const parsedEntries = quarterKeys.map((qKey) => {
+          const notApplicable = Boolean(quarters.notApplicable?.[qKey]);
+          const value = notApplicable
+            ? 0
+            : parseFloat(quarters[qKey] || "0") || 0;
+          return { qKey, notApplicable, value };
         });
+        const values = parsedEntries.map((entry) => entry.value);
+        const applicableEntries = parsedEntries.filter(
+          (entry) => !entry.notApplicable,
+        );
+        if (applicableEntries.length === 0) {
+          throw new Error("At least one quarter must remain applicable");
+        }
 
         const isRateLike =
           formData.unitType === "PERCENT" || formData.unitType === "RATIO";
         if (values.some((value) => !Number.isFinite(value) || value < 0)) {
           throw new Error("Quarterly values cannot be negative");
         }
-        if (values.every((value) => value === 0)) {
-          throw new Error("At least one quarter must have a target value greater than zero");
+        if (applicableEntries.every((entry) => entry.value === 0)) {
+          throw new Error(
+            "At least one applicable quarter must have a target value greater than zero",
+          );
         }
 
-        const sum = q1 + q2 + q3 + q4;
+        const sum = applicableEntries.reduce(
+          (acc, entry) => acc + entry.value,
+          0,
+        );
 
         const TOLERANCE = 0.01;
         const shouldAverage =
           formData.quarterlyAggregationMethod === "AVERAGE" ||
           (!formData.quarterlyAggregationMethod && isRateLike);
-        const activeCount = values.filter((val) => val > 0).length;
-        const divisor = activeCount > 0 ? activeCount : 1;
+        const activeCount = applicableEntries.filter(
+          (entry) => entry.value > 0,
+        ).length;
+        const divisor =
+          activeCount > 0 ? activeCount : applicableEntries.length || 1;
         const plannedVal = shouldAverage ? sum / divisor : sum;
         if (Math.abs(plannedVal - annualValue) > TOLERANCE) {
           throw new Error(
@@ -228,15 +246,12 @@ export function useCreateKPIForm({
           );
         }
 
-        (
-          Object.entries({ q1, q2, q3, q4 }) as Array<
-            ["q1" | "q2" | "q3" | "q4", number]
-          >
-        ).forEach(([quarter, val]) => {
-          const quarterNum = quarter.replace("q", "");
+        parsedEntries.forEach(({ qKey, notApplicable, value }) => {
+          const quarterNum = qKey.replace("q", "");
           targets.push({
             timeline: `${strategicYear}-Q${quarterNum}`,
-            target: val,
+            target: value,
+            ...(notApplicable ? { isApplicable: false } : {}),
           });
         });
       }
@@ -314,6 +329,11 @@ export function useCreateKPIForm({
           formData.kpiMode === "HYBRID" && formData.managerRetentionPercent
             ? parseFloat(formData.managerRetentionPercent)
             : undefined,
+        isSupervisoryMode:
+          formData.kpiMode === "HYBRID" &&
+          (!isRateLike || basisSource !== "NONE")
+            ? Boolean(formData.isSupervisoryMode)
+            : false,
         aggregationMethod: formData.aggregationMethod,
         weightingBasisKpiId:
           formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
@@ -369,6 +389,7 @@ export function useCreateKPIForm({
           targets: input.targets ?? [],
           kpiMode: input.kpiMode,
           managerRetentionPercent: input.managerRetentionPercent,
+          isSupervisoryMode: input.isSupervisoryMode,
           aggregationMethod: input.aggregationMethod,
           weightingBasisKpiId: input.weightingBasisKpiId,
           aggregationWeightSource: input.aggregationWeightSource,

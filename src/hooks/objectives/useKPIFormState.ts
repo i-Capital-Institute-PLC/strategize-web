@@ -34,12 +34,19 @@ export interface YearlyQuarters {
   q2: string;
   q3: string;
   q4: string;
+  notApplicable?: {
+    q1?: boolean;
+    q2?: boolean;
+    q3?: boolean;
+    q4?: boolean;
+  };
   parentTarget?: number;
 }
 
 export interface TargetEntry {
   timeline: string;
   target: string;
+  isApplicable?: boolean;
 }
 
 export interface UseKPIFormStateProps {
@@ -384,11 +391,12 @@ export const useKPIFormState = ({
         setParentId(kpi.parent.kpiId);
       }
 
-      const tgs =
+      const tgs: TargetEntry[] =
         kpi.targets.length > 0
           ? kpi.targets.map((t) => ({
               timeline: t.timeline,
               target: t.target.toString(),
+              ...(t.isApplicable === false ? { isApplicable: false } : {}),
             }))
           : [{ timeline: defaultTimeline, target: "" }];
       setTargets(tgs);
@@ -417,14 +425,27 @@ export const useKPIFormState = ({
         );
 
         allYears.forEach((year) => {
-          const findQuarterVal = (q: string) =>
-            tgs.find((t) => t.timeline === `${year}-Q${q}`)?.target ?? "";
+          const findQuarterTarget = (q: string) =>
+            tgs.find((t) => t.timeline === `${year}-Q${q}`);
+          const isQuarterNotApplicable = (qNum: number, qStr: string) =>
+            Boolean(
+              findQuarterTarget(qStr)?.isApplicable === false ||
+                kpi.quarterPlans?.find(
+                  (candidate) => candidate.quarterNumber === qNum,
+                )?.isApplicable === false,
+            );
 
           newYearlyQuarters[year] = {
-            q1: findQuarterVal("1"),
-            q2: findQuarterVal("2"),
-            q3: findQuarterVal("3"),
-            q4: findQuarterVal("4"),
+            q1: findQuarterTarget("1")?.target ?? "",
+            q2: findQuarterTarget("2")?.target ?? "",
+            q3: findQuarterTarget("3")?.target ?? "",
+            q4: findQuarterTarget("4")?.target ?? "",
+            notApplicable: {
+              q1: isQuarterNotApplicable(1, "1"),
+              q2: isQuarterNotApplicable(2, "2"),
+              q3: isQuarterNotApplicable(3, "3"),
+              q4: isQuarterNotApplicable(4, "4"),
+            },
             parentTarget: undefined,
           };
         });
@@ -576,10 +597,17 @@ export const useKPIFormState = ({
                     q2: "",
                     q3: "",
                     q4: "",
+                    notApplicable: {},
                     parentTarget: 0,
                   };
                 }
                 newYearlyQuarters[year][quarter] = target.target.toString();
+                if (target.isApplicable === false) {
+                  newYearlyQuarters[year].notApplicable = {
+                    ...(newYearlyQuarters[year].notApplicable ?? {}),
+                    [quarter]: true,
+                  };
+                }
               } else {
                 const year = target.timeline;
                 const targetValue = target.target;

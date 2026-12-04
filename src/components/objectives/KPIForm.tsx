@@ -123,12 +123,14 @@ export default function KPIForm({
       if (isQuarterlyMode) {
         // Collect quarterly targets
         for (const [year, quarters] of Object.entries(yearlyQuarters)) {
-          validTargets.push(
-            { timeline: `${year}-Q1`, target: Number(quarters.q1 || 0) },
-            { timeline: `${year}-Q2`, target: Number(quarters.q2 || 0) },
-            { timeline: `${year}-Q3`, target: Number(quarters.q3 || 0) },
-            { timeline: `${year}-Q4`, target: Number(quarters.q4 || 0) },
-          );
+          (["q1", "q2", "q3", "q4"] as const).forEach((qKey) => {
+            const notApplicable = Boolean(quarters.notApplicable?.[qKey]);
+            validTargets.push({
+              timeline: `${year}-${qKey.toUpperCase()}`,
+              target: notApplicable ? 0 : Number(quarters[qKey] || 0),
+              ...(notApplicable ? { isApplicable: false } : {}),
+            });
+          });
         }
 
         // IMPORTANT: Also save the annual targets entered in "Define Annual Goals" (for independent KPIs)

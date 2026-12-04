@@ -91,22 +91,20 @@ export function exportCeoMonthlyReportPDF(data: CeoMonthlyPdfReportData) {
   };
 
   const rows = data.items.map((item) => {
-    const isRate =
+    const isPercent =
       item.unitType === "PERCENT" ||
-      item.unitType === "RATIO" ||
-      item.kpiName.toLowerCase().includes("%") ||
-      item.kpiName.toLowerCase().includes("rate");
+      (!item.unitType && item.kpiName.toLowerCase().includes("%"));
 
     return [
       item.strategicObjective || "Corporate Objective",
       item.kpiName,
       item.unitName || item.assigneeType,
-      formatNumber(item.annualTarget, isRate),
-      formatNumber(item.quarterBasePlan, isRate),
-      formatNumber(item.monthlyTarget, isRate),
+      formatNumber(item.annualTarget, isPercent),
+      formatNumber(item.quarterBasePlan, isPercent),
+      formatNumber(item.monthlyTarget, isPercent),
       formatDeviation(item.previousMonthDeviation),
-      formatNumber(item.adjustedAchievement, isRate),
-      formatNumber(item.currentMonthActual, isRate),
+      formatNumber(item.adjustedAchievement, isPercent),
+      formatNumber(item.currentMonthActual, isPercent),
       formatDeviation(item.closingDeviation),
       formatNumber(item.achievementPercentage, true),
     ];

@@ -54,6 +54,7 @@ export const GET_KPIS = gql`
         assignerId
         kpiMode
         managerRetentionPercent
+        isSupervisoryMode
         aggregationMethod
         weightingBasisKpiId
         aggregationWeightSource
@@ -107,6 +108,7 @@ export const GET_KPIS = gql`
         targets {
           timeline
           target
+          isApplicable
         }
         quarterPlans {
           kpiQuarterPlanId
@@ -118,12 +120,15 @@ export const GET_KPIS = gql`
         directBasisTarget
           status
           version
+          isApplicable
         }
         quarterResults {
           kpiQuarterResultId
           quarterPlanId
           calculationMode
           calculationStatus
+          directActual
+          aggregateActual
           finalActual
           finalAchievementRate
           rollupNumeratorExact
@@ -183,6 +188,7 @@ export const GET_KPI = gql`
       assignerId
       kpiMode
       managerRetentionPercent
+      isSupervisoryMode
       aggregationMethod
       weightingBasisKpiId
       aggregationWeightSource
@@ -258,6 +264,7 @@ export const GET_KPI = gql`
       targets {
         timeline
         target
+        isApplicable
       }
       quarterPlans {
         kpiQuarterPlanId
@@ -269,6 +276,7 @@ export const GET_KPI = gql`
         directBasisTarget
         status
         version
+        isApplicable
       }
       quarterResults {
         kpiQuarterResultId
@@ -318,6 +326,7 @@ export const GET_KPIS_BY_OBJECTIVE = gql`
         isActive
         kpiMode
         managerRetentionPercent
+        isSupervisoryMode
         calculationType
         zeroDenominatorPolicy
         calculationBasisSource
@@ -342,6 +351,7 @@ export const GET_KPIS_BY_OBJECTIVE = gql`
         targets {
           timeline
           target
+          isApplicable
         }
         quarterPlans {
           kpiQuarterPlanId
@@ -353,12 +363,15 @@ export const GET_KPIS_BY_OBJECTIVE = gql`
         directBasisTarget
           status
           version
+          isApplicable
         }
         quarterResults {
           kpiQuarterResultId
           quarterPlanId
           calculationMode
           calculationStatus
+          directActual
+          aggregateActual
           finalActual
           finalAchievementRate
           rollupNumeratorExact
@@ -415,6 +428,7 @@ export const GET_MY_KPIS = gql`
         assigneeId
         kpiMode
         managerRetentionPercent
+        isSupervisoryMode
         aggregationMethod
         weightingBasisKpiId
         aggregationWeightSource
@@ -451,6 +465,7 @@ export const GET_MY_KPIS = gql`
         targets {
           timeline
           target
+          isApplicable
         }
         quarterPlans {
           kpiQuarterPlanId
@@ -462,12 +477,15 @@ export const GET_MY_KPIS = gql`
         directBasisTarget
           status
           version
+          isApplicable
         }
         quarterResults {
           kpiQuarterResultId
           quarterPlanId
           calculationMode
           calculationStatus
+          directActual
+          aggregateActual
           finalActual
           finalAchievementRate
           rollupNumeratorExact

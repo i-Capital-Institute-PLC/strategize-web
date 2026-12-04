@@ -40,36 +40,46 @@ export default function ActivityMetricsView({
   const objectives = objectivesData?.objectives?.items || [];
   const tasks = tasksData?.checkinoutTasks?.items || [];
 
-  // Calculate objective metrics
+  // Normalize statuses (enums serialize upper or lower case depending on query/column)
   const completedObjectives = objectives.filter(
-    (obj: any) => obj.status === "COMPLETED"
+    (obj: any) => String(obj.status || "").toUpperCase() === "COMPLETED",
   ).length;
-  const inProgressObjectives = objectives.filter(
-    (obj: any) => obj.status === "IN_PROGRESS" || obj.status === "ACTIVE"
-  ).length;
-  const notStartedObjectives = objectives.filter(
-    (obj: any) => obj.status === "NOT_STARTED" || obj.status === "DRAFT"
-  ).length;
+  const inProgressObjectives = objectives.filter((obj: any) => {
+    const status = String(obj.status || "").toUpperCase();
+    return status === "IN_PROGRESS" || status === "ACTIVE";
+  }).length;
+  const notStartedObjectives = objectives.filter((obj: any) => {
+    const status = String(obj.status || "").toUpperCase();
+    return status === "NOT_STARTED" || status === "DRAFT";
+  }).length;
   const objectiveCompletionRate = objectives.length > 0
     ? (completedObjectives / objectives.length) * 100
     : 0;
 
-  // Calculate task metrics
-  const completedTasks = tasks.filter(
-    (task: any) => task.status === "COMPLETED" || task.taskStatus === "DONE"
-  ).length;
-  const pendingTasks = tasks.filter(
-    (task: any) => task.status === "PENDING" || task.taskStatus === "NOT_DONE"
-  ).length;
+  // Calculate task metrics (matches backend TaskStatus.DONE counting)
+  const completedTasks = tasks.filter((task: any) => {
+    const status = String(task.taskStatus || task.status || "").toUpperCase();
+    return status === "DONE" || status === "COMPLETED";
+  }).length;
+  const pendingTasks = tasks.filter((task: any) => {
+    const status = String(task.taskStatus || task.status || "").toUpperCase();
+    return status === "PENDING" || status === "NOT_DONE" || status === "DONE_PENDING";
+  }).length;
   const postponedTasks = tasks.filter(
-    (task: any) => task.status === "POSTPONED" || task.taskStatus === "POSTPONED"
+    (task: any) => String(task.taskStatus || task.status || "").toUpperCase() === "POSTPONED",
   ).length;
   const taskCompletionRate = tasks.length > 0
     ? (completedTasks / tasks.length) * 100
     : 0;
 
-  // Combined activity score (50% objectives, 50% tasks)
-  const combinedScore = (objectiveCompletionRate * 0.5) + (taskCompletionRate * 0.5);
+  // Combined activity score: average only applicable sources (matching backend logic)
+  const applicableRates = [
+    ...(objectives.length > 0 ? [objectiveCompletionRate] : []),
+    ...(tasks.length > 0 ? [taskCompletionRate] : []),
+  ];
+  const combinedScore = applicableRates.length > 0
+    ? applicableRates.reduce((sum, rate) => sum + rate, 0) / applicableRates.length
+    : 0;
 
   const loading = objectivesLoading || tasksLoading;
 

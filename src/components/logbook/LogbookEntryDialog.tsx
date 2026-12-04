@@ -5,10 +5,12 @@ import { FormulaConfigurationCard } from "./FormulaConfigurationCard";
 import { RatioFormulaInputSection } from "./RatioFormulaInputSection";
 import { DirectValueInputSection } from "./DirectValueInputSection";
 import { KpiLiveImpactCard } from "./KpiLiveImpactCard";
+import { computeLiveKpiImpact } from "./live-kpi-impact";
 import { normalizeMetricObservationValue } from "./metric-observation-value";
 
 import { useState, useEffect, useMemo } from "react";
 import { useMutation, useQuery } from "@apollo/client";
+import { invalidateLogbookScorecardCaches } from "@/lib/graphql/cache-invalidation";
 import {
   CREATE_LOGBOOK_ENTRY,
   UPDATE_LOGBOOK_ENTRY,
@@ -38,6 +40,7 @@ import { cn } from "@/lib/utils";
 import { linkedKpiLabel, useLinkedKpis } from "@/hooks/kpis/useLinkedKpis";
 import {
   GET_KPI_RESULT_ENTRY_CONTEXT,
+  GET_LOGBOOK_ENTRIES,
   GET_LOGBOOK_FORMULA_FOR_CONTEXT,
 } from "@/lib/graphql/queries/logbook";
 import {
@@ -154,14 +157,24 @@ export function LogbookEntryDialog({
   const [createEntryMutation, { loading: creating }] = useMutation(
     CREATE_LOGBOOK_ENTRY,
     {
-      refetchQueries: ["GetLogbookEntries"],
+      refetchQueries: ["GetLogbookEntries", "GetLogbookPendingBadge"],
+      update: (cache, { data }) => {
+        if (data?.createLogbookEntry) {
+          invalidateLogbookScorecardCaches(cache);
+        }
+      },
     },
   );
 
   const [updateEntryMutation, { loading: updating }] = useMutation(
     UPDATE_LOGBOOK_ENTRY,
     {
-      refetchQueries: ["GetLogbookEntries"],
+      refetchQueries: ["GetLogbookEntries", "GetLogbookPendingBadge"],
+      update: (cache, { data }) => {
+        if (data?.updateLogbookEntry) {
+          invalidateLogbookScorecardCaches(cache);
+        }
+      },
     },
   );
 
@@ -506,77 +519,107 @@ export function LogbookEntryDialog({
     }
   };
 
+  // Load user's approved entries so percentage/rate KPIs preview true averages instead of summing.
+  const { data: approvedEntriesData } = useQuery(GET_LOGBOOK_ENTRIES, {
+    variables: {
+      ownerUserId: currentUser?.employeeId,
+      entryStatus: "APPROVED",
+      strategicPeriodId: contextPeriodId,
+      limit: 200,
+      page: 1,
+    },
+    skip: !open || !linkedKpiId || !currentUser?.employeeId,
+    fetchPolicy: "cache-and-network",
+  });
+
+  const approvedQuarterEntries = useMemo(() => {
+    const items = approvedEntriesData?.logbookEntries?.items ?? [];
+    return items.filter((entry: any) => {
+      if (entry.linkedKpiId !== linkedKpiId) return false;
+      if (editingEntry?.id && entry.logbookEntryId === editingEntry.id) {
+        return false;
+      }
+      if (activeQuarterPlan?.kpiQuarterPlanId && entry.quarterPlan?.kpiQuarterPlanId) {
+        return (
+          entry.quarterPlan.kpiQuarterPlanId ===
+          activeQuarterPlan.kpiQuarterPlanId
+        );
+      }
+      if (entry.quarterPlan?.quarterNumber != null) {
+        return entry.quarterPlan.quarterNumber === currentQuarterNumber;
+      }
+      if (entry.entryDate) {
+        const d = new Date(entry.entryDate);
+        if (!Number.isNaN(d.getTime())) {
+          const m = d.getMonth();
+          const q = m >= 6 ? Math.floor((m - 6) / 3) + 1 : Math.floor(m / 3) + 3;
+          return q === currentQuarterNumber;
+        }
+      }
+      return false;
+    });
+  }, [
+    approvedEntriesData,
+    linkedKpiId,
+    editingEntry?.id,
+    activeQuarterPlan?.kpiQuarterPlanId,
+    currentQuarterNumber,
+  ]);
+
   // Live Annual Target
   const liveAnnualTarget = useMemo(() => {
     if (!selectedKpi) return 0;
     if (selectedKpi.targetValue != null && Number(selectedKpi.targetValue) > 0) {
       return Number(selectedKpi.targetValue);
     }
+    const isRate =
+      selectedKpi.unitType === "PERCENT" ||
+      selectedKpi.unitType === "RATIO" ||
+      selectedKpi.measurementUnit?.toLowerCase() === "percentage";
+    const isAvg =
+      selectedKpi.quarterlyAggregationMethod === "AVERAGE" ||
+      (!selectedKpi.quarterlyAggregationMethod && isRate);
     if (selectedKpi.quarterPlans && selectedKpi.quarterPlans.length > 0) {
-      const sum = selectedKpi.quarterPlans.reduce((acc: number, q: any) => {
+      const applicable = selectedKpi.quarterPlans.filter(
+        (q: any) => q.isApplicable !== false,
+      );
+      const source = applicable.length > 0 ? applicable : selectedKpi.quarterPlans;
+      const sum = source.reduce((acc: number, q: any) => {
         return acc + (Number(q.effectiveTarget) || 0);
       }, 0);
-      if (sum > 0) return sum;
+      if (sum > 0) return isAvg ? sum / source.length : sum;
     }
-    return liveQuarterTarget * 4;
+    return isAvg ? liveQuarterTarget : liveQuarterTarget * 4;
   }, [selectedKpi, liveQuarterTarget]);
 
-  // Delivered prior to this entry for current quarter
-  const deliveredPriorQuarter = useMemo(() => {
-    if (!selectedKpi) return 0;
-    const qResult = (selectedKpi as any)?.quarterResults?.find(
-      (r: any) => r.quarterPlanId === activeQuarterPlan?.kpiQuarterPlanId,
-    );
-    if (qResult?.finalActual != null) {
-      const val = Number(qResult.finalActual);
-      if (!isNaN(val)) return val;
-    }
-    return 0;
-  }, [selectedKpi, activeQuarterPlan]);
-
-  // Delivered prior to this entry for annual
-  const deliveredPriorAnnual = useMemo(() => {
-    if (!selectedKpi) return 0;
-    if ((selectedKpi as any)?.quarterResults?.length) {
-      const sum = (selectedKpi as any).quarterResults.reduce(
-        (acc: number, r: any) => acc + (Number(r.finalActual) || 0),
-        0,
-      );
-      if (sum > 0) return sum;
-    }
-    if ((selectedKpi as any)?.latestUpdate?.achievedValue != null) {
-      const val = Number((selectedKpi as any).latestUpdate.achievedValue);
-      if (!isNaN(val)) return val;
-    }
-    return deliveredPriorQuarter;
-  }, [selectedKpi, deliveredPriorQuarter]);
-
-  // Live entered achieved value from any active input mode
-  const liveEnteredValue = useMemo(() => {
+  // Live entered achieved value (null when input is empty so rate averages stay at baseline)
+  const liveEnteredValue = useMemo<number | null>(() => {
     if (isFormulaKpi) {
       if (formulaRatioPreview?.calculatedRate != null) {
         return formulaRatioPreview.calculatedRate;
       }
+      return null;
     }
     if (isBasisDrivenKpi) {
       if (resultPreview.rateExact) {
         const parsed = parseFloat(resultPreview.rateExact);
         if (!isNaN(parsed)) return parsed;
       }
-      if (kpiActualNumeratorExact) {
+      if (kpiActualNumeratorExact.trim() !== "") {
         const parsed = parseFloat(kpiActualNumeratorExact);
         if (!isNaN(parsed)) return parsed;
       }
+      return null;
     }
-    if (kpiAchievedValue) {
+    if (kpiAchievedValue.trim() !== "") {
       const parsed = parseFloat(kpiAchievedValue);
       if (!isNaN(parsed)) return parsed;
     }
-    if (kpiActualNumeratorExact) {
+    if (kpiActualNumeratorExact.trim() !== "") {
       const parsed = parseFloat(kpiActualNumeratorExact);
       if (!isNaN(parsed)) return parsed;
     }
-    return 0;
+    return null;
   }, [
     isFormulaKpi,
     formulaRatioPreview,
@@ -584,6 +627,44 @@ export function LogbookEntryDialog({
     resultPreview,
     kpiActualNumeratorExact,
     kpiAchievedValue,
+  ]);
+
+  const liveImpact = useMemo(() => {
+    const parsedNumerator =
+      kpiActualNumeratorExact.trim() !== ""
+        ? parseFloat(kpiActualNumeratorExact)
+        : NaN;
+    const parsedBasis =
+      resolvedBasisExact != null && resolvedBasisExact !== ""
+        ? parseFloat(resolvedBasisExact)
+        : NaN;
+    return computeLiveKpiImpact({
+      kpi: selectedKpi as any,
+      activeQuarterPlan,
+      quarterNumber: currentQuarterNumber,
+      quarterTarget: liveQuarterTarget,
+      annualTarget: liveAnnualTarget,
+      approvedQuarterEntries,
+      enteredValue: liveEnteredValue,
+      enteredNumerator: Number.isFinite(parsedNumerator) ? parsedNumerator : null,
+      isBasisDriven: isBasisDrivenKpi,
+      isFormulaKpi,
+      resolvedBasis: Number.isFinite(parsedBasis) ? parsedBasis : null,
+      isRateInputMode: kpiResultInputMode === "RATE_AND_BASIS",
+    });
+  }, [
+    selectedKpi,
+    activeQuarterPlan,
+    currentQuarterNumber,
+    liveQuarterTarget,
+    liveAnnualTarget,
+    approvedQuarterEntries,
+    liveEnteredValue,
+    kpiActualNumeratorExact,
+    resolvedBasisExact,
+    isBasisDrivenKpi,
+    isFormulaKpi,
+    kpiResultInputMode,
   ]);
 
   const [dateOpen, setDateOpen] = useState(false);
@@ -1150,9 +1231,7 @@ export function LogbookEntryDialog({
                   quarterNumber={currentQuarterNumber}
                   quarterTarget={liveQuarterTarget}
                   annualTarget={liveAnnualTarget}
-                  deliveredPriorQuarter={deliveredPriorQuarter}
-                  deliveredPriorAnnual={deliveredPriorAnnual}
-                  enteredValue={liveEnteredValue}
+                  impact={liveImpact}
                   unitType={selectedKpi.unitType}
                   measurementUnit={selectedKpi.measurementUnit}
                 />

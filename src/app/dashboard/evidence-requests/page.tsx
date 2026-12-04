@@ -6,6 +6,7 @@ import { CheckCircle2, FileCheck2, Loader2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { GET_EVIDENCE_APPROVAL_INBOX } from "@/lib/graphql/queries/logbook";
 import { REVIEW_LOGBOOK_EVIDENCE } from "@/lib/graphql/mutations/logbook";
+import { invalidateLogbookScorecardCaches } from "@/lib/graphql/cache-invalidation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,7 +34,12 @@ interface EvidenceRequest {
     entryDate: string;
     activityDescription: string;
     decisionsMade?: string | null;
-    linkedKpi?: { name: string } | null;
+    linkedKpi?: {
+      name: string;
+      kpiMode?: string | null;
+      isSupervisoryMode?: boolean | null;
+      managerRetentionPercent?: number | null;
+    } | null;
     owner: { fullName: string; email: string; title?: string | null };
   };
 }
@@ -50,6 +56,14 @@ export default function EvidenceRequestsPage() {
   );
   const [reviewEvidence, { loading: reviewing }] = useMutation(
     REVIEW_LOGBOOK_EVIDENCE,
+    {
+      refetchQueries: ["GetLogbookEntries", "GetLogbookPendingBadge"],
+      update: (cache, { data }) => {
+        if (data?.reviewLogbookEvidence) {
+          invalidateLogbookScorecardCaches(cache);
+        }
+      },
+    },
   );
 
   const requests = (data?.evidenceApprovalInbox?.items || []) as EvidenceRequest[];

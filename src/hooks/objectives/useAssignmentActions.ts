@@ -125,7 +125,7 @@ export function useAssignmentActions({
         );
         if (kpiRecipients.length === 0) continue;
         const retention =
-          sourceKpi.kpiMode === "HYBRID"
+          sourceKpi.kpiMode === "HYBRID" && !sourceKpi.isSupervisoryMode
             ? Number(sourceKpi.managerRetentionPercent || 0)
             : 0;
         const cascadeBasis =
@@ -230,7 +230,7 @@ export function useAssignmentActions({
         if (parentQuarterTargets.length !== 4) continue;
 
         const cascadePercent =
-          sourceKpi.kpiMode === "HYBRID"
+          sourceKpi.kpiMode === "HYBRID" && !sourceKpi.isSupervisoryMode
             ? 100 - Number(sourceKpi.managerRetentionPercent || 0)
             : 100;
         const quarterAllocations = allocateBasisQuarters(

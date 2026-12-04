@@ -100,6 +100,7 @@ export const KPI_FORMULA_QUARTER_PLAN_FIELDS = gql`
       quarterNumber
       timeline
       originalTarget
+      isApplicable
       status
     }
   }

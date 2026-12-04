@@ -410,6 +410,22 @@ export default function KpiAssignmentDialog({
     }
   };
 
+  const effectiveKpiType = (
+    (resolvedKpi as { assigneeType?: string | null })?.assigneeType ||
+    resolvedKpi?.objective?.assigneeType ||
+    (resolvedKpi?.objective as { type?: string | null; level?: string | null } | undefined)?.type ||
+    resolvedKpi?.objective?.level ||
+    ""
+  ).toUpperCase();
+  const isEmployeeOrPersonnel =
+    user?.role === "NORMAL" ||
+    effectiveKpiType === "PERSONNEL" ||
+    effectiveKpiType === "EMPLOYEE";
+
+  if (controlledOpen === undefined && isEmployeeOrPersonnel) {
+    return null;
+  }
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

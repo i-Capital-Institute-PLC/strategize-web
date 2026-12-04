@@ -483,9 +483,7 @@ export default function CeoMonthlyPerformanceReportView() {
                     const isEven = idx % 2 === 0;
                     const isPercentage =
                       item.unitType === "PERCENT" ||
-                      item.unitType === "RATIO" ||
-                      item.kpiName.toLowerCase().includes("%") ||
-                      item.kpiName.toLowerCase().includes("rate");
+                      (!item.unitType && item.kpiName.toLowerCase().includes("%"));
 
                     return (
                       <TableRow

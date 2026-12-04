@@ -28,6 +28,7 @@ export const CREATE_KPI = gql`
       order
       kpiMode
       managerRetentionPercent
+      isSupervisoryMode
       aggregationMethod
       weightingBasisKpiId
       aggregationWeightSource
@@ -62,6 +63,7 @@ export const CREATE_KPI = gql`
       targets {
         timeline
         target
+        isApplicable
       }
     }
   }
@@ -90,6 +92,7 @@ export const UPDATE_KPI = gql`
       order
       kpiMode
       managerRetentionPercent
+      isSupervisoryMode
       aggregationMethod
       weightingBasisKpiId
       aggregationWeightSource
@@ -120,6 +123,7 @@ export const UPDATE_KPI = gql`
       targets {
         timeline
         target
+        isApplicable
       }
     }
   }

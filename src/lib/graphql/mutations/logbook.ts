@@ -18,6 +18,9 @@ export const CREATE_LOGBOOK_ENTRY = gql`
         kpiId
         name
         calculationType
+        kpiMode
+        isSupervisoryMode
+        managerRetentionPercent
       }
       quarterPlan {
         kpiQuarterPlanId
@@ -82,6 +85,9 @@ export const UPDATE_LOGBOOK_ENTRY = gql`
         kpiId
         name
         calculationType
+        kpiMode
+        isSupervisoryMode
+        managerRetentionPercent
       }
       quarterPlan {
         kpiQuarterPlanId

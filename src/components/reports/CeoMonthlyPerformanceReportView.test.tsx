@@ -29,6 +29,22 @@ const mockReportData = {
         closingDeviation: 1,
         achievementPercentage: 101.11,
       },
+      {
+        kpiId: "kpi-ratio-1",
+        kpiName: "Qualified Pipeline Coverage Ratio",
+        strategicObjective: "Pipeline",
+        assigneeType: "DIVISION",
+        unitName: "i-Capital Investment Partner",
+        unitType: "RATIO",
+        annualTarget: 0.33,
+        quarterBasePlan: 0.33,
+        monthlyTarget: 0.33,
+        previousMonthDeviation: 0,
+        currentMonthActual: 0.16,
+        adjustedAchievement: 0.33,
+        closingDeviation: -0.17,
+        achievementPercentage: 49.17,
+      },
     ],
   },
 };
@@ -92,5 +108,20 @@ describe("CeoMonthlyPerformanceReportView", () => {
     expect(screen.getByText("2. Performance Summary")).toBeDefined();
     expect(screen.getByText("Export Executive PDF Slide")).toBeDefined();
     expect(screen.getByText("AI Solution Delivery Rate")).toBeDefined();
+  });
+
+  it("formats RATIO values without percent signs while keeping Achievement (%) formatted as percentage", () => {
+    (useAuthStore as any).mockImplementation((selector: any) =>
+      selector({ user: { role: "CEO", fullName: "Dr. Gemechu Waktola" } }),
+    );
+
+    render(<CeoMonthlyPerformanceReportView />);
+
+    expect(screen.getByText("Qualified Pipeline Coverage Ratio")).toBeDefined();
+    expect(screen.getAllByText("0.33").length).toBeGreaterThan(0);
+    expect(screen.getByText("0.16")).toBeDefined();
+    expect(screen.queryByText("0.33%")).toBeNull();
+    expect(screen.queryByText("0.16%")).toBeNull();
+    expect(screen.getByText("49.2%")).toBeDefined();
   });
 });

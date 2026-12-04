@@ -123,6 +123,9 @@ type LogbookReviewEntry = {
     kpiId: string;
     name?: string | null;
     calculationType?: LogbookKpiCalculationType | null;
+    kpiMode?: string | null;
+    isSupervisoryMode?: boolean | null;
+    managerRetentionPercent?: number | null;
     targetValue?: number | null;
     unitType?: string | null;
     measurementUnit?: string | null;

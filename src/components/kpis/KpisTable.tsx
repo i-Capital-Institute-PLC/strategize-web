@@ -105,6 +105,18 @@ export default function KpisTable({
   const isOffboarded = user?.status === "DISABLED";
   const isReadOnlyExecutive =
     readOnly || user?.role === "CEO" || user?.role === "DCEO";
+  const canAssignKpiRow = (kpiItem: Kpi) => {
+    if (isOffboarded || isReadOnlyExecutive) return false;
+    if (user?.role === "NORMAL") return false;
+    const effectiveType = (
+      kpiItem.assigneeType ||
+      kpiItem.objective?.assigneeType ||
+      kpiItem.objective?.type ||
+      kpiItem.objective?.level ||
+      ""
+    ).toUpperCase();
+    return effectiveType !== "PERSONNEL" && effectiveType !== "EMPLOYEE";
+  };
   const { deleteKpi, loading: mutLoading } = useKpiMutations();
   const selectedPeriod = useSelectedStrategicPeriod();
 
@@ -309,7 +321,11 @@ export default function KpisTable({
 
                   <TableCell>
                     <div className="flex flex-col gap-1">
-                      <KpiModeBadge mode={kpi.kpiMode as any} size="sm" />
+                      <KpiModeBadge
+                        mode={kpi.kpiMode as any}
+                        isSupervisoryMode={kpi.isSupervisoryMode}
+                        size="sm"
+                      />
                       {kpi.kpiMode === "HYBRID" && kpi.managerRetentionPercent && (
                         <span className="text-xs text-purple-600 dark:text-purple-400">
                           {kpi.managerRetentionPercent}% mgr / {100 - kpi.managerRetentionPercent}% team
@@ -392,17 +408,19 @@ export default function KpisTable({
                             >
                               <Pencil className="mr-2 h-4 w-4" /> Edit
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={(e) => {
-                                if (isOffboarded) return;
-                                e.stopPropagation();
-                                setAssignKpi(kpi);
-                              }}
-                              disabled={isOffboarded || !selectedPeriod || (kpi as any).kpiMode === "DIRECT"}
-                            >
-                              <UserPlus className="mr-2 h-4 w-4" />
-                              {(kpi as any).kpiMode === "DIRECT" ? "Assign (DIRECT mode)" : "Assign"}
-                            </DropdownMenuItem>
+                            {canAssignKpiRow(kpi) && (
+                              <DropdownMenuItem
+                                onClick={(e) => {
+                                  if (isOffboarded) return;
+                                  e.stopPropagation();
+                                  setAssignKpi(kpi);
+                                }}
+                                disabled={isOffboarded || !selectedPeriod || (kpi as any).kpiMode === "DIRECT"}
+                              >
+                                <UserPlus className="mr-2 h-4 w-4" />
+                                {(kpi as any).kpiMode === "DIRECT" ? "Assign (DIRECT mode)" : "Assign"}
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               disabled={isOffboarded}
                               className="text-red-600"
@@ -487,16 +505,18 @@ export default function KpisTable({
                         >
                           <Pencil className="mr-2 h-4 w-4" /> Edit
                         </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={(e) => {
-                            if (isOffboarded) return;
-                            e.stopPropagation();
-                            setAssignKpi(kpi);
-                          }}
-                          disabled={isOffboarded || !selectedPeriod || (kpi as any).kpiMode === "DIRECT"}
-                        >
-                          <UserPlus className="mr-2 h-4 w-4" /> Assign
-                        </DropdownMenuItem>
+                        {canAssignKpiRow(kpi) && (
+                          <DropdownMenuItem
+                            onClick={(e) => {
+                              if (isOffboarded) return;
+                              e.stopPropagation();
+                              setAssignKpi(kpi);
+                            }}
+                            disabled={isOffboarded || !selectedPeriod || (kpi as any).kpiMode === "DIRECT"}
+                          >
+                            <UserPlus className="mr-2 h-4 w-4" /> Assign
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           disabled={isOffboarded}
                           className="text-red-600"
@@ -515,7 +535,11 @@ export default function KpisTable({
               </DataTableCardHeader>
               <DataTableCardMeta>
                 <DataTableCardMetaRow label="Mode">
-                  <KpiModeBadge mode={kpi.kpiMode as any} size="sm" />
+                  <KpiModeBadge
+                    mode={kpi.kpiMode as any}
+                    isSupervisoryMode={kpi.isSupervisoryMode}
+                    size="sm"
+                  />
                 </DataTableCardMetaRow>
                 <DataTableCardMetaRow label="Objective">
                   {kpi.objective?.title ?? "—"}

@@ -27,6 +27,10 @@ export const GET_EMPLOYEE_PERFORMANCE = gql`
         departments {
           departmentId
           name
+          division {
+            divisionId
+            name
+          }
         }
       }
       strategicPeriodId
@@ -37,6 +41,12 @@ export const GET_EMPLOYEE_PERFORMANCE = gql`
       isProvisional
       overallPercentage
       rating
+      hasAssignedKpis
+      hasLoggedKpis
+      isAnnualPeriod
+      elapsedQuartersCount
+      totalQuartersCount
+      dueQuarterPacePercentage
       breakdown {
         kpiScore {
           rawScore
@@ -117,6 +127,78 @@ export const GET_TEAM_PERFORMANCE = gql`
         isProvisional
         overallPercentage
         rating
+        hasAssignedKpis
+        hasLoggedKpis
+        isAnnualPeriod
+        elapsedQuartersCount
+        totalQuartersCount
+        dueQuarterPacePercentage
+        breakdown {
+          kpiScore {
+            rawScore
+            maxScore
+            percentageAchieved
+            weight
+            weightedScore
+            source
+            isAvailable
+            status
+            scope
+            lastUpdated
+          }
+          competencyScore {
+            rawScore
+            maxScore
+            percentageAchieved
+            weight
+            weightedScore
+            source
+            isAvailable
+            status
+            lastUpdated
+          }
+          activityScore {
+            rawScore
+            maxScore
+            percentageAchieved
+            weight
+            weightedScore
+            source
+            isAvailable
+            status
+            lastUpdated
+          }
+        }
+        calculatedAt
+      }
+      leadershipResults {
+        employeeId
+        employee {
+          employeeId
+          fullName
+          email
+          title
+          status
+          picture
+          departments {
+            departmentId
+            name
+          }
+        }
+        strategicPeriodId
+        totalScore
+        maxPossibleScore
+        configuredMaxPossibleScore
+        componentCoverage
+        isProvisional
+        overallPercentage
+        rating
+        hasAssignedKpis
+        hasLoggedKpis
+        isAnnualPeriod
+        elapsedQuartersCount
+        totalQuartersCount
+        dueQuarterPacePercentage
         breakdown {
           kpiScore {
             rawScore
@@ -156,6 +238,12 @@ export const GET_TEAM_PERFORMANCE = gql`
         calculatedAt
       }
       averageScore
+      loggedEmployeesCount
+      loggedAverageScore
+      periodName
+      periodType
+      elapsedQuartersCount
+      totalQuartersCount
       medianScore
       highestScore
       lowestScore
@@ -217,6 +305,35 @@ export const GET_PERFORMANCE_WEIGHT_CONFIG = gql`
       }
       createdAt
       updatedAt
+    }
+  }
+`;
+
+export const GET_TEAM_PERFORMANCE_TRENDS = gql`
+  query GetTeamPerformanceTrends(
+    $organizationId: ID!
+    $departmentId: ID
+    $divisionId: ID
+    $includeInactive: Boolean
+  ) {
+    teamPerformanceTrends: unifiedTeamPerformanceTrends(
+      filters: {
+        organizationId: $organizationId
+        departmentId: $departmentId
+        divisionId: $divisionId
+        includeInactive: $includeInactive
+      }
+    ) {
+      strategicPeriodId
+      periodName
+      periodType
+      startDate
+      endDate
+      averageScore
+      kpiAverage
+      competencyAverage
+      activityAverage
+      sampleCount
     }
   }
 `;

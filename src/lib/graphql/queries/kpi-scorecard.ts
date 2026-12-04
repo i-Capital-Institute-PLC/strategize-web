@@ -31,6 +31,7 @@ export const GET_REALTIME_INDIVIDUAL_SCORECARD = gql`
           description
           kpiMode
           managerRetentionPercent
+          isSupervisoryMode
           quarterPlans {
             kpiQuarterPlanId
             quarterNumber
@@ -39,6 +40,7 @@ export const GET_REALTIME_INDIVIDUAL_SCORECARD = gql`
             effectiveTarget
           directBasisTarget
             status
+            isApplicable
           }
           quarterResults {
             kpiQuarterResultId
@@ -98,6 +100,7 @@ const REALTIME_HIERARCHICAL_SCORECARD_FIELDS = gql`
         description
         kpiMode
         managerRetentionPercent
+        isSupervisoryMode
         quarterPlans {
           kpiQuarterPlanId
           quarterNumber
@@ -106,6 +109,7 @@ const REALTIME_HIERARCHICAL_SCORECARD_FIELDS = gql`
           effectiveTarget
           directBasisTarget
           status
+          isApplicable
         }
         quarterResults {
           kpiQuarterResultId
@@ -270,6 +274,7 @@ export const GET_TOTAL_SCORECARD_SCORE = gql`
           description
           kpiMode
           managerRetentionPercent
+          isSupervisoryMode
           quarterPlans {
             kpiQuarterPlanId
             quarterNumber
@@ -278,6 +283,7 @@ export const GET_TOTAL_SCORECARD_SCORE = gql`
             effectiveTarget
           directBasisTarget
             status
+            isApplicable
           }
           quarterResults {
             kpiQuarterResultId
@@ -334,6 +340,7 @@ export const GET_KPI_SCORES_BY_ENTITY = gql`
         measurementUnit
         kpiMode
         managerRetentionPercent
+        isSupervisoryMode
         quarterPlans {
           kpiQuarterPlanId
           quarterNumber
@@ -342,6 +349,7 @@ export const GET_KPI_SCORES_BY_ENTITY = gql`
           effectiveTarget
           directBasisTarget
           status
+          isApplicable
         }
         quarterResults {
           kpiQuarterResultId

@@ -92,5 +92,56 @@ describe("validateQuarterlyBreakdown", () => {
     expect(result.currentSum).toBe(70);
     expect(result.message).toContain("Average (70 %) is below Target (100 %)");
   });
+
+  it("excludes Not Applicable quarters from average and sum validation", () => {
+    const pctKpi: Partial<Kpi> = {
+      kpiId: "kpi-pct-na",
+      unitType: "PERCENT",
+      targets: [{ timeline: "2026", target: 90 }],
+    };
+
+    const pctResult = validateQuarterlyBreakdown(
+      "2026",
+      {
+        "2026": {
+          q1: "0",
+          q2: "90",
+          q3: "90",
+          q4: "90",
+          notApplicable: { q1: true },
+        },
+      },
+      pctKpi as Kpi,
+      null,
+    );
+
+    expect(pctResult.isValid).toBe(true);
+    expect(pctResult.currentSum).toBe(90);
+
+    const countKpi: Partial<Kpi> = {
+      kpiId: "kpi-count-na",
+      name: "New features developed",
+      unitType: "COUNT",
+      targets: [{ timeline: "2026", target: 5 }],
+    };
+
+    const countResult = validateQuarterlyBreakdown(
+      "2026",
+      {
+        "2026": {
+          q1: "0",
+          q2: "2",
+          q3: "2",
+          q4: "1",
+          notApplicable: { q1: true },
+        },
+      },
+      countKpi as Kpi,
+      null,
+    );
+
+    expect(countResult.isValid).toBe(true);
+    expect(countResult.currentSum).toBe(5);
+  });
 });
 

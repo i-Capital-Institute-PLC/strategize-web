@@ -80,6 +80,7 @@ export interface KpiCascadeQuota {
   isDirectBasis: boolean;
   isAdditive: boolean;
   isHybrid: boolean;
+  isSupervisoryMode: boolean;
   managerRetentionPercent: number;
   fullParentTarget: number;
   managerTarget: number;
@@ -124,20 +125,28 @@ export function computeKpiCascadeQuota(params: {
   const isDirectBasis = assignmentStrategy === "DIRECT_BASIS_RATE";
   const isAdditive = assignmentStrategy === "ADDITIVE_SUM";
   const isHybrid = (kpi.kpiMode || "AGGREGATED") === "HYBRID";
+  const isSupervisoryMode = isHybrid && Boolean(kpi.isSupervisoryMode);
   const managerRetentionPercent = Number(kpi.managerRetentionPercent || 0);
-  const cascadePercent = isHybrid
-    ? Math.max(0, 100 - managerRetentionPercent)
-    : 100;
+  const cascadePercent =
+    isHybrid && !isSupervisoryMode
+      ? Math.max(0, 100 - managerRetentionPercent)
+      : 100;
 
   const resolvedTarget = resolveAnnualKpiTarget(kpi);
   const fullParentTarget = resolvedTarget;
-  const split = isHybrid ? hybridTargets(fullParentTarget, managerRetentionPercent, kpi) : null;
+  const split = isHybrid
+    ? hybridTargets(fullParentTarget, managerRetentionPercent, kpi)
+    : null;
   const managerTarget = split?.managerTarget ?? 0;
-  const cascadeTarget = split && isAdditive ? split.teamTarget : fullParentTarget;
+  const cascadeTarget =
+    isSupervisoryMode || !(split && isAdditive)
+      ? fullParentTarget
+      : split.teamTarget;
 
-  const cascadeBasisString = isHybrid
-    ? multiplyBasisByPercent(kpi.directBasisValue || "0", cascadePercent) || "0"
-    : kpi.directBasisValue || "0";
+  const cascadeBasisString =
+    isHybrid && !isSupervisoryMode
+      ? multiplyBasisByPercent(kpi.directBasisValue || "0", cascadePercent) || "0"
+      : kpi.directBasisValue || "0";
   const cascadeBasis = Number(cascadeBasisString);
 
   const precision = isShareablePercentageTarget(kpi) ? 10000 : 100;
@@ -216,6 +225,7 @@ export function computeKpiCascadeQuota(params: {
     isDirectBasis,
     isAdditive,
     isHybrid,
+    isSupervisoryMode,
     managerRetentionPercent,
     fullParentTarget,
     managerTarget,

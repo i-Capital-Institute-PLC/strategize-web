@@ -133,36 +133,53 @@ export function QuarterlyBreakdown({
                             kpi.unitType === "RATIO"
                           : weightType === "PERCENT" || weightType === "RATIO";
 
-                        const targetToDistribute = isPercent
-                          ? validation.assignedTarget!
-                          : validation.assignedTarget!;
+                        const targetToDistribute = validation.assignedTarget!;
+                        const quarterKeys = ["q1", "q2", "q3", "q4"] as const;
+                        const applicableKeys = quarterKeys.filter(
+                          (qKey) => !quarters.notApplicable?.[qKey],
+                        );
+                        if (applicableKeys.length === 0) return;
 
-                        let q1, q2, q3, q4;
+                        const nextValues: Record<
+                          "q1" | "q2" | "q3" | "q4",
+                          string
+                        > = {
+                          q1: "0",
+                          q2: "0",
+                          q3: "0",
+                          q4: "0",
+                        };
+
                         if (isPercent) {
                           const v = (
                             Math.round(targetToDistribute * 100) / 100
                           ).toString();
-                          q1 = q2 = q3 = q4 = v;
+                          applicableKeys.forEach((qKey) => {
+                            nextValues[qKey] = v;
+                          });
                         } else {
-                          const quarterlyValue =
-                            Math.round((targetToDistribute / 4) * 100) / 100;
-                          const q1q2q3Total = quarterlyValue * 3;
-                          const q4Value =
+                          const base =
                             Math.round(
-                              (targetToDistribute - q1q2q3Total) * 100,
+                              (targetToDistribute / applicableKeys.length) *
+                                100,
                             ) / 100;
-                          q1 = q2 = q3 = quarterlyValue.toString();
-                          q4 = q4Value.toString();
+                          const headTotal = base * (applicableKeys.length - 1);
+                          const tail =
+                            Math.round((targetToDistribute - headTotal) * 100) /
+                            100;
+                          applicableKeys.forEach((qKey, idx) => {
+                            nextValues[qKey] =
+                              idx === applicableKeys.length - 1
+                                ? tail.toString()
+                                : base.toString();
+                          });
                         }
 
                         onYearlyQuartersChange((prev) => ({
                           ...prev,
                           [year]: {
                             ...prev[year],
-                            q1,
-                            q2,
-                            q3,
-                            q4,
+                            ...nextValues,
                           },
                         }));
                       }}
@@ -230,7 +247,7 @@ export function QuarterlyBreakdown({
             )}
 
             {/* Quarter Inputs */}
-            <div className="grid grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {(["q1", "q2", "q3", "q4"] as const).map((quarter, index) => {
                 const plan = kpi?.quarterPlans?.find(
                   (candidate) => candidate.quarterNumber === index + 1,
@@ -238,35 +255,54 @@ export function QuarterlyBreakdown({
                 const planLocked = plan
                   ? LOCKED_PLAN_STATUSES.includes(plan.status)
                   : false;
+                const isNotApplicable = Boolean(
+                  quarters.notApplicable?.[quarter],
+                );
+                const applicableQuarterCount = (
+                  ["q1", "q2", "q3", "q4"] as const
+                ).filter((qKey) => !quarters.notApplicable?.[qKey]).length;
+                const cannotUncheckLastApplicable =
+                  !isNotApplicable && applicableQuarterCount <= 1;
 
                 return (
-                  <div key={quarter}>
-                    <div className="mb-1 flex items-center justify-between gap-2">
+                  <div key={quarter} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
                       <Label>Q{index + 1}</Label>
-                      {plan && (
-                        <Badge
-                          variant="outline"
-                          className={
-                            plan.status === "APPROVED" ||
-                            plan.status === "LOCKED"
-                              ? "border-green-200 bg-green-50 text-green-700"
-                              : plan.status === "REJECTED"
-                                ? "border-red-200 bg-red-50 text-red-700"
-                                : plan.status === "PENDING"
-                                  ? "border-amber-200 bg-amber-50 text-amber-700"
-                                  : "border-slate-200 bg-slate-50 text-slate-700"
-                          }
-                        >
-                          {plan.status}
-                        </Badge>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {isNotApplicable && (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-200 bg-amber-50 text-amber-800 text-[10px]"
+                          >
+                            Not due
+                          </Badge>
+                        )}
+                        {plan && (
+                          <Badge
+                            variant="outline"
+                            className={
+                              plan.status === "APPROVED" ||
+                              plan.status === "LOCKED"
+                                ? "border-green-200 bg-green-50 text-green-700"
+                                : plan.status === "REJECTED"
+                                  ? "border-red-200 bg-red-50 text-red-700"
+                                  : plan.status === "PENDING"
+                                    ? "border-amber-200 bg-amber-50 text-amber-700"
+                                    : "border-slate-200 bg-slate-50 text-slate-700"
+                            }
+                          >
+                            {plan.status}
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                     <FormattedNumberInput
                       step="any"
                       min="0"
-                      value={quarters[quarter]}
+                      value={isNotApplicable ? "0" : quarters[quarter]}
                       currency={isCurrency}
                       onValueChange={(value) => {
+                        if (isNotApplicable) return;
                         onYearlyQuartersChange((prev) => ({
                           ...prev,
                           [year]: {
@@ -275,14 +311,65 @@ export function QuarterlyBreakdown({
                           },
                         }));
                       }}
-                      placeholder={isCurrency ? "283,654,789" : "0"}
-                      disabled={!canEditTargets || planLocked}
+                      placeholder={
+                        isNotApplicable
+                          ? "Not applicable"
+                          : isCurrency
+                            ? "283,654,789"
+                            : "0"
+                      }
+                      disabled={!canEditTargets || planLocked || isNotApplicable}
                       className={
-                        validation.isValid
-                          ? ""
-                          : "border-red-300 focus:border-red-500"
+                        isNotApplicable
+                          ? "bg-slate-50 text-slate-400"
+                          : validation.isValid
+                            ? ""
+                            : "border-red-300 focus:border-red-500"
                       }
                     />
+                    <label
+                      className={`flex items-center gap-1.5 text-xs select-none ${
+                        !canEditTargets ||
+                        planLocked ||
+                        cannotUncheckLastApplicable
+                          ? "text-gray-400 cursor-not-allowed"
+                          : "text-gray-600 cursor-pointer"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                        checked={isNotApplicable}
+                        disabled={
+                          !canEditTargets ||
+                          planLocked ||
+                          cannotUncheckLastApplicable
+                        }
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          onYearlyQuartersChange((prev) => {
+                            const current = prev[year] ?? {
+                              q1: "0",
+                              q2: "0",
+                              q3: "0",
+                              q4: "0",
+                            };
+                            return {
+                              ...prev,
+                              [year]: {
+                                ...current,
+                                [quarter]: checked ? "0" : current[quarter],
+                                notApplicable: {
+                                  ...(current.notApplicable ?? {}),
+                                  [quarter]: checked,
+                                },
+                              },
+                            };
+                          });
+                        }}
+                      />
+                      <span>Not Applicable</span>
+                    </label>
                   </div>
                 );
               })}

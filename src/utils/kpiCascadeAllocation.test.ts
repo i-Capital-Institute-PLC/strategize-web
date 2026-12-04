@@ -133,3 +133,44 @@ it("recognizes existing percentage KPIs explicitly configured to sum percentage 
   });
   expect(quota).toMatchObject({ managerTarget: 6, cascadeTarget: 14, isAdditive: true });
 });
+
+it("gives 100% of count target and full direct basis denominator in Supervisory mode", () => {
+  const supervisoryCount = computeKpiCascadeQuota({
+    kpi: {
+      ...parentKpi,
+      unitType: "COUNT",
+      kpiMode: "HYBRID",
+      isSupervisoryMode: true,
+      managerRetentionPercent: 10,
+      targetValue: 20,
+    } as Kpi,
+  });
+  expect(supervisoryCount).toMatchObject({
+    isHybrid: true,
+    isSupervisoryMode: true,
+    fullParentTarget: 20,
+    cascadeTarget: 20,
+    managerTarget: 20,
+  });
+
+  const supervisoryBasis = computeKpiCascadeQuota({
+    kpi: {
+      ...parentKpi,
+      unitType: "PERCENT",
+      kpiMode: "HYBRID",
+      isSupervisoryMode: true,
+      managerRetentionPercent: 10,
+      targetValue: 100,
+      calculationBasisSource: "DIRECT_VALUE",
+      directBasisValue: "20",
+      aggregationMethod: "DENOMINATOR_WEIGHTED_AVERAGE",
+    } as Kpi,
+  });
+  expect(supervisoryBasis).toMatchObject({
+    isDirectBasis: true,
+    isSupervisoryMode: true,
+    cascadeTarget: 100,
+    cascadeBasis: 20,
+    cascadeBasisString: "20",
+  });
+});

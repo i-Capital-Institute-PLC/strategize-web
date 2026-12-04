@@ -434,19 +434,23 @@ export const FormulaQuarterPlanningCard = forwardRef<
       throw new Error("This formula KPI has no approved formula definition.");
     }
 
+    const applicableQuarters = QUARTERS.filter(
+      (quarterNumber) => quarterPlanFor(quarterNumber)?.isApplicable !== false,
+    );
+
     if (currentFormula.calculationType === "WEIGHTED_INDEX") {
       const metricComponents = orderedComponents.filter(
         (component) => component.sourceType === "METRIC",
       );
-      const componentValues: FormulaQuarterComponentInput[] = QUARTERS.flatMap(
-        (quarterNumber) =>
+      const componentValues: FormulaQuarterComponentInput[] =
+        applicableQuarters.flatMap((quarterNumber) =>
           metricComponents.map((component) => ({
             quarterNumber,
             formulaComponentId: component.id,
             plannedValue:
               componentInputs[quarterNumber]?.[component.id]?.trim() || null,
           })),
-      );
+        );
       await saveComponentInputs(componentValues);
       return;
     }
@@ -460,7 +464,7 @@ export const FormulaQuarterPlanningCard = forwardRef<
     if (hasExpressionTermPlanning) {
       await saveMetricInputs(
         buildExpressionTermMetricInputs(
-          QUARTERS,
+          applicableQuarters,
           expressionTerms,
           expressionTermInputs,
         ),
@@ -468,8 +472,8 @@ export const FormulaQuarterPlanningCard = forwardRef<
       return;
     }
 
-    const legacyMetricInputs: FormulaQuarterMetricInput[] = QUARTERS.map(
-      (quarterNumber) => ({
+    const legacyMetricInputs: FormulaQuarterMetricInput[] =
+      applicableQuarters.map((quarterNumber) => ({
         quarterNumber,
         ...(numeratorHasMetric
           ? {
@@ -483,8 +487,7 @@ export const FormulaQuarterPlanningCard = forwardRef<
                 inputs[quarterNumber].denominator.trim() || null,
             }
           : {}),
-      }),
-    );
+      }));
     await saveMetricInputs(legacyMetricInputs);
   }, [
     approvedFormula,
@@ -655,7 +658,9 @@ export const FormulaQuarterPlanningCard = forwardRef<
               orderedComponents,
               valueForComponent,
             );
+            const isNotApplicable = quarterPlan?.isApplicable === false;
             const individuallyLocked =
+              isNotApplicable ||
               plan?.reconciliationStatus === "LOCKED" ||
               isLockedStatus(quarterPlan?.status);
 
@@ -667,12 +672,21 @@ export const FormulaQuarterPlanningCard = forwardRef<
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
                   <h5 className="font-semibold text-indigo-950">Q{quarterNumber}</h5>
                   <div className="flex items-center gap-2">
-                    <Badge
-                      variant="outline"
-                      className={statusStyle(plan?.reconciliationStatus)}
-                    >
-                      {plan?.reconciliationStatus ?? "PENDING INPUT"}
-                    </Badge>
+                    {isNotApplicable ? (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-200 bg-amber-50 text-amber-800"
+                      >
+                        Not due
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className={statusStyle(plan?.reconciliationStatus)}
+                      >
+                        {plan?.reconciliationStatus ?? "PENDING INPUT"}
+                      </Badge>
+                    )}
                     {(planningLocked || individuallyLocked) && (
                       <span className="flex items-center gap-1 text-xs text-muted-foreground">
                         <LockKeyhole className="h-3 w-3" /> Locked
@@ -733,7 +747,11 @@ export const FormulaQuarterPlanningCard = forwardRef<
                                       },
                                     }))
                                   }
-                                  disabled={planningLocked || saving}
+                                  disabled={
+                                    planningLocked ||
+                                    individuallyLocked ||
+                                    saving
+                                  }
                                   aria-label={`Q${quarterNumber} ${formulaComponentSourceLabel(component)}`}
                                 />
                               ) : (
@@ -837,7 +855,9 @@ export const FormulaQuarterPlanningCard = forwardRef<
                 termPlan,
               ]),
             );
+            const isNotApplicable = quarterPlan?.isApplicable === false;
             const individuallyLocked =
+              isNotApplicable ||
               plan?.reconciliationStatus === "LOCKED" ||
               isLockedStatus(quarterPlan?.status);
 
@@ -849,12 +869,21 @@ export const FormulaQuarterPlanningCard = forwardRef<
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
                   <h5 className="font-semibold text-indigo-950">Q{quarterNumber}</h5>
                   <div className="flex items-center gap-2">
-                    <Badge
-                      variant="outline"
-                      className={statusStyle(plan?.reconciliationStatus)}
-                    >
-                      {plan?.reconciliationStatus ?? "PENDING INPUT"}
-                    </Badge>
+                    {isNotApplicable ? (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-200 bg-amber-50 text-amber-800"
+                      >
+                        Not due
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className={statusStyle(plan?.reconciliationStatus)}
+                      >
+                        {plan?.reconciliationStatus ?? "PENDING INPUT"}
+                      </Badge>
+                    )}
                     {(planningLocked || individuallyLocked) && (
                       <span className="flex items-center gap-1 text-xs text-muted-foreground">
                         <LockKeyhole className="h-3 w-3" /> Locked
@@ -922,7 +951,11 @@ export const FormulaQuarterPlanningCard = forwardRef<
                                       },
                                     }))
                                   }
-                                  disabled={planningLocked || saving}
+                                  disabled={
+                                    planningLocked ||
+                                    individuallyLocked ||
+                                    saving
+                                  }
                                   aria-label={`Q${quarterNumber} ${term.side.toLowerCase()} term ${term.position} ${termSourceLabel(term)}`}
                                 />
                               ) : (
@@ -1039,7 +1072,9 @@ export const FormulaQuarterPlanningCard = forwardRef<
               {QUARTERS.map((quarterNumber) => {
                 const plan = plansByQuarter.get(quarterNumber);
                 const quarterPlan = quarterPlanFor(quarterNumber);
+                const isNotApplicable = quarterPlan?.isApplicable === false;
                 const individuallyLocked =
+                  isNotApplicable ||
                   plan?.reconciliationStatus === "LOCKED" ||
                   isLockedStatus(quarterPlan?.status);
                 const configuredTarget =
@@ -1068,7 +1103,9 @@ export const FormulaQuarterPlanningCard = forwardRef<
                               },
                             }))
                           }
-                          disabled={planningLocked || saving}
+                          disabled={
+                            planningLocked || individuallyLocked || saving
+                          }
                           aria-label={`Q${quarterNumber} ${numeratorSource?.label}`}
                         />
                       ) : (
@@ -1095,7 +1132,9 @@ export const FormulaQuarterPlanningCard = forwardRef<
                               },
                             }))
                           }
-                          disabled={planningLocked || saving}
+                          disabled={
+                            planningLocked || individuallyLocked || saving
+                          }
                           aria-label={`Q${quarterNumber} ${denominatorSource?.label}`}
                         />
                       ) : (
@@ -1119,12 +1158,21 @@ export const FormulaQuarterPlanningCard = forwardRef<
                       {configuredTarget == null ? "—" : String(configuredTarget)}
                     </td>
                     <td className="rounded-r-md px-2 py-3">
-                      <Badge
-                        variant="outline"
-                        className={statusStyle(plan?.reconciliationStatus)}
-                      >
-                        {plan?.reconciliationStatus ?? "PENDING INPUT"}
-                      </Badge>
+                      {isNotApplicable ? (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-200 bg-amber-50 text-amber-800"
+                        >
+                          Not due
+                        </Badge>
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className={statusStyle(plan?.reconciliationStatus)}
+                        >
+                          {plan?.reconciliationStatus ?? "PENDING INPUT"}
+                        </Badge>
+                      )}
                       {plan?.validationMessage && (
                         <p className="mt-1 max-w-64 text-xs text-red-600">
                           {plan.validationMessage}
@@ -1153,7 +1201,7 @@ export const FormulaQuarterPlanningCard = forwardRef<
               ? "Quarter rates may vary. Their arithmetic average must match the cascaded annual target."
               : approvedFormula.temporalRollupMethod === "SUM"
                 ? "Quarter percentage-point contributions may vary. Their sum must match the cascaded annual target."
-                : "Submission is allowed only when all four quarters reconcile as VALID."}
+                : "Submission is allowed only when all applicable quarters reconcile as VALID."}
         </p>
         <Button
           type="button"

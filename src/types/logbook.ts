@@ -125,9 +125,11 @@ export interface LogbookKpiOption {
   targetValue?: number | null;
   unitType?: string | null;
   measurementUnit?: string | null;
+  quarterlyAggregationMethod?: string | null;
   kpiMode?: string | null;
   assigneeType?: string | null;
   managerRetentionPercent?: number | null;
+  isSupervisoryMode?: boolean | null;
   calculationType?: LogbookKpiCalculationType | null;
   zeroDenominatorPolicy?: "NOT_CALCULABLE" | "ZERO" | "BLOCK" | null;
   calculationBasisSource?: "NONE" | "DIRECT_VALUE" | "LINKED_KPI" | null;
@@ -476,7 +478,11 @@ export interface LogbookApprovalAchievementEntry {
     targetValue?: number | null;
     unitType?: string | null;
     measurementUnit?: string | null;
+    quarterlyAggregationMethod?: string | null;
     calculationType?: LogbookKpiCalculationType | null;
+    kpiMode?: string | null;
+    isSupervisoryMode?: boolean | null;
+    managerRetentionPercent?: number | null;
     numeratorLabel?: string | null;
     denominatorLabel?: string | null;
     basisUnitType?: string | null;
@@ -530,7 +536,11 @@ export interface FrontendLogbookItem {
     targetValue?: number | null;
     unitType?: string | null;
     measurementUnit?: string | null;
+    quarterlyAggregationMethod?: string | null;
     calculationType?: LogbookKpiCalculationType | null;
+    kpiMode?: string | null;
+    isSupervisoryMode?: boolean | null;
+    managerRetentionPercent?: number | null;
     zeroDenominatorPolicy?: "NOT_CALCULABLE" | "ZERO" | "BLOCK" | null;
     calculationBasisSource?: "NONE" | "DIRECT_VALUE" | "LINKED_KPI" | null;
     actualBasisSource?: KpiActualBasisSource | null;

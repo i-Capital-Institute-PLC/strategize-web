@@ -613,22 +613,33 @@ export default function SingleKpiAssignmentDialog({
                   {(() => {
                     const mode = (kpi as any).kpiMode || "AGGREGATED";
                     const retention = (kpi as any).managerRetentionPercent || 0;
+                    const isSupervisory = Boolean((kpi as any).isSupervisoryMode);
                     
                     return (
-                      <Badge 
-                        variant="outline" 
-                        className={
-                          mode === "AGGREGATED" 
-                            ? "bg-blue-100 text-blue-700 border-blue-300 font-semibold"
-                            : mode === "DIRECT"
-                              ? "bg-green-100 text-green-700 border-green-300 font-semibold"
-                              : "bg-purple-100 text-purple-700 border-purple-300 font-semibold"
-                        }
-                      >
-                        {mode === "AGGREGATED" && "📊 Team Results"}
-                        {mode === "DIRECT" && "👤 Personal Work"}
-                        {mode === "HYBRID" && `🔀 Shared (${retention}% Manager)`}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge 
+                          variant="outline" 
+                          className={
+                            mode === "AGGREGATED" 
+                              ? "bg-blue-100 text-blue-700 border-blue-300 font-semibold"
+                              : mode === "DIRECT"
+                                ? "bg-green-100 text-green-700 border-green-300 font-semibold"
+                                : "bg-purple-100 text-purple-700 border-purple-300 font-semibold"
+                          }
+                        >
+                          {mode === "AGGREGATED" && "📊 Team Results"}
+                          {mode === "DIRECT" && "👤 Personal Work"}
+                          {mode === "HYBRID" && `🔀 Shared (${retention}% Manager)`}
+                        </Badge>
+                        {mode === "HYBRID" && isSupervisory && (
+                          <Badge
+                            variant="outline"
+                            className="bg-indigo-100 text-indigo-700 border-indigo-300 font-semibold"
+                          >
+                            Supervisory mode
+                          </Badge>
+                        )}
+                      </div>
                     );
                   })()}
                 </div>
@@ -658,6 +669,7 @@ export default function SingleKpiAssignmentDialog({
                 {(() => {
                   const mode = (kpi as any).kpiMode || "AGGREGATED";
                   const retention = (kpi as any).managerRetentionPercent || 0;
+                  const isSupervisory = Boolean((kpi as any).isSupervisoryMode);
                   
                   if (mode === "HYBRID") {
                     const managerWeight = (parentWeight * retention) / 100;
@@ -668,25 +680,40 @@ export default function SingleKpiAssignmentDialog({
                       <div className="mt-3 p-3 bg-white dark:bg-gray-900 rounded border border-purple-200 dark:border-purple-800">
                         <div className="flex items-center gap-2 mb-2">
                           <span className="text-xs font-semibold text-purple-700 dark:text-purple-300">
-                            🔀 HYBRID MODE SPLIT:
+                            {isSupervisory
+                              ? "🔀 HYBRID SUPERVISORY MODE:"
+                              : "🔀 HYBRID MODE SPLIT:"}
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-3 text-xs">
                           <div className="p-2 bg-purple-50 dark:bg-purple-950/30 rounded">
                             <div className="font-medium text-purple-700 dark:text-purple-300 mb-1">
-                              Manager's Portion ({retention}%)
+                              Manager&apos;s Portion ({retention}%)
                             </div>
                             <div className="text-purple-900 dark:text-purple-100">
-                              Target: <strong>{managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong> |
-                              Weight: <strong>{managerWeight.toFixed(2)}%</strong>
+                              {isSupervisory ? (
+                                <>
+                                  Oversight: <strong>{managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong> |
+                                  Weight: <strong>{managerWeight.toFixed(2)}%</strong>
+                                </>
+                              ) : (
+                                <>
+                                  Target: <strong>{managerTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong> |
+                                  Weight: <strong>{managerWeight.toFixed(2)}%</strong>
+                                </>
+                              )}
                             </div>
                             <div className="text-xs text-purple-600 dark:text-purple-400 mt-1">
-                              ✓ Stays with manager
+                              {isSupervisory
+                                ? `✓ ${retention}% credit on unachieved remainder worked directly`
+                                : "✓ Stays with manager"}
                             </div>
                           </div>
                           <div className="p-2 bg-blue-50 dark:bg-blue-950/30 rounded">
                             <div className="font-medium text-blue-700 dark:text-blue-300 mb-1">
-                              Team's Portion ({100 - retention}%)
+                              {isSupervisory
+                                ? `Full Team Target Pool (100% target · ${100 - retention}% weight)`
+                                : `Team's Portion (${100 - retention}%)`}
                             </div>
                             <div className="text-blue-900 dark:text-blue-100">
                               Target: <strong>{teamTarget.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong> |

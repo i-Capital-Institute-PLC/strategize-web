@@ -170,6 +170,7 @@ export const ASSIGN_OBJECTIVE = gql`
         name
         kpiMode
         managerRetentionPercent
+        isSupervisoryMode
         targetValue
         assignedTargetValue
         unitType

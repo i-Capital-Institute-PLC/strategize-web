@@ -218,7 +218,11 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
 
       <TableCell className="px-6 py-4 text-gray-600 dark:text-gray-400">
         <div className="flex flex-col items-start gap-1">
-          <KpiModeBadge mode={kpi.kpiMode || "AGGREGATED"} size="sm" />
+          <KpiModeBadge
+            mode={kpi.kpiMode || "AGGREGATED"}
+            isSupervisoryMode={kpi.isSupervisoryMode}
+            size="sm"
+          />
           {kpi.kpiMode === "HYBRID" &&
             kpi.managerRetentionPercent !== undefined &&
             kpi.managerRetentionPercent !== null && (

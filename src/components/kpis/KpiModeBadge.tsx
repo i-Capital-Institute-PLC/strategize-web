@@ -9,6 +9,7 @@ export type KpiMode = "AGGREGATED" | "DIRECT" | "HYBRID";
 
 interface KpiModeBadgeProps {
   mode?: KpiMode | string | null;
+  isSupervisoryMode?: boolean | null;
   className?: string;
   showIcon?: boolean;
   size?: "sm" | "md" | "lg";
@@ -37,6 +38,7 @@ const MODE_CONFIG = {
 
 export function KpiModeBadge({ 
   mode = "AGGREGATED", 
+  isSupervisoryMode = false,
   className, 
   showIcon = true,
   size = "sm" 
@@ -58,24 +60,38 @@ export function KpiModeBadge({
   };
 
   return (
-    <Badge 
-      variant="outline" 
-      className={cn(
-        config.color,
-        sizeClasses[size],
-        "font-medium",
-        className
+    <span className="inline-flex items-center gap-1 flex-wrap">
+      <Badge 
+        variant="outline" 
+        className={cn(
+          config.color,
+          sizeClasses[size],
+          "font-medium",
+          className
+        )}
+      >
+        {showIcon && <Icon className={cn(iconSizes[size], "mr-1")} />}
+        {config.label}
+      </Badge>
+      {modeKey === "HYBRID" && isSupervisoryMode && (
+        <Badge
+          variant="outline"
+          className={cn(
+            "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800 font-medium",
+            sizeClasses[size],
+          )}
+        >
+          Supervisory mode
+        </Badge>
       )}
-    >
-      {showIcon && <Icon className={cn(iconSizes[size], "mr-1")} />}
-      {config.label}
-    </Badge>
+    </span>
   );
 }
 
 interface KpiModeIndicatorProps {
   mode?: KpiMode | string | null;
   managerRetentionPercent?: number | null;
+  isSupervisoryMode?: boolean | null;
   showDetails?: boolean;
   className?: string;
 }
@@ -83,6 +99,7 @@ interface KpiModeIndicatorProps {
 export function KpiModeIndicator({ 
   mode = "AGGREGATED", 
   managerRetentionPercent,
+  isSupervisoryMode = false,
   showDetails = false,
   className 
 }: KpiModeIndicatorProps) {
@@ -92,7 +109,7 @@ export function KpiModeIndicator({
 
   return (
     <div className={cn("flex items-center gap-2", className)}>
-      <KpiModeBadge mode={mode} />
+      <KpiModeBadge mode={mode} isSupervisoryMode={isSupervisoryMode} />
       {showDetails && mode === "HYBRID" && managerRetentionPercent && (
         <span className="text-xs text-muted-foreground">
           ({managerRetentionPercent}% manager / {100 - managerRetentionPercent}% team)

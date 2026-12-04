@@ -66,6 +66,7 @@ export interface KpiFormulaQuarterPlanView {
     quarterNumber: number;
     timeline: string;
     originalTarget: number;
+    isApplicable?: boolean;
     status: KpiQuarterPlanStatus;
   };
 }
