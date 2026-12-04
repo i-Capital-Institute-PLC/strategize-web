@@ -1,19 +1,14 @@
 "use client";
 import Logo from "@/components/Logo";
 import AddNewStrategyForm from "@/components/strategy-period/AddNewStrategyForm";
-import { useQuery } from "@apollo/client";
-import { GET_ME } from "@/lib/graphql/queries/auth";
-import { useAuthStore } from "@/stores";
-import { useEffect } from "react";
+import { useVerifiedCurrentUser } from "@/hooks/auth/useVerifiedCurrentUser";
 
 export default function AddNewStrategyPage() {
-  const { data, loading } = useQuery(GET_ME);
-  const { setUser, setLoading } = useAuthStore();
+  const { loading, shouldRedirectToAuth } = useVerifiedCurrentUser();
 
-  useEffect(() => {
-    setLoading(loading);
-    if (data?.me) setUser(data.me);
-  }, [data, loading, setUser, setLoading]);
+  if (loading || shouldRedirectToAuth) {
+    return null;
+  }
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#09090b] p-4 flex flex-col">

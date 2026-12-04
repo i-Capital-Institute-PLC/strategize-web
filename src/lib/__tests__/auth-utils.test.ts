@@ -35,6 +35,7 @@ vi.mock('@/lib/logger', () => ({
 }));
 
 import {
+  clearAuthTokens,
   getAccessToken,
   setAccessToken,
   removeAccessToken,
@@ -46,6 +47,8 @@ import {
   getTokenExpiryTime,
   getTokenExpiryDisplay,
   decodeToken,
+  handleSessionExpired,
+  isGetMeAuthOrMissingUserError,
 } from '../auth-utils';
 
 // ─── JWT Test Tokens ──────────────────────────────────────────────────────────
@@ -272,5 +275,85 @@ describe('Token Payload Validation', () => {
   it('should have exp less than iat for expired token', () => {
     const payload = decodeToken(expiredToken);
     expect(payload!.exp).toBeLessThan(now);
+  });
+});
+
+// ─── GetMe Error Classification & Clean Redirect ──────────────────────────────
+
+describe('clearAuthTokens & GetMe failure handling', () => {
+  const originalLocation = window.location;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: originalLocation,
+    });
+  });
+
+  it('clearAuthTokens removes both accessToken and refreshToken cookies', () => {
+    clearAuthTokens();
+    expect(Cookies.remove).toHaveBeenCalledWith('accessToken', { path: '/' });
+    expect(Cookies.remove).toHaveBeenCalledWith('refreshToken', { path: '/' });
+  });
+
+  it('recognizes UNAUTHENTICATED and missing-user errors for GetMe', () => {
+    expect(
+      isGetMeAuthOrMissingUserError({
+        graphQLErrors: [
+          {
+            message: 'Session is no longer valid. Please sign in again.',
+            extensions: { code: 'UNAUTHENTICATED' },
+          },
+        ],
+      }),
+    ).toBe(true);
+
+    expect(
+      isGetMeAuthOrMissingUserError({
+        graphQLErrors: [{ message: 'Employee with ID "123" not found' }],
+      }),
+    ).toBe(true);
+
+    expect(
+      isGetMeAuthOrMissingUserError({
+        networkError: Object.assign(new Error('Unauthorized'), { statusCode: 401 }),
+      }),
+    ).toBe(true);
+
+    expect(
+      isGetMeAuthOrMissingUserError({
+        message: 'Failed to fetch',
+      }),
+    ).toBe(false);
+  });
+
+  it('handleSessionExpired with redirectCleanly clears tokens and calls location.replace("/auth")', () => {
+    const replaceMock = vi.fn();
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { pathname: '/strategy-period', href: '', replace: replaceMock },
+    });
+
+    sessionStorage.setItem('auth-storage', '{"state":{"user":{"id":"1"}}}');
+    localStorage.setItem('strategize-apollo-cache-v2', '{}');
+
+    handleSessionExpired('Session is no longer valid. Please sign in again.', {
+      redirectCleanly: true,
+    });
+
+    expect(Cookies.remove).toHaveBeenCalledWith('accessToken', { path: '/' });
+    expect(Cookies.remove).toHaveBeenCalledWith('refreshToken', { path: '/' });
+    expect(sessionStorage.getItem('auth-storage')).toBeNull();
+    expect(localStorage.getItem('strategize-apollo-cache-v2')).toBeNull();
+    expect(sessionStorage.getItem('authMessage')).toBe(
+      'Session is no longer valid. Please sign in again.',
+    );
+    expect(replaceMock).toHaveBeenCalledWith('/auth');
   });
 });

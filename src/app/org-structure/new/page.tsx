@@ -1,22 +1,15 @@
 "use client";
 import Logo from "@/components/Logo";
 import AddOrgStructureForm from "@/components/org-structure/AddOrgStructureForm";
-import { useAuthStore } from "@/stores";
-import { useQuery } from "@apollo/client";
-import { GET_ME } from "@/lib/graphql/queries/auth";
-import { useEffect } from "react";
+import { useVerifiedCurrentUser } from "@/hooks/auth/useVerifiedCurrentUser";
 
 export default function AddOrgStructurePage() {
   // Fetch user data and sync to store
-  const { data, loading } = useQuery(GET_ME);
-  const { setUser, setLoading } = useAuthStore();
+  const { loading, shouldRedirectToAuth } = useVerifiedCurrentUser();
 
-  useEffect(() => {
-    setLoading(loading);
-    if (data?.me) {
-      setUser(data.me);
-    }
-  }, [data, loading, setUser, setLoading]);
+  if (loading || shouldRedirectToAuth) {
+    return null;
+  }
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#09090b] flex flex-col">

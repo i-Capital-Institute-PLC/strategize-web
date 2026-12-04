@@ -7,6 +7,7 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 import type { Employee } from "@/types/graphql";
 import {
+  clearAuthTokens,
   getAccessToken,
   setAccessToken,
   removeAccessToken,
@@ -101,7 +102,7 @@ export const useAuthStore = create<AuthState>()(
 
       // Logout
       logout: () => {
-        removeAccessToken();
+        clearAuthTokens();
         // Clear org unit and transfer history selection on logout
         useOrgUnitStore.getState().clearSelection();
         useTransferViewStore.getState().clearHistorySelection();

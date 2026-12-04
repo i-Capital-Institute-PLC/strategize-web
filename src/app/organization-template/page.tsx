@@ -2,29 +2,24 @@
 import Logo from "@/components/Logo";
 import OrganizationTemplateGrid from "../../components/organization-template/OrganizationTemplateGrid";
 import StartFromScratchButton from "../../components/organization-template/StartFromScratchButton";
-import { useAuthStore } from "@/stores";
-import { useApolloClient, useQuery } from "@apollo/client";
-import { GET_ME } from "@/lib/graphql/queries/auth";
+import { useApolloClient } from "@apollo/client";
+import { useVerifiedCurrentUser } from "@/hooks/auth/useVerifiedCurrentUser";
 import { GET_STRATEGIC_PERIODS } from "@/lib/graphql/queries/strategicPeriods";
 import { GET_OBJECTIVES } from "@/lib/graphql/queries/objectives";
 import { useEffect, useState } from "react";
 
 export default function OrganizationTemplatePage() {
   // Fetch user data and sync to store
-  const { data, loading } = useQuery(GET_ME);
-  const { setUser, setLoading } = useAuthStore();
+  const { data, loading, shouldRedirectToAuth } = useVerifiedCurrentUser();
   const apolloClient = useApolloClient();
   const [checkingSetup, setCheckingSetup] = useState(true);
 
-  useEffect(() => {
-    setLoading(loading);
-    if (data?.me) {
-      setUser(data.me);
-    }
-  }, [data, loading, setUser, setLoading]);
-
   // Local seed / completed orgs should never stay stuck on this wizard.
   useEffect(() => {
+    if (loading || shouldRedirectToAuth || !data?.me) {
+      return;
+    }
+
     let cancelled = false;
 
     const redirectIfSetupComplete = async () => {
@@ -62,9 +57,9 @@ export default function OrganizationTemplatePage() {
     return () => {
       cancelled = true;
     };
-  }, [apolloClient]);
+  }, [apolloClient, data?.me, loading, shouldRedirectToAuth]);
 
-  if (checkingSetup || loading) {
+  if (checkingSetup || loading || shouldRedirectToAuth) {
     return (
       <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#09090b] flex items-center justify-center">
         <p className="text-sm text-[#64748B] dark:text-gray-400">

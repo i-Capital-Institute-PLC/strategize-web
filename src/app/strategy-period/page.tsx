@@ -3,24 +3,18 @@ import Logo from "@/components/Logo";
 import StrategyPeriodGrid from "@/components/strategy-period/StrategyPeriodGrid";
 import NewStrategyButton from "@/components/strategy-period/NewStrategyButton";
 import { useAuthStore } from "@/stores";
-import { useQuery } from "@apollo/client";
-import { GET_ME } from "@/lib/graphql/queries/auth";
-import { useEffect } from "react";
+import { useVerifiedCurrentUser } from "@/hooks/auth/useVerifiedCurrentUser";
 
 export default function StrategyPeriodPage() {
   // Fetch user data and sync to store
-  const { data, loading } = useQuery(GET_ME);
-  const { setUser, setLoading } = useAuthStore();
-
-  useEffect(() => {
-    setLoading(loading);
-    if (data?.me) {
-      setUser(data.me);
-    }
-  }, [data, loading, setUser, setLoading]);
+  const { loading, shouldRedirectToAuth } = useVerifiedCurrentUser();
 
   const user = useAuthStore((state) => state.user);
   const canManagePeriods = user?.role === "SUPER_ADMIN";
+
+  if (loading || shouldRedirectToAuth) {
+    return null;
+  }
 
   return (
     <>

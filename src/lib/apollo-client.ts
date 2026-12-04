@@ -10,6 +10,8 @@ import {
   getAccessToken,
   isTokenExpired,
   handleSessionExpired,
+  isAuthenticationErrorMessage,
+  isGetMeAuthOrMissingUserError,
   refreshAccessToken,
 } from "@/lib/auth-utils";
 import { apolloLogger } from "@/lib/logger";
@@ -50,8 +52,27 @@ const authLink = setContext(async (_, { headers }) => {
 
 // Error link - handles GraphQL and network errors
 const errorLink = onError(({ graphQLErrors, networkError, operation, response }) => {
+  const isGetMeOperation = operation.operationName === "GetMe";
+
   if (graphQLErrors) {
     for (const err of graphQLErrors) {
+      const isGetMe = isGetMeOperation || err.path?.[0] === "me";
+      if (
+        isGetMe &&
+        isGetMeAuthOrMissingUserError({
+          graphQLErrors: [err],
+        })
+      ) {
+        apolloLogger.warn(
+          "GetMe failed authentication or user missing, redirecting to /auth",
+        );
+        handleSessionExpired(
+          "Session is no longer valid. Please sign in again.",
+          { redirectCleanly: true },
+        );
+        return;
+      }
+
       // Check for "not found" errors - these are expected when data is deleted
       // Log as debug instead of error to reduce noise
       const isNotFoundError = err.message.toLowerCase().includes("not found");
@@ -89,11 +110,13 @@ const errorLink = onError(({ graphQLErrors, networkError, operation, response })
       );
 
       // Check for authentication errors
+      const originalStatusCode = (
+        err.extensions?.originalError as { statusCode?: number } | undefined
+      )?.statusCode;
       if (
         err.extensions?.code === "UNAUTHENTICATED" ||
-        err.message.toLowerCase().includes("unauthorized") ||
-        err.message.toLowerCase().includes("not authenticated") ||
-        err.message.toLowerCase().includes("jwt expired")
+        originalStatusCode === 401 ||
+        isAuthenticationErrorMessage(err.message)
       ) {
         apolloLogger.warn("Authentication error detected, redirecting to login");
         handleSessionExpired("Your session has expired. Please log in again.");
@@ -111,7 +134,14 @@ const errorLink = onError(({ graphQLErrors, networkError, operation, response })
     // Check for 401 Unauthorized
     if ("statusCode" in networkError && networkError.statusCode === 401) {
       apolloLogger.warn("401 Unauthorized, redirecting to login");
-      handleSessionExpired("Your session has expired. Please log in again.");
+      if (isGetMeOperation) {
+        handleSessionExpired(
+          "Session is no longer valid. Please sign in again.",
+          { redirectCleanly: true },
+        );
+      } else {
+        handleSessionExpired("Your session has expired. Please log in again.");
+      }
       return;
     }
 

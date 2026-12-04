@@ -137,9 +137,102 @@ export function getTokenExpiryDisplay(token: string): string {
 }
 
 /**
- * Handle session expiration - clears token and redirects to login
+ * Clear both access and refresh tokens from cookies
  */
-export function handleSessionExpired(message?: string): void {
+export function clearAuthTokens(): void {
+  removeAccessToken();
+  removeRefreshToken();
+}
+
+/**
+ * Clear stored browser auth/cache state when a session is no longer valid
+ */
+export function clearStoredSessionState(): void {
+  clearAuthTokens();
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem("auth-storage");
+      sessionStorage.removeItem("strategic-period-storage");
+      sessionStorage.removeItem("strategize-apollo-cache");
+      localStorage.removeItem("strategize-apollo-cache-v2");
+      localStorage.removeItem("strategize-cache-user-id");
+      localStorage.removeItem("strategize-cache-timestamp");
+    } catch {
+      // Ignore storage access failures in restricted browser contexts.
+    }
+  }
+}
+
+interface AuthErrorLike {
+  message?: string | null;
+  graphQLErrors?: ReadonlyArray<{
+    message?: string | null;
+    extensions?: Record<string, unknown>;
+  }>;
+  networkError?: (Error & { statusCode?: number }) | null;
+}
+
+export function isAuthenticationErrorMessage(message?: string | null): boolean {
+  if (!message) return false;
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes("unauthorized") ||
+    normalized.includes("not authenticated") ||
+    normalized.includes("jwt expired") ||
+    normalized.includes("session is no longer valid") ||
+    normalized.includes("an access token is required") ||
+    normalized.includes("account role has changed")
+  );
+}
+
+export function isGetMeAuthOrMissingUserError(
+  error?: AuthErrorLike | null,
+): boolean {
+  if (!error) return false;
+
+  if (
+    error.networkError &&
+    "statusCode" in error.networkError &&
+    error.networkError.statusCode === 401
+  ) {
+    return true;
+  }
+
+  const isMissingUserMessage = (message?: string | null) => {
+    if (!message) return false;
+    const normalized = message.toLowerCase();
+    return (
+      isAuthenticationErrorMessage(message) ||
+      normalized.includes("not found") ||
+      normalized.includes("no longer exists")
+    );
+  };
+
+  if (
+    error.graphQLErrors?.some((gqlErr) => {
+      const originalStatusCode = (
+        gqlErr.extensions?.originalError as { statusCode?: number } | undefined
+      )?.statusCode;
+      return (
+        gqlErr.extensions?.code === "UNAUTHENTICATED" ||
+        originalStatusCode === 401 ||
+        isMissingUserMessage(gqlErr.message)
+      );
+    })
+  ) {
+    return true;
+  }
+
+  return isMissingUserMessage(error.message);
+}
+
+/**
+ * Handle session expiration - clears tokens and redirects to login
+ */
+export function handleSessionExpired(
+  message?: string,
+  options?: { redirectCleanly?: boolean },
+): void {
   // Check if this is an intentional logout (don't show expired message)
   if (typeof window !== "undefined") {
     const intentionalLogout = sessionStorage.getItem("intentionalLogout");
@@ -149,10 +242,10 @@ export function handleSessionExpired(message?: string): void {
     }
   }
 
-  removeAccessToken();
+  clearStoredSessionState();
 
   // Store message to show on login page
-  if (message) {
+  if (message && typeof window !== "undefined") {
     sessionStorage.setItem("authMessage", message);
   }
 
@@ -160,9 +253,13 @@ export function handleSessionExpired(message?: string): void {
   if (typeof window !== "undefined") {
     const currentPath = window.location.pathname;
     if (currentPath !== "/auth") {
-      window.location.href = `/auth?redirect=${encodeURIComponent(
-        currentPath
-      )}&expired=true`;
+      if (options?.redirectCleanly) {
+        window.location.replace("/auth");
+      } else {
+        window.location.href = `/auth?redirect=${encodeURIComponent(
+          currentPath
+        )}&expired=true`;
+      }
     }
   }
 }

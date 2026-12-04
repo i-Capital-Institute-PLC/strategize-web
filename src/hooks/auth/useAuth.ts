@@ -8,6 +8,7 @@ import { GET_ME } from "@/lib/graphql/queries/auth";
 import { LoginEmployeeInput } from "@/types/graphql";
 import { authLogger } from "@/lib/logger";
 import {
+  clearAuthTokens,
   getAccessToken,
   setAccessToken,
   removeAccessToken,
@@ -17,6 +18,8 @@ import {
   isTokenExpired,
   isTokenExpiringSoon,
   getTokenExpiryDisplay,
+  handleSessionExpired,
+  isGetMeAuthOrMissingUserError,
   setupTokenExpirationChecker,
 } from "@/lib/auth-utils";
 import { useAuthStore } from "@/stores/authStore";
@@ -83,8 +86,7 @@ export const useAuth = ({ bootstrap = false }: UseAuthOptions = {}) => {
           try {
             // Prefer persisted auth store / Apollo cache on bootstrap; only
             // force network when we have no known user yet.
-            const existingUser = authStore.user;
-            const { data } = await apolloClient.query({
+            const { data, error } = await apolloClient.query({
               query: GET_ME,
               fetchPolicy: "network-only",
             });
@@ -100,26 +102,33 @@ export const useAuth = ({ bootstrap = false }: UseAuthOptions = {}) => {
               ) {
                 router.push("/onboarding");
               }
-            } else {
-              // Token is invalid on server side
-              authLogger.warn("Token invalid on server, clearing session");
-              removeAccessToken();
-              authStore.setUser(null);
-              authStore.setLoading(false);
+            } else if (!error || isGetMeAuthOrMissingUserError(error)) {
+              // Token is invalid or user no longer exists on server side
+              authLogger.warn("Token invalid or user missing on server, clearing session");
+              authStore.logout();
+              clearAuthTokens();
               setTokenExpiresIn(null);
-              if (window.location.pathname !== "/auth") {
-                router.push("/auth");
-              }
+              handleSessionExpired(
+                "Session is no longer valid. Please sign in again.",
+                { redirectCleanly: true },
+              );
+            } else {
+              authLogger.error("Failed to fetch user data:", error);
+              authStore.setLoading(false);
             }
           } catch (error) {
-            // Token is invalid or network error
+            // Token is invalid or user no longer exists
             authLogger.error("Failed to fetch user data:", error);
-            removeAccessToken();
-            authStore.setUser(null);
-            authStore.setLoading(false);
-            setTokenExpiresIn(null);
-            if (window.location.pathname !== "/auth") {
-              router.push("/auth");
+            if (isGetMeAuthOrMissingUserError(error as Parameters<typeof isGetMeAuthOrMissingUserError>[0])) {
+              authStore.logout();
+              clearAuthTokens();
+              setTokenExpiresIn(null);
+              handleSessionExpired(
+                "Session is no longer valid. Please sign in again.",
+                { redirectCleanly: true },
+              );
+            } else {
+              authStore.setLoading(false);
             }
           }
         } else {
