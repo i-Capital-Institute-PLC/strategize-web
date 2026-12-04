@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { jwtDecode } from "jwt-decode";
 import {
   canRoleAccessRoute,
+  canSmealManagerAccessRoute,
   getRouteRoleRequirement,
   isProtectedRoute,
 } from "./src/lib/rbac/routePolicy";
@@ -93,10 +94,14 @@ export function proxy(request: NextRequest) {
     }
 
     // Check role-based access
-    if (!canRoleAccessRoute(userRole, pathname)) {
+    const outsideSmealManagerPortal =
+      smealPortal === "MANAGER" && !canSmealManagerAccessRoute(pathname);
+    if (outsideSmealManagerPortal || !canRoleAccessRoute(userRole, pathname)) {
       // User doesn't have permission - redirect to dashboard with error
       const dashboardUrl = new URL("/dashboard", request.url);
-      const requiredRole = getRouteRoleRequirement(pathname);
+      const requiredRole = outsideSmealManagerPortal
+        ? null
+        : getRouteRoleRequirement(pathname);
       dashboardUrl.searchParams.set("access_denied", "true");
       if (requiredRole) {
         dashboardUrl.searchParams.set("required_role", requiredRole);

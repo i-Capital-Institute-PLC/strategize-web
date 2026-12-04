@@ -20,6 +20,10 @@ import type {
 export const getDepartmentIdFromSubmission = (
   submission: MinimalSubmission
 ): string | null => {
+  if (submission.approvalDepartmentId !== undefined && submission.level === "DEPARTMENT") {
+    return submission.approvalDepartmentId;
+  }
+
   // Check objective's assignee - primary method
   if (
     submission.objective?.assigneeType === "DEPARTMENT" &&
@@ -130,6 +134,32 @@ export const deduplicateSubmissions = (
       index === self.findIndex((s) => s.submissionId === submission.submissionId)
   );
 };
+
+export function resolveApprovalUnitScope(
+  role: ApproverRole,
+  selectedUnit: { type: string; id: string } | null | undefined,
+  managedDivisionIds: readonly string[],
+  fallbackDepartmentId: string | null,
+  departmentToDivision: ReadonlyMap<string, string>,
+): { type: "division" | "department" | null; id: string | null } {
+  if (role === "DIVISION") {
+    const selectedDivisionId = selectedUnit?.type === "department"
+      ? departmentToDivision.get(selectedUnit.id)
+      : selectedUnit?.type === "division" ? selectedUnit.id : undefined;
+    return {
+      type: "division",
+      id: selectedDivisionId && managedDivisionIds.includes(selectedDivisionId)
+        ? selectedDivisionId
+        : managedDivisionIds[0] ?? null,
+    };
+  }
+  if (selectedUnit?.type === "department" || selectedUnit?.type === "division") {
+    return { type: selectedUnit.type, id: selectedUnit.id };
+  }
+  return role === "DEPARTMENT"
+    ? { type: "department", id: fallbackDepartmentId }
+    : { type: null, id: null };
+}
 
 /**
  * Group KPI submissions under their parent objectives

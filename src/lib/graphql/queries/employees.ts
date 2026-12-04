@@ -23,7 +23,15 @@ export const GETEMPLOYEES = gql`
 
 // Alias for consistency
 export const GET_EMPLOYEES = GETEMPLOYEES;
-export const GET_EMPLOYEES_COUNT = GETEMPLOYEES;
+export const GET_EMPLOYEES_COUNT = gql`
+  query GetEmployeesCount($page: Int, $limit: Int) {
+    employees(page: $page, limit: $limit) {
+      meta {
+        totalItems
+      }
+    }
+  }
+`;
 
 /**
  * Query to fetch single employee by ID

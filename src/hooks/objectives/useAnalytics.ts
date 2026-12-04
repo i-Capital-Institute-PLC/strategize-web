@@ -1,12 +1,12 @@
 import { useQuery } from "@apollo/client";
 import { useMemo } from "react";
 import { GET_DIVISIONS } from "@/lib/graphql/queries/divisions";
-import { GET_DEPARTMENTS, GET_DEPARTMENTS_ANALYTICS } from "@/lib/graphql/queries/departments";
+import { GET_DEPARTMENTS_ANALYTICS } from "@/lib/graphql/queries/departments";
 import { GET_EMPLOYEES_COUNT } from "@/lib/graphql/queries/employees";
 import { GET_OBJECTIVES } from "@/lib/graphql/queries/objectives";
 import { GET_KPIS } from "@/lib/graphql/queries/kpis";
-import { GET_DIVISION, GET_DIVISION_SAFE } from "@/lib/graphql/queries/divisions";
-import { GET_DEPARTMENT, GET_DEPARTMENT_SAFE } from "@/lib/graphql/queries/departments";
+import { GET_DIVISION_SAFE } from "@/lib/graphql/queries/divisions";
+import { GET_DEPARTMENT_SAFE } from "@/lib/graphql/queries/departments";
 import { GET_INITIATIVES } from "@/lib/graphql/queries/initiatives";
 import type {
   PaginatedDivisions,
@@ -72,6 +72,7 @@ interface UseAnalyticsOptions {
   annualTimeline?: string | null;
   selectedPeriodId?: string | null;
   contextReady?: boolean;
+  useSmealManagerScope?: boolean;
   includeHistorical?: boolean;
   historicalDepartmentId?: string;
 }
@@ -87,6 +88,7 @@ export const useAnalytics = (
     annualTimeline,
     selectedPeriodId,
     contextReady = true,
+    useSmealManagerScope = false,
     includeHistorical = false,
     historicalDepartmentId,
   } = options;
@@ -96,6 +98,7 @@ export const useAnalytics = (
 
   // Check if user has permission for global data queries
   const canAccessGlobalData =
+    !useSmealManagerScope &&
     !includeHistorical &&
     (userRole === "ADMIN" ||
       userRole === "SUPER_ADMIN" ||
@@ -103,6 +106,9 @@ export const useAnalytics = (
       userRole === "HR" ||
       userRole === "CEO" ||
       userRole === "DCEO");
+  const canFetchEmployeeCount = canAccessGlobalData || useSmealManagerScope;
+  // These queries use the same arguments in both portals, with different server-side scopes.
+  const portfolioFetchPolicy = useSmealManagerScope ? "no-cache" : "cache-first";
 
   // Fetch real data from GraphQL - conditionally skip for managers
   const {
@@ -129,18 +135,16 @@ export const useAnalytics = (
     skip: !contextReady || !canAccessGlobalData, // Skip for managers
   });
 
-  // For analytics at corporate level, use a lightweight employees count query to
-  // avoid resolver errors from nullable departments fields in some rows.
   const {
     data: employeesCountData,
     loading: employeesLoading,
     error: employeesError,
-  } = useQuery(GET_EMPLOYEES_COUNT, {
+  } = useQuery<{ employees: { meta: { totalItems: number } } }>(GET_EMPLOYEES_COUNT, {
     variables: { page: 1, limit: 1 },
-    fetchPolicy: "cache-first",
-    nextFetchPolicy: "cache-first",
+    fetchPolicy: portfolioFetchPolicy,
+    nextFetchPolicy: portfolioFetchPolicy,
     notifyOnNetworkStatusChange: true,
-    skip: !contextReady || !canAccessGlobalData, // Skip for managers
+    skip: !contextReady || !canFetchEmployeeCount,
   });
 
   // For objectives, pass assigneeId if a unit is selected
@@ -157,8 +161,8 @@ export const useAnalytics = (
       ...(includeHistorical ? { includeHistorical: true } : {}),
       ...(historicalDepartmentId ? { historicalDepartmentId } : {}),
     },
-    fetchPolicy: "cache-first",
-    nextFetchPolicy: "cache-first",
+    fetchPolicy: portfolioFetchPolicy,
+    nextFetchPolicy: portfolioFetchPolicy,
     notifyOnNetworkStatusChange: true,
     skip: !contextReady,
   });
@@ -298,10 +302,10 @@ export const useAnalytics = (
         ? scopedDivisionData?.division?.departments?.length || 0
         : 0;
 
-    const employeesCount = canAccessGlobalData
-      ? selectedUnit
-        ? (filteredEmployees?.length || 0)
-        : (employeesCountData?.employees?.meta?.totalItems || 0)
+    const employeesCount = canFetchEmployeeCount
+      ? canAccessGlobalData && selectedUnit
+        ? filteredEmployees.length
+        : (employeesCountData?.employees.meta.totalItems ?? 0)
       : selectedUnit?.type === "department"
         ? (scopedDepartmentData?.department?.employees?.length || 0)
         : selectedUnit?.type === "division"
@@ -381,22 +385,25 @@ export const useAnalytics = (
     const contextLoading = !contextReady;
     const divisionsAreLoading = contextLoading || divisionsLoading;
     const departmentsAreLoading = contextLoading || departmentsLoading;
-    const employeesAreLoading = contextLoading || employeesLoading;
-    const objectivesAreLoading = contextLoading || objectivesLoading;
-    const kpisAreLoading = contextLoading || kpisLoading;
-    const loading =
+    const employeesAreLoading =
       contextLoading ||
-      (canAccessGlobalData && (divisionsLoading || departmentsLoading || employeesLoading || initiativesLoading)) ||
-      objectivesLoading ||
-      (!selectedUnit && canAccessGlobalData && kpisLoading) ||
+      (canFetchEmployeeCount && employeesLoading) ||
       (selectedUnit?.type === "division" && scopedDivisionLoading) ||
       (selectedUnit?.type === "department" && scopedDepartmentLoading);
+    const objectivesAreLoading = contextLoading || objectivesLoading;
+    const kpisAreLoading = objectivesAreLoading || kpisLoading;
+    const loading =
+      contextLoading ||
+      employeesAreLoading ||
+      (canAccessGlobalData && (divisionsLoading || departmentsLoading || initiativesLoading)) ||
+      objectivesLoading ||
+      (!selectedUnit && canAccessGlobalData && kpisLoading);
     const error =
       objectivesError?.message ||
+      (canFetchEmployeeCount && employeesError?.message) ||
       (canAccessGlobalData &&
         (divisionsError?.message ||
           departmentsError?.message ||
-          employeesError?.message ||
           initiativesError?.message ||
           (!selectedUnit && kpisError?.message))) ||
       (selectedUnit?.type === "division" && scopedDivisionError?.message) ||
@@ -467,6 +474,7 @@ export const useAnalytics = (
     userId,
     objectivesAssigneeId,
     canAccessGlobalData,
+    canFetchEmployeeCount,
     contextReady,
     annualTimeline,
     selectedPeriodId,

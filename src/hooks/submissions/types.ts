@@ -61,6 +61,7 @@ export interface MinimalSubmission {
   type: SubmissionType;
   level: SubmissionLevel;
   status: SubmissionStatus;
+  approvalDepartmentId?: string | null;
   reason?: string;
   submittedBy: {
     employeeId?: string;

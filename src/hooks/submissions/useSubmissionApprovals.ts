@@ -18,6 +18,7 @@ import {
   useSubmissionQueries,
   useDepartmentHierarchy,
   filterSubmissionsByHierarchy,
+  resolveApprovalUnitScope,
   filterSubmissionsByListMode,
   filterSubmissionsByStatus,
   groupSubmissionsByObjective,
@@ -76,6 +77,7 @@ export const useSubmissionApprovals = ({
   // Get departments hierarchy (for corporate and division filtering)
   const {
     departmentsWithoutDivision,
+    departmentToDivision,
     getDepartmentsForDivision,
     loading: departmentsLoading,
   } = useDepartmentHierarchy({
@@ -86,31 +88,15 @@ export const useSubmissionApprovals = ({
 
   // Get selected unit type and ID for filtering.
   // Auto-scope fallback: if no unit is selected, use the user's managed scope.
-  const selectedUnitType = selectedUnit?.type as
-    | "division"
-    | "department"
-    | null;
-  const selectedUnitId = selectedUnit?.id || null;
+  const { type: effectiveSelectedUnitType, id: effectiveSelectedUnitId } =
+    resolveApprovalUnitScope(
+      approverRole,
+      selectedUnit,
+      scope?.managedDivisionIds ?? [],
+      scope?.managedDepartmentIds?.[0] ?? user?.departments?.[0]?.departmentId ?? null,
+      departmentToDivision,
+    );
 
-  const effectiveSelectedUnitType: "division" | "department" | null =
-    selectedUnitType ??
-    (approverRole === "DIVISION"
-      ? "division"
-      : approverRole === "DEPARTMENT"
-        ? "department"
-        : null);
-
-  const effectiveSelectedUnitId: string | null =
-    selectedUnitId ??
-    (approverRole === "DIVISION"
-      ? (scope?.managedDivisionIds?.[0] ?? null)
-      : approverRole === "DEPARTMENT"
-        ? (scope?.managedDepartmentIds?.[0] ??
-          user?.departments?.[0]?.departmentId ??
-          null)
-        : null);
-
-  // Get departments for the selected division (for division-level filtering)
   const departmentsInSelectedDivision =
     effectiveSelectedUnitId && effectiveSelectedUnitType === "division"
       ? getDepartmentsForDivision(effectiveSelectedUnitId)
