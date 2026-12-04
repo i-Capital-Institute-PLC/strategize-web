@@ -19,9 +19,9 @@ const SELECT = gql`
 
 const portals = [
   { id: "CORPORATE", title: "Corporate / SMEAL", icon: Building2,
-    description: "Organization-wide strategy, performance, check-ins, and planning reviews." },
-  { id: "MANAGER", title: "Manager", icon: Users,
-    description: "Your team's KPIs, check-in/out, logbooks, and approvals." },
+    description: "Open the corporate workspace with Super Admin access." },
+  { id: "MANAGER", title: "Manager / SMEAL Unit Lead", icon: Users,
+    description: "Manage KPIs, check-ins, logbooks, and approvals for your assigned unit." },
 ] as const;
 
 export default function ChoosePortalPage() {
@@ -77,7 +77,7 @@ export default function ChoosePortalPage() {
                   <Icon className="h-6 w-6 text-primary" aria-hidden="true" />
                   <span className="text-lg font-semibold">{title}</span>
                   <span className="text-sm text-muted-foreground">{description}</span>
-                  {!available && <span className="text-sm">Available with an active team assignment.</span>}
+                  {!available && <span className="text-sm">Requires an active unit or department lead assignment.</span>}
                   {opening === id && <span role="status" className="text-sm">Opening portal…</span>}
                 </button>
               );
