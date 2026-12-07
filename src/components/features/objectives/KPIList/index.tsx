@@ -42,6 +42,7 @@ interface KPIListProps {
   >;
   currentObjective?: Partial<Objective> | null;
   allKpis?: Kpi[];
+  assignedToByKpiId?: Record<string, string[]>;
   enableSorting?: boolean;
 }
 
@@ -57,6 +58,7 @@ const KPIList: React.FC<KPIListProps> = ({
   kpiRejectionReasons,
   childQuartersByParentId,
   allKpis = initialKpis,
+  assignedToByKpiId,
   currentObjective,
   enableSorting = false,
 }) => {
@@ -246,6 +248,7 @@ const KPIList: React.FC<KPIListProps> = ({
                   kpiRejectionReasons={kpiRejectionReasons}
                   childQuartersByParentId={childQuartersByParentId}
                   allKpis={allKpis}
+                  assignedTo={assignedToByKpiId?.[kpi.kpiId]}
                   currentObjectiveType={currentObjective?.type}
                   enableSorting={canReorder}
                 />

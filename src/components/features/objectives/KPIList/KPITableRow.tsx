@@ -28,6 +28,7 @@ interface KPITableRowProps {
     Record<string, { q1?: number; q2?: number; q3?: number; q4?: number }>
   >;
   allKpis: Kpi[];
+  assignedTo?: string[];
   currentObjectiveType?: string;
   enableSorting?: boolean;
 }
@@ -53,6 +54,7 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
   kpiRejectionReasons,
   childQuartersByParentId,
   allKpis,
+  assignedTo,
   currentObjectiveType,
   enableSorting = false,
 }) => {
@@ -243,10 +245,26 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
           >
             {kpi.status ? kpi.status.replace("_", " ") : "Unknown"}
           </Badge>
-          {allKpis.some((other) => other.parent?.kpiId === kpi.kpiId) && (
-            <span className="text-[10px] font-bold text-purple-600 px-1 uppercase tracking-wider">
-              Already Assigned
-            </span>
+          {assignedTo && assignedTo.length > 0 ? (
+            <div
+              className="mt-1 flex flex-wrap gap-1"
+              title={assignedTo.join(", ")}
+            >
+              {assignedTo.map((label) => (
+                <span
+                  key={label}
+                  className="inline-flex items-center rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-medium text-purple-700 border border-purple-200"
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
+          ) : (
+            allKpis.some((other) => other.parent?.kpiId === kpi.kpiId) && (
+              <span className="text-[10px] font-bold text-purple-600 px-1 uppercase tracking-wider">
+                Already Assigned
+              </span>
+            )
           )}
         </div>
       </TableCell>

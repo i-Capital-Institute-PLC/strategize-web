@@ -33,6 +33,8 @@ import {
 import { isTopLevelCorporateObjective } from "@/lib/objectives/kpiWeightScope";
 import { getYearlyTotals } from "@/utils/strategic/kpi-math";
 import { isKpiSubmittable } from "@/lib/objectives/submissionLevel";
+import { buildObjectiveKpiAssignments } from "@/lib/objectives/kpiAssignments";
+import type { Objective } from "@/types/graphql";
 
 export default function ObjectiveDetailPage() {
   const params = useParams();
@@ -253,17 +255,46 @@ export default function ObjectiveDetailPage() {
     );
   };
 
-  // Function to get all child objectives (assigned objectives)
-  const getChildObjectives = () => {
-    return (
-      allObjectives as Array<{
-        objectiveId: string;
-        parent?: { objectiveId: string };
-        assigneeId?: string;
-        assigneeType?: "DIVISION" | "DEPARTMENT" | "PERSONNEL" | "EMPLOYEE";
-      }>
-    ).filter((obj) => obj.parent?.objectiveId === objectiveId);
-  };
+  const kpiAssignmentsSummary = useMemo(
+    () =>
+      buildObjectiveKpiAssignments({
+        parentKpis: objectiveKPIs,
+        childKpis: allKpisWithChildren,
+        childObjectives: (allObjectives as Objective[]).filter(
+          (obj) => obj.parent?.objectiveId === objectiveId,
+        ),
+        lookups: {
+          divisions: divisions as Array<{ divisionId: string; name: string }>,
+          departments: departments as Array<{
+            departmentId: string;
+            name: string;
+          }>,
+          employees: employees as Array<{
+            employeeId: string;
+            fullName: string;
+          }>,
+          parentObjectiveType: objective?.type,
+        },
+      }),
+    [
+      objectiveKPIs,
+      allKpisWithChildren,
+      allObjectives,
+      objectiveId,
+      divisions,
+      departments,
+      employees,
+      objective?.type,
+    ],
+  );
+
+  const hasKpiLevelAssignments = useMemo(
+    () =>
+      Object.values(kpiAssignmentsSummary.byKpiId).some(
+        (entries) => entries.length > 0,
+      ),
+    [kpiAssignmentsSummary.byKpiId],
+  );
 
   // Removed unused getChildObjective function
 
@@ -551,88 +582,86 @@ export default function ObjectiveDetailPage() {
           )}
         </div>
 
-        {/* Assignment info - show for objectives that have been assigned */}
-        {hasBeenAssigned() && (
+        {/* Assignment info - display per KPI who each KPI is assigned to */}
+        {(hasBeenAssigned() || hasKpiLevelAssignments) && (
           <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-            <div>
-              <h3 className="text-sm font-medium text-green-900 mb-3">
-                {objective.type === "CORPORATE"
-                  ? "Assignments:"
-                  : objective.type === "DIVISION"
-                    ? "Assigned to Departments:"
-                    : "Assigned to Employees:"}
-              </h3>
-              <div className="space-y-2">
-                {getChildObjectives().map((childObjective, index) => {
-                  const assigneeName = (() => {
-                    if (
-                      !childObjective?.assigneeId ||
-                      !childObjective?.assigneeType
-                    )
-                      return null;
-
-                    if (childObjective.assigneeType === "DIVISION") {
-                      const division = (
-                        divisions as Array<{ divisionId: string; name: string }>
-                      ).find((d) => d.divisionId === childObjective.assigneeId);
-                      return division
-                        ? division.name
-                        : `Division ID: ${childObjective.assigneeId}`;
-                    } else if (childObjective.assigneeType === "DEPARTMENT") {
-                      const department = (
-                        departments as Array<{
-                          departmentId: string;
-                          name: string;
-                        }>
-                      ).find(
-                        (d) => d.departmentId === childObjective.assigneeId,
-                      );
-                      return department
-                        ? department.name
-                        : `Department ID: ${childObjective.assigneeId}`;
-                    } else if (
-                      childObjective.assigneeType === "PERSONNEL" ||
-                      childObjective.assigneeType === "EMPLOYEE"
-                    ) {
-                      const employee = (
-                        employees as Array<{
-                          employeeId: string;
-                          fullName: string;
-                        }>
-                      ).find((e) => e.employeeId === childObjective.assigneeId);
-                      return employee
-                        ? employee.fullName
-                        : `Employee ID: ${childObjective.assigneeId}`;
-                    }
-
-                    return childObjective.assigneeId;
-                  })();
-
-                  const assigneeTypeLabel = (() => {
-                    if (objective.type === "CORPORATE") {
-                      return childObjective.assigneeType === "DIVISION"
-                        ? "Division"
-                        : "Department";
-                    } else if (objective.type === "DIVISION") {
-                      return "Department";
-                    } else {
-                      return "Employee";
-                    }
-                  })();
-
-                  return (
-                    <div
-                      key={childObjective.objectiveId || index}
-                      className="flex items-center gap-2"
-                    >
-                      <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                      <span className="text-sm text-green-700 font-medium">
-                        {assigneeTypeLabel}: {assigneeName}
+            <h3 className="text-sm font-medium text-green-900 mb-3">
+              {objective.type === "CORPORATE"
+                ? "Assignments by KPI:"
+                : objective.type === "DIVISION"
+                  ? "Assigned Departments by KPI:"
+                  : "Assigned Employees by KPI:"}
+            </h3>
+            <div className="space-y-3">
+              {objectiveKPIs.map((kpi) => {
+                const entries =
+                  kpiAssignmentsSummary.byKpiId[kpi.kpiId] ?? [];
+                return (
+                  <div
+                    key={kpi.kpiId}
+                    className="rounded-md border border-green-200/80 bg-white/80 p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <span className="text-sm font-semibold text-green-950">
+                        {kpi.name}
                       </span>
+                      <Badge
+                        variant="outline"
+                        className="text-xs border-green-300 text-green-800"
+                      >
+                        Weight: {kpi.weight}%
+                      </Badge>
                     </div>
-                  );
-                })}
-              </div>
+                    {entries.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 mt-1">
+                        {entries.map((entry) => (
+                          <span
+                            key={entry.key}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-green-100/80 px-2.5 py-0.5 text-xs font-medium text-green-800 border border-green-200"
+                          >
+                            <span className="w-1.5 h-1.5 bg-green-600 rounded-full" />
+                            <span>
+                              {entry.assigneeTypeLabel}: {entry.assigneeName}
+                            </span>
+                            {entry.assignmentType === "SUPPORT" && (
+                              <span className="text-[10px] uppercase tracking-wide text-amber-700 font-semibold">
+                                (Support)
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-green-700/70 italic">
+                        Not assigned yet
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+
+              {kpiAssignmentsSummary.unlinkedChildObjectives.length > 0 && (
+                <div className="rounded-md border border-green-200/80 bg-white/60 p-3">
+                  <p className="text-xs font-semibold text-green-900 mb-1.5">
+                    Other Objective Assignments (no linked KPI yet):
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {kpiAssignmentsSummary.unlinkedChildObjectives.map(
+                      (item) => (
+                        <span
+                          key={item.objectiveId}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-green-100/80 px-2.5 py-0.5 text-xs font-medium text-green-800 border border-green-200"
+                        >
+                          <span className="w-1.5 h-1.5 bg-green-600 rounded-full" />
+                          <span>
+                            {item.assigneeTypeLabel}: {item.assigneeName}
+                          </span>
+                        </span>
+                      ),
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -882,6 +911,7 @@ export default function ObjectiveDetailPage() {
           <KPIList
             kpis={objectiveKPIs}
             allKpis={allKpisWithChildren}
+            assignedToByKpiId={kpiAssignmentsSummary.labelsByKpiId}
             onEdit={handleEditKPI}
             onRefresh={async () => {
               await refetch();

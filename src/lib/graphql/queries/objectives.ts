@@ -69,6 +69,13 @@ export const GET_OBJECTIVES = gql`
           objectiveId
           title
         }
+        supportSources {
+          objectiveSupportSourceId
+          sourceCorporateKpi {
+            kpiId
+            name
+          }
+        }
         kpis {
           kpiId
           organizationId
@@ -386,6 +393,13 @@ export const GET_MY_OBJECTIVES = gql`
         parent {
           objectiveId
           title
+        }
+        supportSources {
+          objectiveSupportSourceId
+          sourceCorporateKpi {
+            kpiId
+            name
+          }
         }
         kpis {
           kpiId
