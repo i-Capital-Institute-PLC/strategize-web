@@ -17,6 +17,10 @@ import type {
 } from "@/types/graphql";
 import { useUpdateKPIState } from "@/hooks/objectives/useUpdateKPIState";
 import { usesAnnualOnlyKpiTargets } from "@/lib/objectives/kpiWeightScope";
+import {
+  isPersonnelKpi,
+  resolveEffectiveKpiMode,
+} from "@/lib/objectives/kpiModeDefaults";
 import { KpiModeSelector } from "@/components/objectives/KpiModeSelector";
 import { KpiAggregationSelector } from "@/components/objectives/KpiAggregationSelector";
 import { BasisCalculationCard } from "@/components/objectives/BasisCalculationCard";
@@ -404,7 +408,11 @@ export default function UpdateKPIForm({
             carryPolicy={formData.carryPolicy}
             onCarryPolicyChange={(value) => updateField("carryPolicy", value)}
             unitType={formData.unitType}
-            kpiMode={formData.kpiMode}
+            kpiMode={resolveEffectiveKpiMode({
+              kpiMode: formData.kpiMode,
+              isSupport,
+              isPersonnel: isPersonnelKpi(kpi, planningObjective),
+            })}
             calculationBasisSource={formData.calculationBasisSource}
             calculationType={kpi.calculationType}
             candidateKpis={existingKPIs}

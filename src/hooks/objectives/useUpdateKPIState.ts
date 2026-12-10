@@ -38,6 +38,11 @@ import {
   getWeightAllocationForObjective,
   usesAnnualOnlyKpiTargetsForKpi,
 } from "@/lib/objectives/kpiWeightScope";
+import {
+  isPersonnelKpi,
+  normalizeAggregationMethodForMode,
+  resolveEffectiveKpiMode,
+} from "@/lib/objectives/kpiModeDefaults";
 
 export interface UpdateKPIFormData {
   name: string;
@@ -104,6 +109,7 @@ export function useUpdateKPIState({
     objectiveOverride?.cascadeType === "SUPPORT" ||
     (kpi?.objective as any)?.cascadeType === "SUPPORT" ||
     (kpi as any)?.cascadeType === "SUPPORT";
+  const isPersonnel = isPersonnelKpi(kpi, objectiveOverride);
 
   // Form state
   const [formData, setFormData] = useState<UpdateKPIFormData>({
@@ -191,6 +197,23 @@ export function useUpdateKPIState({
         measurementUnit: kpi.measurementUnit,
       });
 
+      const loadedKpiMode = resolveEffectiveKpiMode({
+        kpiMode: (kpi as any).kpiMode,
+        isSupport,
+        isPersonnel: isPersonnelKpi(kpi, objectiveOverride),
+      });
+      const loadedBasisSource = kpi.calculationBasisSource || "NONE";
+      const loadedAggregationMethod = normalizeAggregationMethodForMode({
+        method: getCompatibleAggregationMethod({
+          method: kpi.aggregationMethod || "SUM",
+          unitType: resolvedUnitType,
+          calculationBasisSource: loadedBasisSource,
+          calculationType: kpi.calculationType,
+        }),
+        kpiMode: loadedKpiMode,
+        calculationBasisSource: loadedBasisSource,
+      });
+
       // Initialize form data from current KPI
       setFormData((prev) => ({
         ...prev,
@@ -208,16 +231,11 @@ export function useUpdateKPIState({
           (resolvedUnitType === "PERCENT" || resolvedUnitType === "RATIO"
             ? "AVERAGE"
             : "SUM"),
-        kpiMode: (kpi as any).kpiMode || "AGGREGATED",
+        kpiMode: loadedKpiMode,
         managerRetentionPercent:
           (kpi as any).managerRetentionPercent?.toString() || "30",
-        isSupervisoryMode: Boolean(kpi.isSupervisoryMode),
-        aggregationMethod: getCompatibleAggregationMethod({
-          method: kpi.aggregationMethod || "SUM",
-          unitType: resolvedUnitType,
-          calculationBasisSource: kpi.calculationBasisSource || "NONE",
-          calculationType: kpi.calculationType,
-        }),
+        isSupervisoryMode: loadedKpiMode === "HYBRID" && Boolean(kpi.isSupervisoryMode),
+        aggregationMethod: loadedAggregationMethod,
         weightingBasisKpiId: kpi.weightingBasisKpiId || "",
         aggregationWeightSource:
           kpi.aggregationWeightSource || "PLANNED_TARGET",
@@ -912,11 +930,20 @@ export function useUpdateKPIState({
           : "NONE";
       const formulaSuppliesDenominator =
         kpi.calculationType === "RATIO_FORMULA";
-      const aggregationMethod = getCompatibleAggregationMethod({
-        method: formData.aggregationMethod || "SUM",
-        unitType: effectiveUnitType,
+      const effectiveKpiMode = resolveEffectiveKpiMode({
+        kpiMode: formData.kpiMode,
+        isSupport,
+        isPersonnel,
+      });
+      const aggregationMethod = normalizeAggregationMethodForMode({
+        method: getCompatibleAggregationMethod({
+          method: formData.aggregationMethod || "SUM",
+          unitType: effectiveUnitType,
+          calculationBasisSource: basisSource,
+          calculationType: kpi.calculationType,
+        }),
+        kpiMode: effectiveKpiMode,
         calculationBasisSource: basisSource,
-        calculationType: kpi.calculationType,
       });
       if (basisSource !== "NONE" && (!formData.numeratorLabel.trim() || !formData.denominatorLabel.trim())) {
         throw new Error("Numerator and denominator labels are required");
@@ -931,7 +958,7 @@ export function useUpdateKPIState({
         }
       }
       if (
-        formData.kpiMode !== "DIRECT" &&
+        effectiveKpiMode !== "DIRECT" &&
         !isAggregationMethodAllowed({
           method: aggregationMethod,
           unitType: effectiveUnitType,
@@ -940,7 +967,7 @@ export function useUpdateKPIState({
         })
       ) {
         throw new Error(
-          `Choose an aggregation method compatible with this KPI unit and calculation basis (unit: ${effectiveUnitType}, method: ${aggregationMethod}, basis: ${basisSource}, calculation: ${kpi.calculationType || "MANUAL_VALUE"}, mode: ${formData.kpiMode || "AGGREGATED"})`,
+          `Choose an aggregation method compatible with this KPI unit and calculation basis (unit: ${effectiveUnitType}, method: ${aggregationMethod}, basis: ${basisSource}, calculation: ${kpi.calculationType || "MANUAL_VALUE"}, mode: ${effectiveKpiMode})`,
         );
       }
       if (
@@ -970,13 +997,13 @@ export function useUpdateKPIState({
           formData.baseline !== "" ? parseFloat(formData.baseline) : undefined,
         weight: parseFloat(formData.weight) || 0,
         targetValue: calculatedTargetValue, // Add targetValue
-        kpiMode: formData.kpiMode || "AGGREGATED",
+        kpiMode: effectiveKpiMode,
         managerRetentionPercent:
-          formData.kpiMode === "HYBRID" && formData.managerRetentionPercent
+          effectiveKpiMode === "HYBRID" && formData.managerRetentionPercent
             ? parseFloat(formData.managerRetentionPercent)
             : undefined,
         isSupervisoryMode:
-          formData.kpiMode === "HYBRID"
+          effectiveKpiMode === "HYBRID"
             ? Boolean(formData.isSupervisoryMode)
             : false,
         aggregationMethod,

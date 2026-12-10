@@ -31,6 +31,10 @@ import {
 } from "@/lib/objectives/kpiWeightScope";
 import { basisQuartersEqualAnnual } from "@/utils/basisCalculation";
 import { isAggregationMethodAllowed } from "@/lib/objectives/kpiAggregationOptions";
+import {
+  isPersonnelObjective,
+  resolveEffectiveKpiMode,
+} from "@/lib/objectives/kpiModeDefaults";
 
 interface CreateKPIFormProps {
   objectiveId: string;
@@ -65,6 +69,7 @@ export default function CreateKPIForm({
     organizationId: (objective as any)?.organizationId || (objective as any)?.organization?.organizationId,
     isCorporate: usesAnnualOnlyKpiTargets(objective),
     isSupport: objective.cascadeType === "SUPPORT",
+    isPersonnel: isPersonnelObjective(objective),
     supportSourceIds: (objective.supportSources ?? []).map(
       (source) => source.sourceCorporateKpi.kpiId,
     ),
@@ -117,8 +122,14 @@ export default function CreateKPIForm({
 
   const isCorporate = usesAnnualOnlyKpiTargets(objective);
   const isSupport = objective.cascadeType === "SUPPORT";
+  const isPersonnel = isPersonnelObjective(objective);
   const supportSources = objective.supportSources ?? [];
   const effectiveObjectiveType = objective?.assigneeType || objective?.type;
+  const effectiveKpiMode = resolveEffectiveKpiMode({
+    kpiMode: formData.kpiMode,
+    isSupport,
+    isPersonnel,
+  });
 
   const strategicYear = availableYears[0];
 
@@ -542,7 +553,7 @@ export default function CreateKPIForm({
             carryPolicy={formData.carryPolicy}
             onCarryPolicyChange={(value) => updateField("carryPolicy", value)}
             unitType={formData.unitType}
-            kpiMode={formData.kpiMode || (isSupport ? "DIRECT" : "AGGREGATED")}
+            kpiMode={effectiveKpiMode}
             calculationBasisSource={formData.calculationBasisSource}
             candidateKpis={
               existingKPIs.length > 0

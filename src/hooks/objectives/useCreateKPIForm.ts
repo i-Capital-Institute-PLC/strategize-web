@@ -23,6 +23,11 @@ import type {
 } from "@/types/graphql";
 import { isAggregationMethodAllowed } from "@/lib/objectives/kpiAggregationOptions";
 import {
+  getDefaultKpiMode,
+  normalizeAggregationMethodForMode,
+  resolveEffectiveKpiMode,
+} from "@/lib/objectives/kpiModeDefaults";
+import {
   measurementUnitForKpiUnitType,
   normalizeKpiCreationEnums,
 } from "@/lib/objectives/kpi-enum-normalization";
@@ -75,6 +80,7 @@ interface UseCreateKPIFormProps {
   organizationId?: string;
   isCorporate?: boolean;
   isSupport?: boolean;
+  isPersonnel?: boolean;
   supportSourceIds?: string[];
 }
 
@@ -83,6 +89,7 @@ export function useCreateKPIForm({
   organizationId: propOrganizationId,
   isCorporate = false,
   isSupport = false,
+  isPersonnel = false,
   supportSourceIds = [],
 }: UseCreateKPIFormProps) {
   const { createKpi } = useKPIMutations();
@@ -123,7 +130,7 @@ export function useCreateKPIForm({
     status: "NOT_SUBMITTED",
     unitType: "NUMBER",
     quarterlyAggregationMethod: "SUM",
-    kpiMode: isSupport ? "DIRECT" : "AGGREGATED",
+    kpiMode: getDefaultKpiMode({ isSupport, isPersonnel }),
     managerRetentionPercent: "30",
     isSupervisoryMode: false,
     aggregationMethod: "SUM",
@@ -295,14 +302,25 @@ export function useCreateKPIForm({
           "Choose an aggregation method compatible with this KPI unit and calculation basis",
         );
       }
+      const effectiveKpiMode = resolveEffectiveKpiMode({
+        kpiMode: formData.kpiMode,
+        isSupport,
+        isPersonnel,
+      });
+      const effectiveAggregationMethod = normalizeAggregationMethodForMode({
+        method: formData.aggregationMethod,
+        kpiMode: effectiveKpiMode,
+        calculationBasisSource: basisSource,
+      });
+
       if (
-        formData.aggregationMethod === "SIMPLE_AVERAGE" &&
-        formData.kpiMode !== "AGGREGATED"
+        effectiveAggregationMethod === "SIMPLE_AVERAGE" &&
+        effectiveKpiMode !== "AGGREGATED"
       ) {
         throw new Error("Score average requires Aggregated KPI mode");
       }
       if (
-        formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
+        effectiveAggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
         basisSource === "NONE" &&
         !formData.weightingBasisKpiId
       ) {
@@ -324,26 +342,26 @@ export function useCreateKPIForm({
         organizationId: organizationId, // Required by backend
         targetValue: annualValue, // Use the annual target value directly
         targets: targets,
-        kpiMode: formData.kpiMode || (isSupport ? "DIRECT" : "AGGREGATED"),
+        kpiMode: effectiveKpiMode,
         managerRetentionPercent:
-          formData.kpiMode === "HYBRID" && formData.managerRetentionPercent
+          effectiveKpiMode === "HYBRID" && formData.managerRetentionPercent
             ? parseFloat(formData.managerRetentionPercent)
             : undefined,
         isSupervisoryMode:
-          formData.kpiMode === "HYBRID" &&
+          effectiveKpiMode === "HYBRID" &&
           (!isRateLike || basisSource !== "NONE")
             ? Boolean(formData.isSupervisoryMode)
             : false,
-        aggregationMethod: formData.aggregationMethod,
+        aggregationMethod: effectiveAggregationMethod,
         weightingBasisKpiId:
-          formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
+          effectiveAggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" &&
           basisSource !== "DIRECT_VALUE"
             ? formData.weightingBasisKpiId || undefined
             : undefined,
         aggregationWeightSource: formData.aggregationWeightSource,
         carryPolicy:
-          formData.aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" ||
-          formData.aggregationMethod === "SIMPLE_AVERAGE" ||
+          effectiveAggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" ||
+          effectiveAggregationMethod === "SIMPLE_AVERAGE" ||
           formData.unitType === "PERCENT" || formData.unitType === "RATIO"
             ? "NONE"
             : formData.carryPolicy,

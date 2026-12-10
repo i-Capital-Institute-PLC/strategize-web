@@ -30,6 +30,10 @@ import {
 } from "./kpi-form";
 import { kpiLogger } from "@/lib/logger";
 import { normalizeKpiCreationEnums } from "@/lib/objectives/kpi-enum-normalization";
+import {
+  getDefaultKpiMode,
+  isPersonnelObjective,
+} from "@/lib/objectives/kpiModeDefaults";
 
 interface KPIFormProps {
   objectiveId: string;
@@ -170,6 +174,9 @@ export default function KPIForm({
           validTargets.length > 0
             ? Math.max(...validTargets.map((t) => t.target))
             : 0, // Calculate from targets
+        ...(isPersonnelObjective(objective)
+          ? { kpiMode: getDefaultKpiMode({ isPersonnel: true }) }
+          : {}),
         ...(parentId ? { parentId } : {}),
       });
 
