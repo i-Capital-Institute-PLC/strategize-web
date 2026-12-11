@@ -54,7 +54,6 @@ export const SubmissionsFragment = gql`
     type
     level
     approvalDepartmentId
-    unitApprovalApproverId
     status
     reason
     createdAt
