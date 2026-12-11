@@ -14,6 +14,7 @@ export const GET_CHECKINOUT_SESSIONS = gql`
     $page: Int!
     $strategicPeriodId: ID
     $supervisorUserId: ID
+    $corporateOnly: Boolean
   ) {
     checkinoutSessions(
       employeeUserId: $employeeUserId
@@ -22,6 +23,7 @@ export const GET_CHECKINOUT_SESSIONS = gql`
       page: $page
       strategicPeriodId: $strategicPeriodId
       supervisorUserId: $supervisorUserId
+      corporateOnly: $corporateOnly
     ) {
       items {
         checkinoutSessionId

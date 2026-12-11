@@ -536,7 +536,9 @@ export default function CheckInPage() {
     loading: allSessionsLoading,
     refetch: refetchAllSessions,
   } = useQuery(GET_CHECKINOUT_SESSIONS, {
-    variables: { limit: 200, page: 1 },
+    // Corporate check-in screen: only sessions of direct CEO reports
+    // (division/department screens use their own queries without this flag).
+    variables: { limit: 200, page: 1, corporateOnly: true },
     skip: !hasSuperAdminAccess,
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
@@ -628,6 +630,7 @@ export default function CheckInPage() {
       strategicPeriodId: weekScope?.strategicPeriodId,
       page: 1,
       limit: 500,
+      corporateOnly: true,
     },
     skip: !canLoadWeekParticipants,
     fetchPolicy: "cache-and-network",
