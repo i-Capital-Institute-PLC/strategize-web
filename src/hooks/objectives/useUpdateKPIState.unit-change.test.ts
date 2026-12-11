@@ -26,6 +26,9 @@ vi.mock("@/hooks/objectives/useKPIs", () => ({
 vi.mock("@/hooks/objectives/useKPIMutations", () => ({
   useKPIMutations: () => ({ updateKpi }),
 }));
+vi.mock("@/hooks/auth/useAuth", () => ({
+  useAuth: () => ({ user: { employeeId: "manager", role: "MANAGER" } }),
+}));
 vi.mock("sonner", () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 vi.mock("@/stores", () => ({
   useStrategicPeriodStore: (selector: (s: unknown) => unknown) =>

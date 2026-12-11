@@ -1,6 +1,8 @@
 import { buildAssignedQuarterTargets } from "@/utils/quarterTargetAllocation";
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
+import { useAuth } from "@/hooks/auth/useAuth";
+import { isCascadedBasisLockedFor } from "@/lib/objectives/cascadedBasisLock";
 import { useApolloClient } from "@apollo/client";
 import { useKPI } from "@/hooks/objectives/useKPIs";
 import { useKPIMutations } from "@/hooks/objectives/useKPIMutations";
@@ -111,7 +113,11 @@ export function useUpdateKPIState({
     kpi?.parent?.kpiId ? { kpiId: kpi.parent.kpiId } : { kpiId: "" },
   );
 
+  const { user } = useAuth();
   const isCorporate = usesAnnualOnlyKpiTargetsForKpi(kpi);
+  // The assignee of a cascaded numerator/denominator KPI cannot edit its
+  // target, numerator or denominator (enforced again by the API).
+  const isCascadedBasisLocked = isCascadedBasisLockedFor(kpi, user);
   const isSupport =
     objectiveOverride?.cascadeType === "SUPPORT" ||
     (kpi?.objective as any)?.cascadeType === "SUPPORT" ||
@@ -903,7 +909,7 @@ export function useUpdateKPIState({
       return;
     }
 
-    if (unitChanged) {
+    if (unitChanged && !isCascadedBasisLocked) {
       // Targets were reset on the unit change: a NEW target in the NEW unit is required.
       const typed =
         isCorporate || isSupport
@@ -915,7 +921,7 @@ export function useUpdateKPIState({
       if (unitError) throw new Error(unitError);
     }
 
-    if (!isCorporate) {
+    if (!isCorporate && !isCascadedBasisLocked) {
       const quarterSet = yearlyQuarters[strategicTimeline];
       if (!quarterSet) {
         throw new Error("Quarterly breakdown is required");
@@ -1195,6 +1201,14 @@ export function useUpdateKPIState({
         ...(targets.length > 0 && { targets }),
       };
 
+      if (isCascadedBasisLocked) {
+        // Read-only for the assignee: never send target/numerator/denominator.
+        delete updateInput.targetValue;
+        delete updateInput.targets;
+        delete updateInput.directBasisValue;
+        delete updateInput.directBasisTargets;
+      }
+
       console.log("🎯 Updating KPI with input:", {
         kpiId: updateInput.kpiId,
         name: updateInput.name,
@@ -1253,6 +1267,7 @@ export function useUpdateKPIState({
     isCorporate,
     isSupport,
     unitChanged,
+    isCascadedBasisLocked,
     basisQuarters,
   ]);
 
@@ -1303,6 +1318,7 @@ export function useUpdateKPIState({
     weightAllocation,
     unitChanged,
     originalUnitType,
+    isCascadedBasisLocked,
     setYearlyQuarters,
     setBasisQuarters, // Export setter for QuarterlyBreakdown
 

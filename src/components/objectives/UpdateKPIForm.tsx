@@ -123,6 +123,7 @@ export default function UpdateKPIForm({
     basisQuarters,
     weightAllocation,
     unitChanged,
+    isCascadedBasisLocked,
     setYearlyQuarters,
     setBasisQuarters,
     updateField,
@@ -244,7 +245,8 @@ export default function UpdateKPIForm({
   // For non-corporate KPIs, fields are only editable if not approved
   const canEditStructure = isCorporate || kpi.status !== "APPROVED";
   const canEditWeight = isCorporate || kpi.status !== "APPROVED";
-  const canEditTargets = isCorporate || kpi.status !== "APPROVED";
+  const canEditTargets =
+    (isCorporate || kpi.status !== "APPROVED") && !isCascadedBasisLocked;
 
   // Lock annual target for all non-corporate KPIs that are cascaded from a parent
   // Only lock if we actually found a valid assigned target (> 0) from the parent.
@@ -339,6 +341,17 @@ export default function UpdateKPIForm({
             />
           </KPIFormSection>
 
+          {isCascadedBasisLocked && (
+            <div
+              role="note"
+              data-testid="cascaded-basis-locked"
+              className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"
+            >
+              The target, numerator and denominator of this cascaded KPI were set
+              by the person who assigned it and are read-only.
+            </div>
+          )}
+
           {unitChanged && (
             <div
               role="alert"
@@ -405,7 +418,7 @@ export default function UpdateKPIForm({
             candidateKpis={existingKPIs}
             currentKpiId={kpiId}
             isCorporate={isCorporate}
-            disabled={!canEditStructure}
+            disabled={!canEditStructure || isCascadedBasisLocked}
           />
 
           <KpiAggregationSelector
