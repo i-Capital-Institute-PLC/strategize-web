@@ -1,5 +1,6 @@
 import { buildAssignedQuarterTargets } from "@/utils/quarterTargetAllocation";
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { toast } from "sonner";
 import { useApolloClient } from "@apollo/client";
 import { useKPI } from "@/hooks/objectives/useKPIs";
 import { useKPIMutations } from "@/hooks/objectives/useKPIMutations";
@@ -38,6 +39,8 @@ import {
 
 import { measurementUnitForKpiUnitType } from "@/lib/objectives/kpi-enum-normalization";
 import { useStrategicPeriodStore } from "@/stores";
+import { invalidateLogbookScorecardCaches } from "@/lib/graphql/cache-invalidation";
+import { validateTargetsForUnit } from "@/lib/objectives/kpiUnitChange";
 import {
   getWeightAllocationForObjective,
   usesAnnualOnlyKpiTargetsForKpi,
@@ -188,6 +191,22 @@ export function useUpdateKPIState({
   // Form submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // The unit the KPI was saved with. While formData.unitType differs from it,
+  // the targets in the form belong to the NEW unit and the old ones are stale.
+  const [originalUnitType, setOriginalUnitType] = useState<KpiUnitType | null>(
+    null,
+  );
+  // Values captured when the unit first leaves the saved one, restored if the
+  // user switches back before saving (number -> percentage -> number).
+  const preUnitChangeSnapshot = useRef<{
+    annualTarget: string;
+    yearlyQuarters: typeof yearlyQuarters;
+    basisQuarters: BasisQuarterValues;
+    formData: Partial<UpdateKPIFormData>;
+  } | null>(null);
+  const unitChanged =
+    originalUnitType !== null && formData.unitType !== originalUnitType;
+
   // Track if we've already auto-populated from parent to avoid overwriting user edits
   const [hasAutoPopulated, setHasAutoPopulated] = useState(false);
 
@@ -217,6 +236,10 @@ export function useUpdateKPIState({
         kpiMode: loadedKpiMode,
         calculationBasisSource: loadedBasisSource,
       });
+
+      // A (re)loaded KPI is the new source of truth: drop any unsaved unit-change state.
+      setOriginalUnitType(resolvedUnitType);
+      preUnitChangeSnapshot.current = null;
 
       // Initialize form data from current KPI
       setFormData((prev) => ({
@@ -666,6 +689,91 @@ export function useUpdateKPIState({
     yearlyQuarters,
   ]);
 
+  // Switch the unit: reset the target inputs (they were typed in the old unit),
+  // re-derive unit-dependent settings, and restore the saved values if the user
+  // returns to the original unit before saving.
+  const applyUnitChange = (nextUnit: KpiUnitType) => {
+      if (nextUnit === formData.unitType) return;
+
+      if (nextUnit === originalUnitType && preUnitChangeSnapshot.current) {
+        const snapshot = preUnitChangeSnapshot.current;
+        preUnitChangeSnapshot.current = null;
+        setAnnualTarget(snapshot.annualTarget);
+        setYearlyQuarters(snapshot.yearlyQuarters);
+        setBasisQuarters(snapshot.basisQuarters);
+        setFormData((prev) => ({ ...prev, ...snapshot.formData, unitType: nextUnit }));
+        return;
+      }
+
+      if (!preUnitChangeSnapshot.current && formData.unitType === originalUnitType) {
+        preUnitChangeSnapshot.current = {
+          annualTarget,
+          yearlyQuarters,
+          basisQuarters,
+          formData: {
+            quarterlyAggregationMethod: formData.quarterlyAggregationMethod,
+            aggregationMethod: formData.aggregationMethod,
+            carryPolicy: formData.carryPolicy,
+            calculationBasisSource: formData.calculationBasisSource,
+            actualBasisSource: formData.actualBasisSource,
+            weightingBasisKpiId: formData.weightingBasisKpiId,
+            directBasisValue: formData.directBasisValue,
+          },
+        };
+      }
+
+      const isRate = nextUnit === "PERCENT" || nextUnit === "RATIO";
+      const isManual = !kpi?.calculationType || kpi.calculationType === "MANUAL_VALUE";
+      const nextBasis: KpiCalculationBasisSource = isRate
+        ? formData.calculationBasisSource
+        : "NONE";
+      const nextAggregation = getCompatibleAggregationMethod({
+        method: formData.aggregationMethod || "SUM",
+        unitType: nextUnit,
+        calculationBasisSource: nextBasis,
+        calculationType: kpi?.calculationType,
+      });
+      const nextQuarterlyMethod: KpiQuarterlyAggregationMethod = isManual
+        ? isRate
+          ? "AVERAGE"
+          : "SUM"
+        : formData.quarterlyAggregationMethod;
+      const carryRestricted = getCarryForwardRestriction({
+        method: nextAggregation,
+        unitType: nextUnit,
+        quarterlyAggregationMethod: nextQuarterlyMethod,
+        calculationBasisSource: nextBasis,
+        calculationType: kpi?.calculationType,
+      });
+
+      // Targets typed in the old unit must not survive the change.
+      setAnnualTarget("0");
+      if (strategicTimeline) {
+        setYearlyQuarters((prev) => ({
+          ...prev,
+          [strategicTimeline]: {
+            q1: "0",
+            q2: "0",
+            q3: "0",
+            q4: "0",
+            notApplicable: prev[strategicTimeline]?.notApplicable,
+          },
+        }));
+      }
+      if (!isRate) setBasisQuarters({ ...EMPTY_BASIS_QUARTERS });
+
+      setFormData((prev) => ({
+        ...prev,
+        unitType: nextUnit,
+        quarterlyAggregationMethod: nextQuarterlyMethod,
+        aggregationMethod: nextAggregation,
+        calculationBasisSource: nextBasis,
+        carryPolicy: carryRestricted ? "NONE" : prev.carryPolicy,
+        ...(isRate ? {} : { directBasisValue: "", actualBasisSource: "USE_APPROVED_BASIS" as KpiActualBasisSource }),
+        ...(nextUnit === "PERCENTAGE_POINTS" ? percentagePointKpiSettings : {}),
+      }));
+  };
+
   // Update form field
   const updateField = useCallback(
     (
@@ -674,17 +782,24 @@ export function useUpdateKPIState({
     ) => {
       if (kpi?.status === "APPROVED" && !isCorporate) return;
 
+      if (field === "unitType") {
+        applyUnitChange(value as KpiUnitType);
+        return;
+      }
+
       setFormData((prev) => ({
         ...prev,
         [field]: value,
-        ...(field === "unitType" && value === "PERCENTAGE_POINTS" ? percentagePointKpiSettings : {}),
       }));
     },
-    [kpi?.status, isCorporate],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [kpi?.status, isCorporate, formData, originalUnitType, annualTarget, yearlyQuarters, basisQuarters, strategicTimeline],
   );
 
   const assignedAnnualTarget = useMemo(() => {
-    if (!strategicTimeline || isSupport) return null;
+    // After a unit change the assigned/parent target is expressed in the old
+    // unit: it must not lock or override the new target.
+    if (!strategicTimeline || isSupport || unitChanged) return null;
 
     // 1. PRIMARY: Use the current KPI's own assignedTargetValue
     // This is the value specifically assigned to THIS KPI during cascading (e.g., 168M for division)
@@ -777,7 +892,7 @@ export function useUpdateKPIState({
 
     console.log("🎯 No assigned target found, returning null");
     return null;
-  }, [kpi, parentKpi, strategicTimeline, annualTarget, isSupport]);
+  }, [kpi, parentKpi, strategicTimeline, annualTarget, isSupport, unitChanged]);
 
   // Handle form submission
   const handleSubmit = useCallback(async (afterKpiUpdate?: () => Promise<void>) => {
@@ -786,6 +901,18 @@ export function useUpdateKPIState({
     if (!kpi) {
       // toast.error("KPI not found");
       return;
+    }
+
+    if (unitChanged) {
+      // Targets were reset on the unit change: a NEW target in the NEW unit is required.
+      const typed =
+        isCorporate || isSupport
+          ? [Number(annualTarget)]
+          : (["q1", "q2", "q3", "q4"] as const)
+              .filter((qKey) => !yearlyQuarters[strategicTimeline]?.notApplicable?.[qKey])
+              .map((qKey) => Number(yearlyQuarters[strategicTimeline]?.[qKey] ?? 0));
+      const unitError = validateTargetsForUnit(formData.unitType ?? "NUMBER", typed);
+      if (unitError) throw new Error(unitError);
     }
 
     if (!isCorporate) {
@@ -817,7 +944,7 @@ export function useUpdateKPIState({
           "At least one applicable quarter must have a target value greater than zero",
         );
       }
-      const annualValue =
+      const annualValueBase =
         !isSupport && kpi.assignedTargetValue != null && kpi.assignedTargetValue >= 0
           ? kpi.assignedTargetValue
           : !isSupport && assignedAnnualTarget && assignedAnnualTarget > 0
@@ -839,6 +966,10 @@ export function useUpdateKPIState({
       const plannedAnnual = source === "DIRECT_VALUE"
         ? weightedQuarterTarget(applicableEntries, basisQuarters)
         : averageBased ? total / divisor : total;
+      // After a unit change the old assigned target is stale: the annual target
+      // is whatever the newly entered quarters add up to.
+      const annualValue =
+        unitChanged && plannedAnnual !== null ? plannedAnnual : annualValueBase;
       const isFormulaKpi =
         kpi.calculationType === "RATIO_FORMULA" ||
         kpi.calculationType === "SCALAR_FORMULA" ||
@@ -912,7 +1043,11 @@ export function useUpdateKPIState({
         // Formula results are not additive allocations; each child unit plans
         // its own result and reconciles it from exact source components.
         calculatedTargetValue = Number(annualTarget);
-      } else if (kpi.assignedTargetValue != null && kpi.assignedTargetValue >= 0) {
+      } else if (
+        !unitChanged &&
+        kpi.assignedTargetValue != null &&
+        kpi.assignedTargetValue >= 0
+      ) {
         // Preserve the original assigned target value — quarterly breakdown is in the targets array
         calculatedTargetValue = kpi.assignedTargetValue;
       } else if (assignedAnnualTarget && assignedAnnualTarget > 0) {
@@ -1083,10 +1218,18 @@ export function useUpdateKPIState({
       }
       await afterKpiUpdate?.();
 
-      // Refresh any relevant queries
+      // Drop every cached KPI/scorecard read so reopening the form shows the
+      // saved unit and target, then refetch the active ones.
+      invalidateLogbookScorecardCaches(client.cache);
       await client.refetchQueries({
         include: ["GetKpi", "GetKpis"],
       });
+      preUnitChangeSnapshot.current = null;
+      if (unitChanged && (updatedKpi?.cascadedChildCount ?? 0) > 0) {
+        toast.warning(
+          `${updatedKpi?.cascadedChildCount} cascaded child KPI(s) still use targets in the old unit. Re-assign their targets.`,
+        );
+      }
 
       onSuccess?.();
     } catch (error) {
@@ -1108,6 +1251,8 @@ export function useUpdateKPIState({
     assignedAnnualTarget,
     yearlyQuarters,
     isCorporate,
+    isSupport,
+    unitChanged,
     basisQuarters,
   ]);
 
@@ -1156,6 +1301,8 @@ export function useUpdateKPIState({
     yearlyQuarters,
     basisQuarters,
     weightAllocation,
+    unitChanged,
+    originalUnitType,
     setYearlyQuarters,
     setBasisQuarters, // Export setter for QuarterlyBreakdown
 

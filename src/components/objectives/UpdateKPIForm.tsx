@@ -16,6 +16,7 @@ import type {
   Objective,
 } from "@/types/graphql";
 import { useUpdateKPIState } from "@/hooks/objectives/useUpdateKPIState";
+import { UNIT_CHANGE_WARNING } from "@/lib/objectives/kpiUnitChange";
 import { usesAnnualOnlyKpiTargets } from "@/lib/objectives/kpiWeightScope";
 import {
   isPersonnelKpi,
@@ -121,6 +122,7 @@ export default function UpdateKPIForm({
     yearlyQuarters,
     basisQuarters,
     weightAllocation,
+    unitChanged,
     setYearlyQuarters,
     setBasisQuarters,
     updateField,
@@ -336,6 +338,16 @@ export default function UpdateKPIForm({
               }
             />
           </KPIFormSection>
+
+          {unitChanged && (
+            <div
+              role="alert"
+              data-testid="unit-change-warning"
+              className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+            >
+              {UNIT_CHANGE_WARNING}
+            </div>
+          )}
 
           {/* Performance tracking mode settings for Division/Department level scorecards */}
           {showModeSelector && (

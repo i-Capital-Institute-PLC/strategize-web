@@ -74,6 +74,7 @@ export const UPDATE_KPI = gql`
   mutation UpdateKpi($input: UpdateKpiInput!) {
     updateKpi(updateKpiInput: $input) {
       kpiId
+      cascadedChildCount
       name
       description
       kpiType

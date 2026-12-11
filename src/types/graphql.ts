@@ -807,6 +807,8 @@ export interface KpiQuarterPerformanceReport {
 
 export interface Kpi {
   kpiId: string;
+  /** Only set on a unit-changing update: cascaded children still using the old unit. */
+  cascadedChildCount?: number | null;
   organizationId?: string;
   name: string;
   baseline: number; // Float in GraphQL schema
