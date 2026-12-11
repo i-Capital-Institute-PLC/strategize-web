@@ -580,7 +580,6 @@ function ObjectivesApprovalTableContent() {
         myDeptIds.includes(selectedUnitId)
           ? [selectedUnitId]
           : myDeptIds;
-      const combinedLookup = [...allObjectivesForLookup, ...objectives];
 
       filtered = filtered.filter((obj) => {
         // Show objectives explicitly assigned to manager's active department(s)
@@ -592,59 +591,8 @@ function ObjectivesApprovalTableContent() {
           return true;
         }
 
-        // Show personal objectives assigned directly to the manager only when
-        // not cascaded from a previous department they no longer manage.
-        if (isPersonnelObjective(obj) && obj.assigneeId === userEmployeeId) {
-          return matchesActiveDepartmentParent(obj, activeDeptIds, combinedLookup);
-        }
-
-        // Show personnel objectives belonging to manager's current department team members.
-        if (isPersonnelObjective(obj)) {
-          if (!matchesActiveDepartmentParent(obj, activeDeptIds, combinedLookup)) {
-            return false;
-          }
-
-          const emp = employeesData?.employees?.items?.find(
-            (e: any) => e.employeeId === obj.assigneeId,
-          );
-          const empInDept = Boolean(
-            emp?.departments?.some((d: any) =>
-              activeDeptIds.includes(d.departmentId),
-            ) ||
-              emp?.managedDepartmentIds?.some((id: string) =>
-                activeDeptIds.includes(id),
-              ) ||
-              departmentsData?.departments?.items?.some(
-                (d: any) =>
-                  activeDeptIds.includes(d.departmentId) &&
-                  (d.headUserId === obj.assigneeId ||
-                    d.head?.employeeId === obj.assigneeId),
-              ),
-          );
-
-          const deptAncestor = resolveAncestorDepartmentObjective(
-            obj,
-            combinedLookup,
-          );
-          const hasExplicitActiveDeptParent = Boolean(
-            deptAncestor &&
-              deptAncestor.assigneeType === "DEPARTMENT" &&
-              activeDeptIds.includes(deptAncestor.assigneeId || ""),
-          );
-
-          if (empInDept) {
-            return true;
-          }
-
-          // Fallback when employee list is still loading or incomplete: allow objectives
-          // explicitly cascaded from the manager's active department to an active member.
-          return Boolean(
-            hasExplicitActiveDeptParent &&
-              (!employeesData ||
-                (obj.assigneeId && departmentEmployeeIdSet.has(obj.assigneeId))),
-          );
-        }
-
+        // A department head sees only department objectives: personnel
+        // objectives (their own and their team's) are not listed here.
         // Managers do NOT manage divisions; division objectives are hidden
         return false;
       });
@@ -680,29 +628,13 @@ function ObjectivesApprovalTableContent() {
           return match;
         }
 
-        // trace recursive parentage for department and personnel objectives
-        const isDescendantOfMyDiv = (currentObj: Objective): boolean => {
-          if (!currentObj.parent) return false;
-          const parentObj = objectives.find(
-            (o) => o.objectiveId === currentObj.parent?.objectiveId,
-          );
-          if (!parentObj) return false;
-          // Use assigneeType instead of type
-          if (
-            parentObj.assigneeType === "DIVISION" &&
-            myDivIds.includes(parentObj.assigneeId || "")
-          ) {
-            return true;
-          }
-          return isDescendantOfMyDiv(parentObj);
-        };
-
-        // Use assigneeType instead of type for department and personnel checks
+        // A division head sees only division objectives: department and
+        // personnel objectives beneath them are not listed here.
         if (
           obj.assigneeType === "DEPARTMENT" ||
           obj.assigneeType === "PERSONNEL"
         ) {
-          return isDescendantOfMyDiv(obj);
+          return false;
         }
 
         // Show parent corporate objectives for context (no assigneeType means corporate)
@@ -1429,13 +1361,12 @@ function ObjectivesApprovalTableContent() {
                     }
                     // Only ADMIN and SUPER_ADMIN can see corporate tab
                     if (isCorporateRole) return true;
-                    // Directors can see division, department, and personnel tabs
-                    if (guards.isDirector)
-                      return ["division", "department", "personnel"].includes(
-                        tab,
-                      );
-                    // Managers and Coordinators can ONLY see department and personnel tabs
-                    if (guards.isManager || guards.isCoordinator)
+                    // Division heads (Directors) only see division objectives
+                    if (guards.isDirector) return tab === "division";
+                    // Department heads (Managers) only see department objectives
+                    if (guards.isManager) return tab === "department";
+                    // Coordinators keep the department and personnel tabs
+                    if (guards.isCoordinator)
                       return ["department", "personnel"].includes(tab);
                     return false;
                   })
