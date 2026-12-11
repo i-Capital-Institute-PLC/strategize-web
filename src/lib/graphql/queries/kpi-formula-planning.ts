@@ -122,3 +122,23 @@ export const GET_KPI_FORMULA_QUARTER_PLANS = gql`
     }
   }
 `;
+
+export const GET_ASSIGNED_FORMULA_INPUTS = gql`
+  query GetAssignedFormulaInputs(
+    $organizationId: ID!
+    $kpiId: ID!
+    $annualPeriodId: ID
+  ) {
+    assignedFormulaInputs(
+      organizationId: $organizationId
+      kpiId: $kpiId
+      annualPeriodId: $annualPeriodId
+    ) {
+      quarterNumber
+      numerator
+      denominator
+      sharePercent
+      source
+    }
+  }
+`;

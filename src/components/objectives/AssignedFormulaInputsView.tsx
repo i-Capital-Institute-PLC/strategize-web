@@ -2,7 +2,8 @@
 
 import React, { useMemo } from "react";
 import { Loader2 } from "lucide-react";
-import { useKpiFormulaQuarterPlanning } from "@/hooks/kpi-formulas/useKpiFormulaQuarterPlanning";
+import { useQuery } from "@apollo/client";
+import { GET_ASSIGNED_FORMULA_INPUTS } from "@/lib/graphql/queries/kpi-formula-planning";
 import type { Kpi } from "@/types/graphql";
 
 interface AssignedFormulaInputsViewProps {
@@ -11,6 +12,27 @@ interface AssignedFormulaInputsViewProps {
 }
 
 const QUARTERS = [1, 2, 3, 4] as const;
+
+interface AssignedInput {
+  quarterNumber: number;
+  numerator?: string | null;
+  denominator?: string | null;
+  sharePercent: string;
+  source: "OWN" | "PARENT";
+}
+
+/** Drops needless trailing zeros and groups thousands for display. */
+function formatAmount(value: unknown): string {
+  if (value == null || value === "") return "—";
+  const [whole, fraction = ""] = String(value).split(".");
+  const trimmed = fraction.replace(/0+$/, "");
+  const grouped = whole.replace(/B(?=(d{3})+(?!d))/g, ",");
+  return trimmed ? `${grouped}.${trimmed}` : grouped;
+}
+
+function formatShare(value: string): string {
+  return `${formatAmount(value)}%`;
+}
 
 /**
  * Read-only view for the assignee of a cascaded formula KPI: only the
@@ -22,20 +44,30 @@ export function AssignedFormulaInputsView({
   kpi,
   annualPeriodId,
 }: AssignedFormulaInputsViewProps) {
-  const { plans, loading, error } = useKpiFormulaQuarterPlanning({
-    organizationId: kpi.organizationId,
-    kpiId: kpi.kpiId,
-    annualPeriodId,
-    enabled: true,
+  const { data, loading, error } = useQuery<{
+    assignedFormulaInputs: AssignedInput[];
+  }>(GET_ASSIGNED_FORMULA_INPUTS, {
+    variables: {
+      organizationId: kpi.organizationId,
+      kpiId: kpi.kpiId,
+      annualPeriodId,
+    },
+    fetchPolicy: "cache-and-network",
   });
 
   const byQuarter = useMemo(
     () =>
       new Map(
-        (plans ?? []).map((plan) => [plan.quarterPlan.quarterNumber, plan]),
+        (data?.assignedFormulaInputs ?? []).map((row) => [
+          row.quarterNumber,
+          row,
+        ]),
       ),
-    [plans],
+    [data],
   );
+  const share = data?.assignedFormulaInputs?.find(
+    (row) => row.source === "PARENT" && row.numerator != null,
+  )?.sharePercent;
 
   if (loading) {
     return (
@@ -52,8 +84,7 @@ export function AssignedFormulaInputsView({
     );
   }
 
-  const show = (value: unknown) =>
-    value == null || value === "" ? "—" : String(value);
+  const show = formatAmount;
 
   return (
     <div data-testid="assigned-formula-inputs" className="space-y-3">
@@ -75,9 +106,9 @@ export function AssignedFormulaInputsView({
               <tr key={quarter} className="border-t">
                 <td className="py-1 pr-4 font-medium">Q{quarter}</td>
                 <td className="py-1 pr-4">
-                  {show(plan?.numeratorPlannedValue)}
+                  {show(plan?.numerator)}
                 </td>
-                <td className="py-1">{show(plan?.denominatorPlannedValue)}</td>
+                <td className="py-1">{show(plan?.denominator)}</td>
               </tr>
             );
           })}
@@ -85,6 +116,7 @@ export function AssignedFormulaInputsView({
       </table>
       <p className="text-xs text-gray-500">
         These values were assigned to you and are read-only.
+        {share ? ` You receive ${formatShare(share)} of the parent KPI's values.` : ""}
       </p>
     </div>
   );
