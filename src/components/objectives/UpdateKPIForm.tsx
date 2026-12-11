@@ -318,7 +318,7 @@ export default function UpdateKPIForm({
         <p className="text-[11px] text-zinc-500 mt-2">
           {weightAllocation.isOver
             ? "⚠ Total weight exceeds 100%. Please reduce weights to satisfy allocation."
-            : `Available for this objective: ${weightAllocation.remaining.toFixed(1)}%`}
+            : `Available for this objective: ${weightAllocation.remaining.toFixed(1)}% · Approved KPI weights: ${weightAllocation.approved.toFixed(1)}%`}
         </p>
       </div>
 

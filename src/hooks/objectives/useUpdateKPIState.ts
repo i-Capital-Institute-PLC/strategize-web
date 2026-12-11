@@ -472,7 +472,7 @@ export function useUpdateKPIState({
       kpi?.objective?.objectiveId || existingKPIs[0]?.objective?.objectiveId;
 
     if (!objectiveIdForScope) {
-      return { used: 0, remaining: 100, total: 0, isOver: false };
+      return { used: 0, approved: 0, remaining: 100, total: 0, isOver: false };
     }
 
     const kpisPool: Kpi[] =

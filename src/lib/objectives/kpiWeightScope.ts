@@ -11,10 +11,11 @@ export function getKpisForObjectiveWeight(
 ): Kpi[] {
   if (!objectiveId) return [];
 
+  // A rejected KPI is returned for revision, not removed, so it keeps holding its
+  // weight in the objective's 100% budget until it is deleted.
   return kpis.filter(
     (k) =>
       k.objective?.objectiveId === objectiveId &&
-      k.status !== "REJECTED" &&
       k.kpiId !== options?.excludeKpiId
   );
 }
@@ -31,10 +32,12 @@ export function getWeightAllocationForObjective(
 ) {
   const scoped = getKpisForObjectiveWeight(objectiveId, kpis, { excludeKpiId });
   const used = sumKpiWeights(scoped);
+  const approved = sumKpiWeights(scoped.filter((k) => k.status === "APPROVED"));
   const total = used + currentFormWeight;
 
   return {
     used,
+    approved,
     remaining: Math.max(0, 100 - used),
     total,
     isOver: total > 100.01,
