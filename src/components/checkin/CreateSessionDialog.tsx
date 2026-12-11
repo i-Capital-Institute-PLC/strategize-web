@@ -95,7 +95,10 @@ export default function CreateSessionDialog({
   const { data: userData, loading: userLoading } = useQuery(GET_ME);
   const currentUser = userData?.me;
   const safeCurrentUserId = currentUserId || currentUser?.employeeId || "";
-  const isSuperAdmin = currentUser?.role === "SUPER_ADMIN";
+  // The Deputy CEO uses the same server-built candidate list, which contains
+  // only the corporate division directors.
+  const isSuperAdmin =
+    currentUser?.role === "SUPER_ADMIN" || currentUser?.role === "DCEO";
   const isAdmin = currentUser?.role === "ADMIN" || currentUser?.role === "SMEAL" || isSuperAdmin;
 
   // Debug logging

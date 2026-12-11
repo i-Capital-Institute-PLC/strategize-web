@@ -38,6 +38,24 @@ export const hasCheckinSuperAdminAccess = (
 ): boolean => role === "SUPER_ADMIN" || role === "SMEAL";
 
 /**
+ * Corporate check-in (division directors under the CEO office) is created,
+ * drafted and activated only by the Deputy CEO. The Deputy CEO uses the
+ * server-built corporate candidate list; the API enforces the same rule.
+ */
+export const hasCorporateCheckinAccess = (role?: string | null): boolean =>
+  role === "DCEO";
+
+/**
+ * A scheduled week that includes division directors is a corporate week.
+ */
+export const isCorporateScheduleWeek = (week: {
+  sessions?: Array<{ employee?: { role?: string | null } | null }> | null;
+}): boolean =>
+  (week.sessions ?? []).some(
+    (session) => String(session.employee?.role || "").toUpperCase() === "DIRECTOR",
+  );
+
+/**
  * Super Admin sees the full shared session list (all users), same as ADMIN.
  * Kept as a named helper so call sites stay explicit about the role path.
  */

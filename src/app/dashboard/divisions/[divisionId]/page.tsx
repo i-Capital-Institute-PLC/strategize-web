@@ -197,7 +197,7 @@ const DivisionDetailsPage = () => {
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-gray-600">
         <button
-          onClick={() => router.push("/dashboard/divisions")}
+          onClick={() => router.back()}
           className="hover:text-gray-900"
         >
           Divisions

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useReportsPath } from "@/hooks/auth/useViewerRole";
 import type { ReactNode } from "react";
 import {
   Activity,
@@ -259,6 +260,7 @@ function DashboardHeader({
   selectedQuarter?: number;
   scopeLabel: string;
 }) {
+  const reportsPath = useReportsPath();
   return (
     <div className="relative overflow-hidden rounded-3xl border border-indigo-200/70 bg-gradient-to-br from-indigo-50/90 via-white to-violet-50/70 p-6 shadow-sm backdrop-blur-md dark:border-indigo-500/20 dark:from-indigo-950/40 dark:via-zinc-900 dark:to-violet-950/30 sm:p-8">
       {/* Decorative ambient background mesh */}
@@ -303,7 +305,7 @@ function DashboardHeader({
           asChild
           className="group shrink-0 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:bg-indigo-600 hover:shadow-md hover:shadow-indigo-500/20 dark:bg-white dark:text-slate-900 dark:hover:bg-indigo-100 lg:self-center"
         >
-          <Link href="/dashboard/reports" className="flex items-center gap-2">
+          <Link href={reportsPath} className="flex items-center gap-2">
             <span>Open detailed reports</span>
             <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
           </Link>
@@ -1033,6 +1035,7 @@ export default function ExecutivePerformanceDashboard({
   selectedQuarterPeriod,
   scopeLabel,
 }: ExecutivePerformanceDashboardProps) {
+  const reportsPath = useReportsPath();
   const directAchievement = summaryAchievement(primaryReport.summary);
   const hasDirectResult =
     primaryReport.summary.finalCount + primaryReport.summary.provisionalCount >
@@ -1248,7 +1251,7 @@ export default function ExecutivePerformanceDashboard({
             : "Direct and support results are intentionally reported as separate performance streams."}
         </span>
         <Link
-          href="/dashboard/reports"
+          href={reportsPath}
           className="shrink-0 font-semibold text-indigo-600 hover:text-indigo-700 hover:underline dark:text-indigo-400"
         >
           Audit the numbers →

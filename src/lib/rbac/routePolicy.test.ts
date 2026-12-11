@@ -39,11 +39,12 @@ describe("route policy", () => {
       "/dashboard/evaluations",
       "/dashboard/reports",
       "/dashboard/approvals",
+      // Corporate check-in for division directors is the Deputy CEO's.
+      "/dashboard/checkin",
     ]) {
       expect(canRoleAccessRoute("DCEO", route)).toBe(true);
     }
     for (const denied of [
-      "/dashboard/checkin",
       "/dashboard/logbook",
       "/dashboard/admin",
       "/strategy-period/new",

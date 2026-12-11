@@ -293,6 +293,7 @@ export default function DashboardOverview({
               teamPerformance={teamPerformance}
               teamLoading={teamLoading}
               divisionId={isDirector ? userDivisionId : undefined}
+              corporateView={corporateView}
             />
           </div>
         </details>
@@ -307,11 +308,13 @@ function OrganizationDepartmentComparison({
   teamPerformance,
   teamLoading,
   divisionId,
+  corporateView = false,
 }: {
   organizationId: string;
   teamPerformance: any;
   teamLoading: boolean;
   divisionId?: string;
+  corporateView?: boolean;
 }) {
   const router = useRouter();
   const { data: divisionsData, loading: divisionsLoading } = useQuery(
@@ -391,7 +394,11 @@ function OrganizationDepartmentComparison({
           divisions={heatMapData}
           loading={divisionsLoading || departmentsLoading || teamLoading}
           onDepartmentClick={(departmentId) =>
-            router.push(`/dashboard/departments/${departmentId}`)
+            router.push(
+              corporateView
+                ? `/dashboard/corporate-performance/departments/${departmentId}`
+                : `/dashboard/departments/${departmentId}`,
+            )
           }
         />
   );

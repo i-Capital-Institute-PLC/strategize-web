@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2 } from "lucide-react";
 import { useAuthStore } from "@/stores";
@@ -38,6 +39,21 @@ export default function CorporatePerformancePage() {
             achievement, scorecards and KPIs.
           </p>
         </div>
+        <nav className="ml-auto flex flex-wrap gap-2 text-sm">
+          {[
+            ["Detailed reports", "/dashboard/corporate-performance/reports"],
+            ["KPI scorecards", "/dashboard/corporate-performance/kpi-scorecard"],
+            ["Performance", "/dashboard/corporate-performance/performance"],
+          ].map(([label, href]) => (
+            <Link
+              key={href}
+              href={href}
+              className="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
       </div>
       <DashboardOverview corporateView />
     </div>

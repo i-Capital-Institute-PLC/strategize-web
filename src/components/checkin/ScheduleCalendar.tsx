@@ -26,7 +26,11 @@ import {
   formatDateOnly,
   groupScheduleWeeks,
 } from "@/utils/checkin-schedule-groups";
-import { hasCheckinSuperAdminAccess } from "@/utils/checkin-session-groups";
+import {
+  hasCheckinSuperAdminAccess,
+  hasCorporateCheckinAccess,
+  isCorporateScheduleWeek,
+} from "@/utils/checkin-session-groups";
 import { GenerateScheduleDialog } from "./GenerateScheduleDialog";
 import type {
   CheckinoutSchedule,
@@ -55,7 +59,11 @@ export function ScheduleCalendar({
   const hasSuperAdminAccess = hasCheckinSuperAdminAccess(currentUser?.role);
   const isManager =
     currentUser?.role === "MANAGER" || currentUser?.role === "DIRECTOR";
-  const canGenerateSchedule = hasSuperAdminAccess || isManager;
+  const isDceo = hasCorporateCheckinAccess(currentUser?.role);
+  const canGenerateSchedule = hasSuperAdminAccess || isManager || isDceo;
+  // Corporate weeks (division directors) belong to the Deputy CEO alone.
+  const canManageWeek = (week: ScheduleWeek) =>
+    isCorporateScheduleWeek(week) ? isDceo : !isDceo;
   const { data, loading, error, refetch } = useQuery(GET_CHECKINOUT_SCHEDULES, {
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
@@ -119,6 +127,7 @@ export function ScheduleCalendar({
 
   const canEditWeek = (week: ScheduleWeek) =>
     canGenerateSchedule &&
+    canManageWeek(week) &&
     view !== "history" &&
     week.status !== "CLOSED" &&
     week.sessions.length > 0 &&
@@ -296,6 +305,7 @@ export function ScheduleCalendar({
                                               </Button>
                                             )}
                                             {canGenerateSchedule &&
+                                              canManageWeek(week) &&
                                               week.status === "DRAFT" &&
                                               view === "current" && (
                                                 <Button

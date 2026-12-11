@@ -95,9 +95,28 @@ vi.mock("./RescheduleSessionDialog", () => ({
 
 afterEach(cleanup);
 
-describe("ScheduleCalendar SMEAL and SUPER_ADMIN button parity", () => {
+describe("ScheduleCalendar corporate check-in is Deputy CEO only", () => {
+  it("shows Generate schedule, Edit and Activate on a corporate director week to the Deputy CEO", () => {
+    render(
+      <ScheduleCalendar
+        // The Deputy CEO supervises the corporate sessions (same id as the mock supervisor).
+        currentUser={{ employeeId: "super-admin-1", role: "DCEO" }}
+        onSelectSession={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: /Generate schedule/i }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /FY 2026\/27/i }));
+
+    expect(screen.getByRole("button", { name: /^Edit$/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Activate$/i })).toBeTruthy();
+  });
+
   it.each(["SUPER_ADMIN", "SMEAL"])(
-    "shows Generate schedule, Edit, and Activate buttons for %s even on Super Admin schedules",
+    "hides Edit and Activate on a corporate director week from %s",
     (role) => {
       render(
         <ScheduleCalendar
@@ -106,25 +125,10 @@ describe("ScheduleCalendar SMEAL and SUPER_ADMIN button parity", () => {
         />,
       );
 
-      expect(
-        screen.getByRole("button", { name: /Generate schedule/i }),
-      ).toBeTruthy();
-
       fireEvent.click(screen.getByRole("button", { name: /FY 2026\/27/i }));
 
-      const editButton = screen.getByRole("button", { name: /^Edit$/i }) as HTMLButtonElement;
-      const activateButton = screen.getByRole("button", {
-        name: /^Activate$/i,
-      }) as HTMLButtonElement;
-
-      expect(editButton.disabled).toBe(false);
-      expect(activateButton.disabled).toBe(false);
-
-      fireEvent.click(screen.getByRole("button", { name: /Generate schedule/i }));
-      expect(screen.getByText("Generate Dialog Open")).toBeTruthy();
-
-      fireEvent.click(editButton);
-      expect(screen.getByText("Reschedule Dialog Open")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Edit$/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Activate$/i })).toBeNull();
     },
   );
 

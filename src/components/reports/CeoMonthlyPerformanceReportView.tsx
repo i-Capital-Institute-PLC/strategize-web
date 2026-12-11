@@ -8,6 +8,7 @@ import {
   CeoMonthlyPdfItem,
 } from "@/lib/utils/ceo-monthly-pdf-export";
 import { useAuthStore } from "@/stores";
+import { useViewerRole } from "@/hooks/auth/useViewerRole";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -52,6 +53,7 @@ const QUARTERS = [
 
 export default function CeoMonthlyPerformanceReportView() {
   const user = useAuthStore((state) => state.user);
+  const viewerRole = useViewerRole();
 
   // Filter state
   const [fiscalYear, setFiscalYear] = useState<number>(2026);
@@ -63,10 +65,10 @@ export default function CeoMonthlyPerformanceReportView() {
 
   // Role verification (CEO, DCEO, SMEAL, and SUPER_ADMIN only)
   const isAuthorized =
-    user?.role === "CEO" ||
-    user?.role === "DCEO" ||
-    user?.role === "SMEAL" ||
-    user?.role === "SUPER_ADMIN";
+    viewerRole === "CEO" ||
+    viewerRole === "DCEO" ||
+    viewerRole === "SMEAL" ||
+    viewerRole === "SUPER_ADMIN";
 
   // Active quarter configuration
   const activeQuarterConfig = useMemo(() => {

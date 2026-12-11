@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useViewerRole } from "@/hooks/auth/useViewerRole";
 import { useQuery } from "@apollo/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,7 +32,7 @@ export default function UnifiedPerformanceOverview({
   divisionId,
 }: UnifiedPerformanceOverviewProps) {
   const [activeTab, setActiveTab] = useState("overview");
-  const currentUserRole = useAuthStore((state) => state.user?.role);
+  const currentUserRole = useViewerRole();
   const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
 
   console.log('UnifiedPerformanceOverview props:', {

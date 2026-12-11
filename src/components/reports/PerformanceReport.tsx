@@ -8,6 +8,7 @@ import {
 } from "@/lib/graphql/queries/unified-performance";
 import { GET_STRATEGIC_PERIODS } from "@/lib/graphql/queries/strategicPeriods";
 import { useAuthStore } from "@/stores";
+import { useViewerRole } from "@/hooks/auth/useViewerRole";
 import {
   Card,
   CardContent,
@@ -59,7 +60,7 @@ export default function PerformanceReport({
   const [employeeFilter, setEmployeeFilter] = useState("all");
   const user = useAuthStore((state) => state.user);
 
-  const role = user?.role as string | undefined;
+  const role = useViewerRole();
   const hasFullAccess = !!role && FULL_ACCESS_ROLES.has(role);
   const isManager = !!role && MANAGER_ROLES.has(role);
   const canViewTeam = hasFullAccess || isManager;

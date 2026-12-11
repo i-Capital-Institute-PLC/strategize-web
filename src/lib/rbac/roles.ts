@@ -128,6 +128,8 @@ const BASE_ROLE_PERMISSIONS: Record<EmployeeRole, Permission[]> = {
     'checkins:read_all', 'logbook:read_all', 'logbook:approve', 'evaluations:read_all',
     'nav:dashboard', 'nav:objectives', 'nav:divisions', 'nav:departments',
     'nav:reports', 'nav:approvals', 'nav:strategy_period', 'nav:settings',
+    // Corporate check-in for division directors under the CEO office.
+    'nav:checkin',
   ],
   // ==================== NORMAL (Employee) ====================
   // Can only manage their own data

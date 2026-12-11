@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useAuthStore, useStrategicPeriodStore } from "@/stores";
+import { useViewerRole } from "@/hooks/auth/useViewerRole";
 import { Button } from "@/components/ui/button";
 import { useActiveStrategicPlanPeriods } from "@/hooks/strategic-periods/useActiveStrategicPlanPeriods";
 import { GET_KPI_QUARTER_PERFORMANCE_REPORT } from "@/lib/graphql/queries/quarterly-performance";
@@ -81,6 +82,8 @@ const GET_REPORTS_SUMMARY = gql`
 function ReportsContent() {
   const searchParams = useSearchParams();
   const user = useAuthStore((state) => state.user);
+  // Super-admin view for an employee granted Corporate Performance (on its pages only).
+  const viewerRole = useViewerRole();
   const { selectedPeriod } = useStrategicPeriodStore();
   const { strategicPeriods } = useActiveStrategicPlanPeriods();
   const reportContext = useMemo(
@@ -90,17 +93,17 @@ function ReportsContent() {
 
   const fullAccessRoles = new Set(["SUPER_ADMIN", "ADMIN", "SMEAL", "HR", "CEO", "DCEO"]);
   const hasFullAccess =
-    !!user?.role && fullAccessRoles.has(user.role as string);
+    !!viewerRole && fullAccessRoles.has(viewerRole);
   
   const managerRoles = new Set(["MANAGER", "DIRECTOR", "CEO", "DCEO", "SUPER_ADMIN", "ADMIN", "SMEAL", "HR"]);
-  const isManager = !!user?.role && managerRoles.has(user.role as string);
+  const isManager = !!viewerRole && managerRoles.has(viewerRole);
 
   const isExecutiveMonthlyAllowed =
-    user?.role === "CEO" ||
-    user?.role === "DCEO" ||
-    user?.role === "SMEAL" ||
-    user?.role === "SUPER_ADMIN";
-  const isExecutiveOnly = user?.role === "CEO" || user?.role === "DCEO";
+    viewerRole === "CEO" ||
+    viewerRole === "DCEO" ||
+    viewerRole === "SMEAL" ||
+    viewerRole === "SUPER_ADMIN";
+  const isExecutiveOnly = viewerRole === "CEO" || viewerRole === "DCEO";
 
   // Fetch performance summary for metrics
   const { data: summaryData, loading: summaryLoading } = useQuery(GET_REPORTS_SUMMARY, {
@@ -219,12 +222,12 @@ function ReportsContent() {
       raw === "my-submissions" ? "submissions" : raw;
     if (paramTab && !(isExecutiveOnly && paramTab === 'submissions')) return paramTab;
 
-    if (user?.role === "CEO") return "ceo-monthly";
-    if (user?.role === "DCEO") return "quarterly";
+    if (viewerRole === "CEO") return "ceo-monthly";
+    if (viewerRole === "DCEO") return "quarterly";
     if (hasFullAccess) return "kpi-performance";
     if (isManager) return "performance";
     return "individual";
-  }, [searchParams, hasFullAccess, isManager, user?.role]);
+  }, [searchParams, hasFullAccess, isManager, viewerRole]);
 
   const [activeTab, setActiveTab] = useState<string>(defaultTabValue);
   // Keep visited tab panels mounted so Apollo queries do not cold-restart

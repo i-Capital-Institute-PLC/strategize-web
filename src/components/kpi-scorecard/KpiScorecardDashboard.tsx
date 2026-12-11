@@ -1,5 +1,7 @@
 "use client";
 
+import { useViewerRole } from "@/hooks/auth/useViewerRole";
+
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
@@ -22,10 +24,12 @@ function defaultScorecardTab(role?: string) {
 
 export default function KpiScorecardDashboard() {
   const { can } = usePermissions();
-  const role = useAuthStore((state) => state.user?.role);
+  const role = useViewerRole();
+  // Corporate Performance viewers see everything but cannot change anything.
+  const isCorporateViewer = role !== useAuthStore((state) => state.user?.role);
   const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
-  const canManageKpis = role !== 'CEO' && role !== 'DCEO'; // Preserve existing roles; CEO/DCEO are observers.
-  const canReadAll = can("evaluations:read_all");
+  const canManageKpis = !isCorporateViewer && role !== 'CEO' && role !== 'DCEO'; // Preserve existing roles; CEO/DCEO are observers.
+  const canReadAll = isCorporateViewer || can("evaluations:read_all");
   const isOwnDepartmentScope =
     role === "MANAGER" && selectedUnit?.type === "department";
   const isOwnDivisionScope =

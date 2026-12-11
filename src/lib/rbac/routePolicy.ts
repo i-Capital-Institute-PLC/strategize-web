@@ -120,6 +120,7 @@ export function canDceoAccessRoute(path: string): boolean {
     '/dashboard/evaluations',
     '/dashboard/reports',
     '/dashboard/approvals',
+    '/dashboard/checkin',
     '/dashboard/settings',
   ];
   return (

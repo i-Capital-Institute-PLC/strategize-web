@@ -37,6 +37,7 @@ import {
   GET_TEAM_PERFORMANCE_TRENDS,
 } from "@/lib/graphql/queries/unified-performance";
 import { useAuthStore, useStrategicPeriodStore } from "@/stores";
+import { useViewerRole } from "@/hooks/auth/useViewerRole";
 import UnifiedPerformanceOverview from "@/components/performance/UnifiedPerformanceOverview";
 import { PerformanceDistributionChart } from "@/components/performance/PerformanceDistributionChart";
 import { PerformanceTrendChart } from "@/components/performance/PerformanceTrendChart";
@@ -82,7 +83,8 @@ const GET_WEIGHT_CONFIG = gql`
 export default function PerformancePage() {
   const user = useAuthStore((state) => state.user);
   const selectedPeriod = useStrategicPeriodStore((state) => state.selectedPeriod);
-  const userRole = user?.role as string | undefined;
+  // Super-admin view for an employee granted Corporate Performance (on its pages only).
+  const userRole = useViewerRole();
   
   // Filter state
   const [filters, setFilters] = useState<PerformanceFilterState>({

@@ -41,7 +41,10 @@ import {
   isSchedulePreviewBlocker,
   schedulePreviewReason,
 } from "@/utils/checkin-schedule-groups";
-import { hasCheckinSuperAdminAccess } from "@/utils/checkin-session-groups";
+import {
+  hasCheckinSuperAdminAccess,
+  hasCorporateCheckinAccess,
+} from "@/utils/checkin-session-groups";
 import type { ScheduleEmployee, SchedulePreview } from "./schedule-types";
 
 interface GenerateScheduleDialogProps {
@@ -58,7 +61,10 @@ export function GenerateScheduleDialog({
   onGenerated,
 }: GenerateScheduleDialogProps) {
   const user = useAuthStore((state) => state.user);
-  const hasSuperAdminAccess = hasCheckinSuperAdminAccess(user?.role);
+  // The Deputy CEO uses the same server-built candidate list, which contains
+  // only the corporate division directors.
+  const hasSuperAdminAccess =
+    hasCheckinSuperAdminAccess(user?.role) || hasCorporateCheckinAccess(user?.role);
   const isManager = user?.role === "MANAGER" || user?.role === "DIRECTOR";
   const canGenerateSchedule = hasSuperAdminAccess || isManager;
 
