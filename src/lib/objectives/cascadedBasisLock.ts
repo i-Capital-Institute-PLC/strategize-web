@@ -7,6 +7,7 @@
 interface LockableKpi {
   parent?: { kpiId?: string | null } | null;
   calculationBasisSource?: string | null;
+  calculationType?: string | null;
   assigneeId?: string | null;
   assignerId?: string | null;
   createdBy?: { employeeId?: string | null } | null;
@@ -23,9 +24,11 @@ export function isCascadedBasisLockedFor(
 ): boolean {
   if (!kpi || !user?.employeeId) return false;
   if (!kpi.parent?.kpiId) return false;
-  if (!kpi.calculationBasisSource || kpi.calculationBasisSource === "NONE") {
-    return false;
-  }
+  const basisDriven =
+    Boolean(kpi.calculationBasisSource) && kpi.calculationBasisSource !== "NONE";
+  const formulaDriven =
+    Boolean(kpi.calculationType) && kpi.calculationType !== "MANUAL_VALUE";
+  if (!basisDriven && !formulaDriven) return false;
   if (user.role === "SUPER_ADMIN") return false;
   if (kpi.assignerId === user.employeeId) return false;
   if (kpi.createdBy?.employeeId === user.employeeId) return false;

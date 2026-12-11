@@ -16,6 +16,7 @@ import type {
   Objective,
 } from "@/types/graphql";
 import { useUpdateKPIState } from "@/hooks/objectives/useUpdateKPIState";
+import { AssignedFormulaInputsView } from "@/components/objectives/AssignedFormulaInputsView";
 import { UNIT_CHANGE_WARNING } from "@/lib/objectives/kpiUnitChange";
 import { usesAnnualOnlyKpiTargets } from "@/lib/objectives/kpiWeightScope";
 import {
@@ -607,14 +608,23 @@ export default function UpdateKPIForm({
 
               {isFormulaKpi && (
                 <div className="mt-8 border-t pt-8">
-                  <FormulaQuarterPlanningCard
-                    ref={formulaPlanningRef}
-                    kpi={kpi}
-                    annualPeriodId={
-                      planningObjective?.strategicPeriod?.strategicPeriodId
-                    }
-                    canEdit={canEditTargets}
-                  />
+                  {isCascadedBasisLocked ? (
+                    <AssignedFormulaInputsView
+                      kpi={kpi}
+                      annualPeriodId={
+                        planningObjective?.strategicPeriod?.strategicPeriodId
+                      }
+                    />
+                  ) : (
+                    <FormulaQuarterPlanningCard
+                      ref={formulaPlanningRef}
+                      kpi={kpi}
+                      annualPeriodId={
+                        planningObjective?.strategicPeriod?.strategicPeriodId
+                      }
+                      canEdit={canEditTargets}
+                    />
+                  )}
                 </div>
               )}
             </KPIFormSection>

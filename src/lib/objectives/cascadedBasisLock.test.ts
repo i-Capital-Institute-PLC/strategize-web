@@ -36,4 +36,21 @@ describe("isCascadedBasisLockedFor", () => {
     ).toBe(false);
     expect(isCascadedBasisLockedFor(null, user)).toBe(false);
   });
+
+  it("locks cascaded formula KPIs for the assignee", () => {
+    const formula = {
+      ...cascaded,
+      calculationBasisSource: "NONE",
+      calculationType: "RATIO_FORMULA",
+    };
+    expect(
+      isCascadedBasisLockedFor(formula, { employeeId: "employee", role: "NORMAL" }),
+    ).toBe(true);
+    expect(
+      isCascadedBasisLockedFor(
+        { ...formula, calculationType: "MANUAL_VALUE" },
+        { employeeId: "employee", role: "NORMAL" },
+      ),
+    ).toBe(false);
+  });
 });
