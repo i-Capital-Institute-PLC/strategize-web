@@ -46,7 +46,8 @@ export const hasCorporateCheckinAccess = (role?: string | null): boolean =>
   role === "DCEO" || role === "SUPER_ADMIN";
 
 /**
- * A scheduled week that includes division directors is a corporate week.
+ * Heuristic for a corporate week (includes division directors). The API is the
+ * authority: it filters corporate schedules and enforces who may manage them.
  */
 export const isCorporateScheduleWeek = (week: {
   sessions?: Array<{ employee?: { role?: string | null } | null }> | null;
