@@ -118,6 +118,7 @@ export const GET_KPIS = gql`
           carryIn
           effectiveTarget
         directBasisTarget
+        approvedBasisTarget
           status
           version
           isApplicable
@@ -274,6 +275,7 @@ export const GET_KPI = gql`
         carryIn
         effectiveTarget
         directBasisTarget
+        approvedBasisTarget
         status
         version
         isApplicable
@@ -361,6 +363,7 @@ export const GET_KPIS_BY_OBJECTIVE = gql`
           carryIn
           effectiveTarget
         directBasisTarget
+        approvedBasisTarget
           status
           version
           isApplicable
@@ -475,6 +478,7 @@ export const GET_MY_KPIS = gql`
           carryIn
           effectiveTarget
         directBasisTarget
+        approvedBasisTarget
           status
           version
           isApplicable

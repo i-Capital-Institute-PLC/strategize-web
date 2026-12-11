@@ -43,6 +43,7 @@ export const GET_UNITS = gql`
           email
           picture
           title
+          status
         }
         members {
           employeeId
@@ -50,6 +51,7 @@ export const GET_UNITS = gql`
           email
           picture
           title
+          status
         }
         createdAt
         updatedAt

@@ -4,17 +4,14 @@ import { useState, useMemo, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import React from "react";
 import SubmissionApprovalTable from "./SubmissionApprovalTable";
-import type { GroupedSubmission } from "./SubmissionApprovalTable";
 import DataTablePagination from "@/components/shared/DataTablePagination";
 import { useSubmissionApprovals } from "@/hooks/submissions/useSubmissionApprovals";
 import { useSubmissionApprovalMutations } from "@/hooks/submissions/useSubmissionApprovalMutations";
 import { useAuthStore } from "@/stores";
 import { useObjectives } from "@/hooks/objectives/useObjectives";
-import { useKPIs } from "@/hooks/objectives/useKPIs";
 import { toast } from "sonner";
 import { CheckCircle, XCircle } from "lucide-react";
 import type { SubmissionListMode } from "@/hooks/submissions/types";
-import { getYearlyTotals } from "@/utils/strategic/kpi-math";
 import {
   Select,
   SelectContent,
@@ -125,35 +122,6 @@ export default function SubmissionApprovalsTable({
     page: 1,
     limit: 1000,
   });
-
-  // Fetch all KPIs to resolve targets in approvals view
-  const { kpis: allKpis } = useKPIs({ page: 1, limit: 1000 });
-
-  // Build parent targets from explicit KPI parent links. Array position is not
-  // reliable for cascaded or support KPIs.
-  const strategicTargetsById = useMemo(() => {
-    try {
-      const byChildId: Record<string, Record<string, number>> = {};
-      const kpisById = new Map(
-        (allKpis || []).map((kpi) => [kpi.kpiId, kpi] as const),
-      );
-
-      for (const childKpi of allKpis || []) {
-        const parentKpiId = childKpi.parent?.kpiId;
-        if (!parentKpiId) continue;
-        const parentKpi = kpisById.get(parentKpiId);
-        if (!parentKpi) continue;
-        byChildId[childKpi.kpiId] = getYearlyTotals(
-          parentKpi.targets || [],
-          parentKpi,
-        ).totals;
-      }
-
-      return byChildId;
-    } catch {
-      return {} as Record<string, Record<string, number>>;
-    }
-  }, [allKpis]);
 
   // Submission approval mutations
   const {
@@ -680,7 +648,7 @@ export default function SubmissionApprovalsTable({
 
       {/* Submission Approval Table */}
       <SubmissionApprovalTable
-        submissions={filteredSubmissions as GroupedSubmission[]}
+        submissions={filteredSubmissions}
         selected={selected}
         onSelect={handleSelect}
         onApproveSubmission={handleApproveSubmission}
@@ -689,8 +657,6 @@ export default function SubmissionApprovalsTable({
         error={error}
         readOnly={readOnly}
         allObjectives={allObjectivesLookup}
-        allKpis={allKpis}
-        strategicTargetsById={strategicTargetsById}
       />
 
       {/* Pagination */}

@@ -17,7 +17,7 @@ import { toast } from "sonner";
 interface Submission {
   submissionId: string;
   type: "OBJECTIVE" | "KPI";
-  level: "DEPARTMENT" | "DIVISION" | "PERSONNEL";
+  level: "DEPARTMENT" | "DIVISION" | "UNIT" | "PERSONNEL";
   status: "PENDING" | "APPROVED" | "REJECTED";
   reason?: string;
   submittedBy: {

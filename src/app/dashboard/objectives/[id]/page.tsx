@@ -448,12 +448,15 @@ export default function ObjectiveDetailPage() {
     objective.cascadeStatus === "approved" ||
     Boolean(objective.approvedAt);
   const assignDownstream = canAssignDownstream(objectiveContext, objectiveKPIs);
+  const isUnitObjective = objective.assigneeType === "UNIT" || objective.type === "UNIT";
+  const supportsDownstreamAssignment =
+    isUnitObjective ||
+    isTopLevelCorporateObjective(objectiveContext) ||
+    isDivisionLevelObjective(objectiveContext) ||
+    isDepartmentLevelObjective(objectiveContext);
   const showAssignButton =
-    !isObjectiveLocked &&
-    !hasBeenAssigned() &&
-    (isTopLevelCorporateObjective(objectiveContext) ||
-      isDivisionLevelObjective(objectiveContext) ||
-      isDepartmentLevelObjective(objectiveContext));
+    supportsDownstreamAssignment &&
+    (assignDownstream.allowed || (!isObjectiveLocked && !hasBeenAssigned()));
   const showSubmitButton =
     !isObjectiveLocked &&
     !isTopLevelCorporateObjective(objectiveContext) &&
@@ -551,7 +554,7 @@ export default function ObjectiveDetailPage() {
               </Button>
             ))}
 
-          {/* Assign button - show for unassigned objectives that can be assigned */}
+          {/* Keep downstream assignment available after KPI approval. */}
           {showAssignButton && (
             <Button
               onClick={() => {

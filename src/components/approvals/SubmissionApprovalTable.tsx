@@ -31,104 +31,16 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ApproveSubmissionDialog from "./ApproveSubmissionDialog";
 import RejectSubmissionDialog from "./RejectSubmissionDialog";
 import ApproveObjectiveWithKPIsDialog from "./ApproveObjectiveWithKPIsDialog";
-import { Kpi } from "@/types/graphql";
+import type { GroupedSubmission } from "@/hooks/submissions/types";
 import { useAuthStore } from "@/stores";
 import { useQuery } from "@apollo/client";
 import { GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
 import usePermissions from "@/hooks/permissions/usePermissions";
 import { canUserApproveSubmission } from "@/lib/objectives/cascadeApproval";
-import { KpiModeBadge } from "@/components/kpis/KpiModeBadge";
+import { KpiReviewModes, KpiReviewTargets } from "@/components/kpis/KpiReviewDetails";
 import { summarizeQuarterPlans } from "@/lib/kpi/quarterPlanStatus";
-import type { KpiQuarterPlan } from "@/types/graphql";
-import {
-  getQuarterTargetRollup,
-  getQuartersByYear,
-  getYearlyTotals,
-} from "@/utils/strategic/kpi-math";
 import { SortableFilterableHeader } from "@/components/ui/sortable-filterable-header";
 import { useTableColumnControls } from "@/hooks/table/useTableColumnControls";
-
-type KpiSubmission = {
-  submissionId: string;
-  type: "KPI";
-  status: "PENDING" | "APPROVED" | "REJECTED";
-  reason?: string;
-  submittedBy?: { fullName: string };
-  objective?: {
-    objectiveId: string;
-    title?: string; // Backend uses 'title'
-    name?: string; // Backward compatibility
-    type?: string;
-  } | null;
-  kpi?: {
-    kpiId: string;
-    name?: string;
-    weight?: number;
-    baseline?: number | string;
-    targetValue?: number | string;
-    unitType?: Kpi["unitType"];
-    quarterlyAggregationMethod?: Kpi["quarterlyAggregationMethod"];
-    kpiMode?: string;
-    managerRetentionPercent?: number;
-    quarterPlans?: KpiQuarterPlan[];
-  };
-};
-
-export type GroupedSubmission = {
-  submissionId: string;
-  type: "OBJECTIVE" | "KPI";
-  level: "DEPARTMENT" | "DIVISION" | "PERSONNEL";
-  status: "PENDING" | "APPROVED" | "REJECTED";
-  reason?: string;
-  submittedBy: {
-    employeeId?: string;
-    fullName: string;
-  };
-  objective?: {
-    objectiveId: string;
-    title?: string; // Backend uses 'title'
-    name?: string; // Backward compatibility
-    type?: string;
-    status?: string;
-    assigneeId?: string | null;
-    assigneeType?: string | null;
-    parent?: { objectiveId: string; title?: string; name?: string } | null;
-    kpis?: Array<{
-      kpiId: string;
-      name: string;
-      status: string;
-      weight?: number;
-      baseline?: number;
-      weightType?: string;
-      unitType?: Kpi["unitType"];
-      quarterlyAggregationMethod?: Kpi["quarterlyAggregationMethod"];
-      kpiMode?: string;
-      managerRetentionPercent?: number;
-      quarterPlans?: KpiQuarterPlan[];
-    }>;
-  } | null;
-  kpi?: {
-    kpiId: string;
-    name?: string;
-    status?: string;
-    weight?: number;
-    baseline?: number | string;
-    targetValue?: number | string;
-    unitType?: Kpi["unitType"];
-    quarterlyAggregationMethod?: Kpi["quarterlyAggregationMethod"];
-    kpiMode?: string;
-    managerRetentionPercent?: number;
-    quarterPlans?: KpiQuarterPlan[];
-    objective?: {
-      objectiveId: string;
-      title?: string; // Backend uses 'title'
-      name?: string; // Backward compatibility
-      type?: string;
-    } | null;
-  } | null;
-  associatedKpiSubmissions?: KpiSubmission[];
-  kpiSubmissionCount?: number;
-};
 
 interface SubmissionApprovalTableProps {
   submissions: GroupedSubmission[];
@@ -150,10 +62,6 @@ interface SubmissionApprovalTableProps {
     parent?: { objectiveId: string; name?: string; title?: string } | null;
     kpis?: Array<{ kpiId: string; name: string }>;
   }>;
-  // Optional: map of parent KPI yearly targets by child KPI id
-  strategicTargetsById?: Record<string, Record<string, number>>;
-  // All KPIs with targets for parent lookup
-  allKpis?: Kpi[];
   /** Track-only view: no approve/reject or row selection */
   readOnly?: boolean;
 }
@@ -164,8 +72,6 @@ const statusMap = {
   REJECTED: { label: "Rejected", color: "bg-red-100 text-red-600" },
 };
 
-// type exported above
-
 const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
   submissions,
   selected,
@@ -175,8 +81,6 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
   loading = false,
   error,
   allObjectives = [],
-  strategicTargetsById = {},
-  allKpis = [],
   readOnly = false,
 }) => {
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -189,7 +93,10 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
   const departments = departmentsData?.departments?.items ?? [];
 
   const canApproveGroupedSubmission = (obj: GroupedSubmission) =>
-    canUserApproveSubmission(userRole, scope, obj, departments);
+    obj.unitApprovalApproverId || obj.level === "UNIT"
+      ? Boolean(user && (user.role === "ADMIN" || user.role === "SUPER_ADMIN" ||
+          user.employeeId === obj.unitApprovalApproverId))
+      : canUserApproveSubmission(userRole, scope, obj, departments);
 
   // Check if user is at corporate level (ADMIN or SUPER_ADMIN)
   const isCorporateLevel =
@@ -209,6 +116,8 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
       return submissions.filter(
         (submission) => submission.level === "DEPARTMENT",
       );
+    } else if (activeTab === "unit") {
+      return submissions.filter((submission) => submission.level === "UNIT");
     } else if (activeTab === "personnel") {
       return submissions.filter(
         (submission) => submission.level === "PERSONNEL",
@@ -307,46 +216,15 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
 
   // Function to get conditional column headers based on objective type
   const getColumnHeaders = (objectiveType?: string) => {
-    if (!objectiveType) {
-      return {
-        firstColumn: "STRATEGIC KPI",
-        secondColumn: "DIVISION/DEPARTMENT/PERSONAL KPI",
-        showSecondColumn: true,
-      };
-    }
-
-    switch (objectiveType) {
-      case "CORPORATE":
-        return {
-          firstColumn: "CORPORATE KPI",
-          secondColumn: "N/A",
-          showSecondColumn: false,
-        };
-      case "DIVISION":
-        return {
-          firstColumn: "STRATEGIC KPI",
-          secondColumn: "DIVISION KPI",
-          showSecondColumn: true,
-        };
-      case "DEPARTMENT":
-        return {
-          firstColumn: "DIVISION KPI",
-          secondColumn: "DEPARTMENT KPI",
-          showSecondColumn: true,
-        };
-      case "PERSONNEL":
-        return {
-          firstColumn: "DEPARTMENT KPI",
-          secondColumn: "PERSONAL KPI",
-          showSecondColumn: true,
-        };
-      default:
-        return {
-          firstColumn: "STRATEGIC KPI",
-          secondColumn: "DIVISION/DEPARTMENT/PERSONAL KPI",
-          showSecondColumn: true,
-        };
-    }
+    const assignedHeaders: Record<string, string> = {
+      DIVISION: "Division KPI",
+      DEPARTMENT: "Department KPI",
+      UNIT: "Unit KPI",
+      PERSONNEL: "Personal KPI",
+    };
+    return objectiveType === "CORPORATE"
+      ? { firstColumn: "Corporate KPI", secondColumn: "", showSecondColumn: false }
+      : { firstColumn: "Source KPI", secondColumn: assignedHeaders[objectiveType ?? ""] ?? "Assigned KPI", showSecondColumn: true };
   };
 
   // Function to get conditional column headers for objectives
@@ -471,6 +349,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
               <TabsList className="w-full">
                 <TabsTrigger value="division">Division</TabsTrigger>
                 <TabsTrigger value="department">Department</TabsTrigger>
+                <TabsTrigger value="unit">Unit</TabsTrigger>
                 <TabsTrigger value="personnel">Personnel</TabsTrigger>
               </TabsList>
             </Tabs>
@@ -478,7 +357,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
         )}
         <div className="p-8 text-center">
           <p className="text-gray-600">
-            No {activeTab === "division" ? "division" : "department"}{" "}
+            No {activeTab}{" "}
             submissions found for approval.
           </p>
         </div>
@@ -516,6 +395,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
             <TabsList className="w-full">
               <TabsTrigger value="division">Division</TabsTrigger>
               <TabsTrigger value="department">Department</TabsTrigger>
+              <TabsTrigger value="unit">Unit</TabsTrigger>
               <TabsTrigger value="personnel">Personnel</TabsTrigger>
             </TabsList>
           </Tabs>
@@ -901,35 +781,8 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                     objective: obj.objective,
                                     level: obj.level,
                                   }}
-                                  associatedKPIs={effectiveKpiSubmissions.map(
-                                    (k) => {
-                                      const fullKpi = allKpis.find(
-                                        (full) => full.kpiId === k.kpi?.kpiId,
-                                      );
-                                      return {
-                                        kpiId: k.kpi?.kpiId || fullKpi?.kpiId || "",
-                                        name:
-                                          k.kpi?.name ||
-                                          fullKpi?.name ||
-                                          "Unknown KPI",
-                                        status: k.status,
-                                        weight: k.kpi?.weight ?? fullKpi?.weight,
-                                        baseline:
-                                          k.kpi?.baseline ?? fullKpi?.baseline,
-                                        targetValue:
-                                          k.kpi?.targetValue ??
-                                          fullKpi?.targetValue,
-                                        kpiMode:
-                                          k.kpi?.kpiMode ?? fullKpi?.kpiMode,
-                                        managerRetentionPercent:
-                                          k.kpi?.managerRetentionPercent ??
-                                          fullKpi?.managerRetentionPercent,
-                                        quarterPlans:
-                                          k.kpi?.quarterPlans ??
-                                          fullKpi?.quarterPlans,
-                                        submissionId: k.submissionId,
-                                      };
-                                    },
+                                  associatedKPIs={effectiveKpiSubmissions.flatMap(({ kpi, status }) =>
+                                    kpi ? [{ ...kpi, status }] : [],
                                   )}
                                   onApprove={async (
                                     id,
@@ -1187,361 +1040,39 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                         kpiSubmission.kpi?.kpiId ||
                                         "unknown"
                                       }-${kpiIdx}`;
-                                      const fullKpi = allKpis.find(
-                                        (k) =>
-                                          k.kpiId === kpiSubmission.kpi?.kpiId,
-                                      );
-                                      const kpiMode =
-                                        kpiSubmission.kpi?.kpiMode ||
-                                        fullKpi?.kpiMode ||
-                                        "AGGREGATED";
-                                      const managerRetentionPercent =
-                                        kpiSubmission.kpi
-                                          ?.managerRetentionPercent ??
-                                        fullKpi?.managerRetentionPercent;
+                                      const kpi = kpiSubmission.kpi;
+                                      const kpiName = kpi?.name ?? "KPI unavailable";
+                                      const columns = getColumnHeaders(obj.objective?.type);
 
                                       return (
                                         <TableRow
                                           key={uniqueKey}
                                           className="border-b"
                                         >
-                                          {(() => {
-                                            const columnHeaders =
-                                              getColumnHeaders(
-                                                obj.objective?.type,
-                                              );
-                                            const child = allObjectives.find(
-                                              (c) =>
-                                                c.objectiveId ===
-                                                obj.objective?.objectiveId,
-                                            );
-                                            const parent = child?.parent
-                                              ? allObjectives.find(
-                                                  (o) =>
-                                                    o.objectiveId ===
-                                                    child.parent?.objectiveId,
-                                                )
-                                              : undefined;
-
-                                            // For corporate objectives, show KPI name in first column
-                                            if (
-                                              obj.objective?.type ===
-                                              "CORPORATE"
-                                            ) {
-                                              return (
-                                                <TableCell className="px-4 py-3 font-medium text-gray-900">
-                                                  <div
-                                                    className="truncate"
-                                                    title={
-                                                      kpiSubmission.kpi?.name ||
-                                                      "N/A"
-                                                    }
-                                                  >
-                                                    {kpiSubmission.kpi?.name ||
-                                                      "N/A"}
-                                                  </div>
-                                                </TableCell>
-                                              );
-                                            }
-
-                                            // For other objectives, show parent KPI in first column and child KPI in second column
-                                            // Find the actual parent KPI for this specific child KPI
-                                            const resolvedParentInfo = (() => {
-                                                const childKpiId = kpiSubmission.kpi?.kpiId;
-                                                const fullKpi = childKpiId && allKpis
-                                                  ? allKpis.find((k) => k.kpiId === childKpiId)
-                                                  : undefined;
-
-                                                if ((fullKpi as any)?.parent?.name) {
-                                                  return { name: (fullKpi as any).parent.name, isCascaded: true };
-                                                }
-                                                if ((kpiSubmission.kpi as any)?.parent?.name) {
-                                                  return { name: (kpiSubmission.kpi as any).parent.name, isCascaded: true };
-                                                }
-
-                                                const parentKpiId =
-                                                  (fullKpi as any)?.parent?.kpiId ||
-                                                  (fullKpi as any)?.parentId ||
-                                                  (kpiSubmission.kpi as any)?.parent?.kpiId ||
-                                                  (kpiSubmission.kpi as any)?.parentId;
-                                                if (parentKpiId) {
-                                                  const parentKpi =
-                                                    parent?.kpis?.find((p) => p.kpiId === parentKpiId) ||
-                                                    allKpis?.find((k) => k.kpiId === parentKpiId);
-                                                  if (parentKpi?.name) {
-                                                    return { name: parentKpi.name, isCascaded: true };
-                                                  }
-                                                }
-
-                                                return {
-                                                  name: kpiSubmission.kpi?.name || "Standalone Metric",
-                                                  isCascaded: false,
-                                                };
-                                              })();
-                                              const parentName = resolvedParentInfo.name;
-
-                                              return (
-                                                <>
-                                                  <TableCell className="px-4 py-3 font-medium text-gray-900">
-                                                    <div
-                                                      className="truncate"
-                                                      title={parentName}
-                                                    >
-                                                      {parentName}
-                                                      {resolvedParentInfo.isCascaded && parent && (
-                                                      <div className="text-xs text-gray-500 mt-1">
-                                                        From:{" "}
-                                                        {obj.objective?.type ===
-                                                        "DEPARTMENT"
-                                                          ? "Division"
-                                                          : obj.objective
-                                                                ?.type ===
-                                                              "PERSONNEL"
-                                                            ? "Department"
-                                                            : "Corporate"}
-                                                      </div>
-                                                    )}
-                                                  </div>
-                                                </TableCell>
-                                                {columnHeaders.showSecondColumn && (
-                                                  <TableCell className="px-4 py-3 font-medium text-gray-900">
-                                                    <div
-                                                      className="truncate"
-                                                      title={
-                                                        kpiSubmission.kpi
-                                                          ?.name || "N/A"
-                                                      }
-                                                    >
-                                                      {kpiSubmission.kpi
-                                                        ?.name || "N/A"}
-                                                    </div>
-                                                  </TableCell>
-                                                )}
-                                              </>
-                                            );
-                                          })()}
+                                          <TableCell className="px-4 py-3 font-medium text-gray-900">
+                                            {columns.showSecondColumn ? kpi?.parent?.name ?? "—" : kpiName}
+                                          </TableCell>
+                                          {columns.showSecondColumn && (
+                                            <TableCell className="px-4 py-3 font-medium text-gray-900">
+                                              {kpiName}
+                                            </TableCell>
+                                          )}
                                           <TableCell className="px-4 py-3 text-gray-600">
-                                            {kpiSubmission.kpi?.weight ?? "N/A"}
+                                            {kpi?.weight ?? "—"}
                                           </TableCell>
                                           <TableCell className="px-4 py-3 text-gray-600">
-                                            {kpiSubmission.kpi?.baseline ||
-                                              "N/A"}
-                                          </TableCell>
-                                          <TableCell className="px-4 py-3 text-gray-600">
-                                            {(() => {
-                                              const childId =
-                                                kpiSubmission.kpi?.kpiId || "";
-                                              const childKpi = allKpis.find(
-                                                (k) => k.kpiId === childId,
-                                              );
-                                              if (!childKpi)
-                                                return (
-                                                  <span className="text-gray-400 italic">
-                                                    No targets
-                                                  </span>
-                                                );
-                                              if (
-                                                kpiSubmission.status ===
-                                                "APPROVED"
-                                              ) {
-                                                const { years, totals } =
-                                                  getYearlyTotals(
-                                                    childKpi.targets,
-                                                    childKpi,
-                                                  );
-                                                if (years.length === 0)
-                                                  return (
-                                                    <span className="text-gray-400 italic">
-                                                      No targets
-                                                    </span>
-                                                  );
-                                                return (
-                                                  <div
-                                                    className="inline-grid gap-x-6"
-                                                    style={{
-                                                      gridTemplateColumns: `repeat(${years.length}, minmax(64px, auto))`,
-                                                    }}
-                                                  >
-                                                    {years.map((y) => (
-                                                      <span
-                                                        key={`hdr-${y}`}
-                                                        className="text-[10px] text-gray-500 uppercase tracking-wider"
-                                                      >
-                                                        {y}
-                                                      </span>
-                                                    ))}
-                                                    {years.map((y) => (
-                                                      <span
-                                                        key={`val-${y}`}
-                                                        className="text-gray-900 font-medium mt-1"
-                                                      >
-                                                        {Number(
-                                                          totals[y],
-                                                        ).toFixed(1)}
-                                                      </span>
-                                                    ))}
-                                                  </div>
-                                                );
-                                              }
-                                              // Pending/Not approved: show corporate target and quarters
-                                              const byYear =
-                                                strategicTargetsById[childId] ||
-                                                {};
-                                              const {
-                                                years,
-                                                qByYear: map,
-                                              } = getQuartersByYear(
-                                                childKpi.targets,
-                                              );
-                                              if (
-                                                years.length === 0 &&
-                                                Object.keys(byYear).length === 0
-                                              ) {
-                                                return (
-                                                  <span className="text-gray-400 italic">
-                                                    No targets
-                                                  </span>
-                                                );
-                                              }
-                                              const displayYears =
-                                                years.length > 0
-                                                  ? years
-                                                  : Object.keys(byYear).sort(
-                                                      (a, b) =>
-                                                        parseInt(
-                                                          a.split("/")?.[0] ||
-                                                            "0",
-                                                        ) -
-                                                        parseInt(
-                                                          b.split("/")?.[0] ||
-                                                            "0",
-                                                        ),
-                                                    );
-                                              return (
-                                                <div
-                                                  className="inline-grid gap-x-8"
-                                                  style={{
-                                                    gridTemplateColumns: `repeat(${displayYears.length}, minmax(80px, auto))`,
-                                                  }}
-                                                >
-                                                  {displayYears.map((y) => {
-                                                    const q =
-                                                      (
-                                                        map as Record<
-                                                          string,
-                                                          {
-                                                            q1?: number;
-                                                            q2?: number;
-                                                            q3?: number;
-                                                            q4?: number;
-                                                          }
-                                                        >
-                                                      )[y] || {};
-                                                    const corporate = byYear[y];
-                                                    return (
-                                                      <div
-                                                        key={`col-${y}`}
-                                                        className="flex flex-col"
-                                                      >
-                                                        {/* Year header */}
-                                                        <span className="text-[10px] text-gray-500 uppercase tracking-wider mb-1">
-                                                          {y}
-                                                        </span>
-                                                        {corporate !==
-                                                          undefined && (
-                                                          <div className="text-[11px] text-gray-500 mb-2">
-                                                            {obj.objective
-                                                              ?.type ===
-                                                            "DIVISION"
-                                                              ? "Corporate Target"
-                                                              : "Strategic Target"}
-                                                            :{" "}
-                                                            <span className="font-medium text-purple-600">
-                                                              {corporate}
-                                                            </span>
-                                                          </div>
-                                                        )}
-                                                        {/* Quarters */}
-                                                        <div className="flex flex-wrap gap-1">
-                                                          {[
-                                                            "Q1",
-                                                            "Q2",
-                                                            "Q3",
-                                                            "Q4",
-                                                          ].map(
-                                                            (label, idx) => (
-                                                              <span
-                                                                key={label}
-                                                                className="inline-flex items-center rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 text-xs font-medium text-blue-700"
-                                                              >
-                                                                {label}:{" "}
-                                                                {(
-                                                                  q as Record<
-                                                                    string,
-                                                                    number
-                                                                  >
-                                                                )[
-                                                                  `q${idx + 1}`
-                                                                ] ?? 0}
-                                                              </span>
-                                                            ),
-                                                          )}
-                                                        </div>
-                                                        {/* Configured quarter rollup */}
-                                                        {(() => {
-                                                          const rollup =
-                                                            getQuarterTargetRollup(
-                                                              q,
-                                                              childKpi,
-                                                            );
-                                                          if (!rollup) return null;
-                                                          return (
-                                                            <div className="text-[11px] text-gray-500 mt-2">
-                                                              <span className="text-gray-400">
-                                                                {rollup.label}:
-                                                              </span>{" "}
-                                                              <span className="font-medium text-green-600">
-                                                                {rollup.value}
-                                                              </span>
-                                                            </div>
-                                                          );
-                                                        })()}
-                                                      </div>
-                                                    );
-                                                  })}
-                                                </div>
-                                              );
-                                            })()}
+                                            {kpi?.baseline ?? "—"}
                                           </TableCell>
                                           <TableCell className="px-4 py-3">
-                                            <div className="flex flex-col items-start gap-1">
-                                              <KpiModeBadge
-                                                mode={kpiMode}
-                                                size="sm"
-                                              />
-                                              <span className="text-[11px] text-blue-700">
-                                                {summarizeQuarterPlans(
-                                                  kpiSubmission.kpi
-                                                    ?.quarterPlans ||
-                                                    fullKpi?.quarterPlans,
-                                                )}
-                                              </span>
-                                              {kpiMode === "HYBRID" &&
-                                                managerRetentionPercent !==
-                                                  undefined &&
-                                                managerRetentionPercent !==
-                                                  null && (
-                                                  <span className="text-[11px] text-gray-500">
-                                                    {managerRetentionPercent}%
-                                                    manager /{" "}
-                                                    {100 -
-                                                      Number(
-                                                        managerRetentionPercent,
-                                                      )}
-                                                    % cascade
-                                                  </span>
-                                                )}
-                                            </div>
+                                            <KpiReviewTargets kpi={kpi} />
+                                          </TableCell>
+                                          <TableCell className="px-4 py-3">
+                                            <KpiReviewModes kpi={kpi} />
+                                            {kpi?.quarterPlans?.length ? (
+                                              <p className="mt-1 text-xs text-blue-700">
+                                                {summarizeQuarterPlans(kpi.quarterPlans)}
+                                              </p>
+                                            ) : null}
                                           </TableCell>
                                           <TableCell className="px-4 py-3 text-gray-600">
                                             {kpiSubmission.submittedBy
@@ -1620,6 +1151,7 @@ const SubmissionApprovalTable: React.FC<SubmissionApprovalTableProps> = ({
                                               ) : (
                                                 <div className="flex items-center gap-2">
                                                   <ApproveSubmissionDialog
+                                                    kpi={kpi}
                                                     submission={{
                                                       submissionId:
                                                         kpiSubmission.submissionId,

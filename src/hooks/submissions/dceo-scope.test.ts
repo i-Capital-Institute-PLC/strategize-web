@@ -7,14 +7,16 @@ import { canReviewLogbookOwner } from "@/lib/logbook/review-hierarchy";
 import type { MinimalSubmission } from "./types";
 
 describe("DCEO CEO-Office approval scope (frontend)", () => {
-  it("fetches DIVISION, DEPARTMENT, and PERSONNEL levels for DCEO", () => {
+  it("fetches Unit approvals and still includes CEO-Office personnel for DCEO", () => {
     expect(inboundLevelsForApprover("CORPORATE", false)).toEqual([
       "DIVISION",
       "DEPARTMENT",
+      "UNIT",
     ]);
     expect(inboundLevelsForApprover("CORPORATE", true)).toEqual([
       "DIVISION",
       "DEPARTMENT",
+      "UNIT",
       "PERSONNEL",
     ]);
   });

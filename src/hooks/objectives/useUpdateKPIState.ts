@@ -21,18 +21,22 @@ import type {
   KpiQuarterlyAggregationMethod,
 } from "@/types/graphql";
 import {
+  getCarryForwardRestriction,
   getCompatibleAggregationMethod,
   isAggregationMethodAllowed,
+  percentagePointKpiSettings,
   resolveKpiUnitType,
 } from "@/lib/objectives/kpiAggregationOptions";
 import {
   basisQuartersEqualAnnual,
+  weightedQuarterTarget,
   buildDirectBasisTargets,
   directBasisTargetsToQuarters,
   EMPTY_BASIS_QUARTERS,
   type BasisQuarterValues,
 } from "@/utils/basisCalculation";
 
+import { measurementUnitForKpiUnitType } from "@/lib/objectives/kpi-enum-normalization";
 import { useStrategicPeriodStore } from "@/stores";
 import {
   getWeightAllocationForObjective,
@@ -239,11 +243,13 @@ export function useUpdateKPIState({
         weightingBasisKpiId: kpi.weightingBasisKpiId || "",
         aggregationWeightSource:
           kpi.aggregationWeightSource || "PLANNED_TARGET",
-        carryPolicy:
-          kpi.calculationType === "RATIO_FORMULA" ||
-          kpi.calculationBasisSource !== "NONE"
-            ? "NONE"
-            : kpi.carryPolicy || "ADDITIVE",
+        carryPolicy: getCarryForwardRestriction({
+          method: loadedAggregationMethod,
+          unitType: resolvedUnitType,
+          quarterlyAggregationMethod: kpi.quarterlyAggregationMethod,
+          calculationBasisSource: loadedBasisSource,
+          calculationType: kpi.calculationType,
+        }) ? "NONE" : kpi.carryPolicy ?? "ADDITIVE",
         calculationBasisSource: kpi.calculationBasisSource || "NONE",
         zeroDenominatorPolicy:
           kpi.zeroDenominatorPolicy || "NOT_CALCULABLE",
@@ -671,6 +677,7 @@ export function useUpdateKPIState({
       setFormData((prev) => ({
         ...prev,
         [field]: value,
+        ...(field === "unitType" && value === "PERCENTAGE_POINTS" ? percentagePointKpiSettings : {}),
       }));
     },
     [kpi?.status, isCorporate],
@@ -828,7 +835,10 @@ export function useUpdateKPIState({
       ).length;
       const divisor =
         activeCount > 0 ? activeCount : applicableEntries.length || 1;
-      const plannedAnnual = averageBased ? total / divisor : total;
+      const source = isRateLike ? formData.calculationBasisSource : "NONE";
+      const plannedAnnual = source === "DIRECT_VALUE"
+        ? weightedQuarterTarget(applicableEntries, basisQuarters)
+        : averageBased ? total / divisor : total;
       const isFormulaKpi =
         kpi.calculationType === "RATIO_FORMULA" ||
         kpi.calculationType === "SCALAR_FORMULA" ||
@@ -836,10 +846,11 @@ export function useUpdateKPIState({
       if (
         !Number.isFinite(annualValue) ||
         annualValue <= 0 ||
-        (!isFormulaKpi && Math.abs(plannedAnnual - annualValue) > 0.01)
+        (!isFormulaKpi && source !== "LINKED_KPI" &&
+          (plannedAnnual === null || Math.abs(plannedAnnual - annualValue) > 0.01))
       ) {
         throw new Error(
-          `Quarterly ${averageBased ? "average" : "sum"} (${plannedAnnual.toFixed(2)}) must match the annual target (${annualValue})`,
+          `Quarterly ${source === "DIRECT_VALUE" ? "basis-weighted rate" : averageBased ? "average" : "sum"} (${plannedAnnual?.toFixed(2) ?? "missing basis"}) must match the annual target (${annualValue})`,
         );
       }
     }
@@ -908,13 +919,14 @@ export function useUpdateKPIState({
         // Preserve any resolved assigned target from parent/cascading
         calculatedTargetValue = assignedAnnualTarget;
       } else {
-        const total = targets.reduce((sum, target) => sum + target.target, 0);
+        const applicableTargets = targets.filter((target) => target.isApplicable !== false);
+        const total = applicableTargets.reduce((sum, target) => sum + target.target, 0);
         const averageBased =
-          formData.unitType === "PERCENT" || formData.unitType === "RATIO";
+          formData.quarterlyAggregationMethod === "AVERAGE";
         calculatedTargetValue =
-          targets.length > 0
+          applicableTargets.length > 0
             ? averageBased
-              ? total / targets.length
+              ? total / applicableTargets.length
               : total
             : 0;
       }
@@ -1014,15 +1026,18 @@ export function useUpdateKPIState({
             ? formData.weightingBasisKpiId || null
             : null,
         aggregationWeightSource: formData.aggregationWeightSource || "PLANNED_TARGET",
-        carryPolicy:
-          aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE"
-            ? "NONE"
-            : (formData.carryPolicy || "ADDITIVE"),
+        carryPolicy: getCarryForwardRestriction({
+          method: aggregationMethod,
+          unitType: effectiveUnitType,
+          quarterlyAggregationMethod: formData.quarterlyAggregationMethod,
+          calculationBasisSource: basisSource,
+          calculationType: kpi.calculationType,
+        }) ? "NONE" : formData.carryPolicy,
         calculationBasisSource: basisSource,
         zeroDenominatorPolicy:
           basisSource !== "NONE" ? formData.zeroDenominatorPolicy : undefined,
         actualBasisSource:
-          basisSource !== "NONE" ? formData.actualBasisSource : undefined,
+          basisSource !== "NONE" ? formData.actualBasisSource : "USE_APPROVED_BASIS",
         directBasisValue:
           basisSource === "DIRECT_VALUE" ? formData.directBasisValue : null,
         directBasisTargets:
@@ -1037,6 +1052,9 @@ export function useUpdateKPIState({
           basisSource === "DIRECT_VALUE" ? formData.basisUnitType : null,
         // Workflow status is controlled by submission approval.
         unitType: effectiveUnitType,
+        ...(kpi.unitType && effectiveUnitType !== kpi.unitType
+          ? { measurementUnit: measurementUnitForKpiUnitType(effectiveUnitType) }
+          : {}),
         quarterlyAggregationMethod: formData.quarterlyAggregationMethod,
         // Only include targets if we have any
         ...(targets.length > 0 && { targets }),

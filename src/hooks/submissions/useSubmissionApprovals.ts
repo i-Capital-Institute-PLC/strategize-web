@@ -118,7 +118,7 @@ export const useSubmissionApprovals = ({
           departmentsWithoutDivision,
           departmentsInSelectedDivision,
           effectiveSelectedUnitId,
-          { isDceo, currentUserId: user?.employeeId },
+          { isDceo, isAdmin: user?.role === "ADMIN" || user?.role === "SUPER_ADMIN", currentUserId: user?.employeeId },
         )
       : listModeFiltered;
 

@@ -10,6 +10,8 @@ import type {
   AllocationInfo,
 } from "@/hooks/objectives/useKPIFormState";
 import { roundTarget, validateQuarterlyBreakdown } from "./validation";
+import { isBasisDriven, type BasisQuarterValues } from "@/utils/basisCalculation";
+import type { KpiCalculationBasisSource } from "@/types/graphql";
 
 const LOCKED_PLAN_STATUSES: KpiQuarterPlanStatus[] = [
   "PENDING",
@@ -31,6 +33,8 @@ interface QuarterlyBreakdownProps {
   getRemainingAllocation?: (year: string) => AllocationInfo | null;
   weightType?: string;
   mode?: "create" | "edit";
+  basisSource?: KpiCalculationBasisSource;
+  basisQuarters?: BasisQuarterValues;
 }
 
 export function QuarterlyBreakdown({
@@ -44,7 +48,10 @@ export function QuarterlyBreakdown({
   onReloadTargets,
   getRemainingAllocation,
   weightType,
+  basisSource,
+  basisQuarters,
 }: QuarterlyBreakdownProps) {
+  const weighted = isBasisDriven(basisSource);
   const shouldAverage = kpi
     ? kpi.quarterlyAggregationMethod === "AVERAGE" ||
       (!kpi.quarterlyAggregationMethod &&
@@ -74,8 +81,9 @@ export function QuarterlyBreakdown({
       <div className="bg-blue-50 p-4 rounded-lg">
         <h4 className="font-medium text-blue-900 mb-2">Quarterly Breakdown</h4>
         <p className="text-sm text-blue-700">
-          Break down your assigned target into quarterly values. The quarterly {" "}
-          {shouldAverage ? "average" : "sum"} must match the annual target.
+          {weighted
+            ? "The annual target is weighted by each applicable quarter’s denominator. Enter zero basis for quarters marked Not applicable."
+            : `The ${shouldAverage ? "average" : "sum"} of applicable quarter targets must match the annual target.`}
         </p>
       </div>
 
@@ -100,6 +108,7 @@ export function QuarterlyBreakdown({
           yearAllocation,
           strategicTargetsById,
           weightType,
+          weighted ? { source: basisSource, quarters: basisQuarters } : undefined,
         );
 
         return (
@@ -128,11 +137,6 @@ export function QuarterlyBreakdown({
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        const isPercent = kpi?.unitType
-                          ? kpi.unitType === "PERCENT" ||
-                            kpi.unitType === "RATIO"
-                          : weightType === "PERCENT" || weightType === "RATIO";
-
                         const targetToDistribute = validation.assignedTarget!;
                         const quarterKeys = ["q1", "q2", "q3", "q4"] as const;
                         const applicableKeys = quarterKeys.filter(
@@ -150,7 +154,7 @@ export function QuarterlyBreakdown({
                           q4: "0",
                         };
 
-                        if (isPercent) {
+                        if (weighted || shouldAverage) {
                           const v = (
                             Math.round(targetToDistribute * 100) / 100
                           ).toString();
@@ -226,8 +230,10 @@ export function QuarterlyBreakdown({
                   </p>
                 )}
                 <div className="text-xs mt-1 text-gray-600">
-                  Current planning {isPercent ? "average" : "total"}:{" "}
-                  {roundTarget(validation.currentSum)} {validation.unitLabel}
+                  {validation.currentSum !== null && (
+                    <>Planned annual {weighted ? "rate" : shouldAverage ? "average" : "total"}{" "}
+                      {roundTarget(validation.currentSum)} {validation.unitLabel}</>
+                  )}
                   {validation.remainingAllocation !== undefined && (
                     <span className="ml-2 text-blue-600">
                       (Available Limit:{" "}

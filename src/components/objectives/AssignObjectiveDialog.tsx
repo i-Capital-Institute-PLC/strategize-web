@@ -75,7 +75,8 @@ export default function AssignObjectiveDialog({
                 : objective.assigneeType === "DEPARTMENT" ? "DEPARTMENT"
                 : objective.type;
               if (effectiveLevel === "CORPORATE") return "division or department";
-              if (effectiveLevel === "DIVISION") return "department or employee";
+              if (effectiveLevel === "DIVISION") return "department, unit, or employee";
+              if (effectiveLevel === "DEPARTMENT") return "unit or employee";
               return "employee";
             })()}{" "}
             with selected KPIs.

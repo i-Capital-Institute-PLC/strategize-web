@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMemo, useState } from "react";
-import { gql, useQuery, useApolloClient } from "@apollo/client";
+import { useQuery, useApolloClient } from "@apollo/client";
 import { SyncButton } from "@/components/shared/SyncButton";
 import {
   GET_LOGBOOK_ENTRIES,
@@ -51,8 +51,6 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
-  canReviewLogbookOwner,
-  type LogbookReviewDepartment as ReviewDepartment,
   type LogbookReviewUser as ReviewUser,
 } from "@/lib/logbook/review-hierarchy";
 import {
@@ -65,28 +63,6 @@ import {
   type LogbookEvidence,
   type LogbookMetricObservation,
 } from "@/types/logbook";
-
-const GET_LOGBOOK_REVIEW_DEPARTMENTS = gql`
-  query GetApprovalsLogbookReviewDepartments($page: Int!, $limit: Int!) {
-    departments(page: $page, limit: $limit) {
-      items {
-        departmentId
-        headUserId
-        head {
-          employeeId
-        }
-        division {
-          divisionId
-          headUserId
-          head {
-            employeeId
-          }
-        }
-      }
-    }
-  }
-`;
-
 
 type LogbookReviewEntry = {
   logbookEntryId: string;
@@ -177,25 +153,12 @@ export default function ApprovalsPage() {
           "GetPendingSubmissionsLight",
           "GetLogbookEntries",
           "GetLogbookPendingBadge",
-          "GetLogbookReviewDepartments",
         ],
       }),
     ]);
   };
 
   const isExecutiveLogbookScope = user?.role === 'CEO' || user?.role === 'DCEO';
-
-  // Get logbook entries for approval
-  // The server enforces the approver's hierarchy; UI checks are an additional safeguard.
-  const { data: departmentsData, loading: departmentsLoading } = useQuery(
-    GET_LOGBOOK_REVIEW_DEPARTMENTS,
-    {
-      variables: { page: 1, limit: 1000 },
-      skip: !user?.employeeId || isExecutiveLogbookScope,
-      fetchPolicy: "cache-and-network",
-      nextFetchPolicy: "cache-first",
-    },
-  );
 
   const {
     data: logbookData,
@@ -246,23 +209,9 @@ export default function ApprovalsPage() {
     (source) => source.sourceType === "METRIC",
   );
 
-  const rawLogbookEntries = useMemo<LogbookReviewEntry[]>(
-    () => logbookData?.logbookEntries?.items || [],
+  const logbookEntries = useMemo<LogbookReviewEntry[]>(
+    () => logbookData?.logbookEntries?.items ?? [],
     [logbookData],
-  );
-  const reviewDepartments = useMemo<ReviewDepartment[]>(
-    () => departmentsData?.departments?.items || [],
-    [departmentsData],
-  );
-  const logbookEntries = useMemo(
-    () =>
-      (isExecutiveLogbookScope
-        ? rawLogbookEntries
-        : rawLogbookEntries.filter((entry) =>
-            canReviewLogbookOwner(entry.owner, user, reviewDepartments),
-          )
-      ).filter((entry) => String(entry.entryStatus || "").toUpperCase() !== "DRAFT"), // Managers must never see draft logbook entries
-    [rawLogbookEntries, user, reviewDepartments, isExecutiveLogbookScope],
   );
 
   const getStatusBadge = (status: string) => {
@@ -542,7 +491,7 @@ export default function ApprovalsPage() {
                 {/* Logbook Table */}
                 {isExecutiveLogbookScope && logbookError ? (
                   <p role="alert" className="text-destructive">Could not load leadership approvals. {logbookError.message}</p>
-                ) : logbookLoading || departmentsLoading ? (
+                ) : logbookLoading ? (
                   <div className="bg-white dark:bg-[#18181b] rounded-xl border border-gray-200 dark:border-gray-800 p-12 text-center">
                     <div className="text-gray-500">Loading...</div>
                   </div>

@@ -139,6 +139,14 @@ export const useSubmissionQueries = ({
     limit,
     "OBJECTIVE",
   );
+  const unitObj = useLevelSubmissionQuery(
+    "UNIT",
+    enabledLevels,
+    shouldFetch,
+    pendingOnly,
+    limit,
+    "OBJECTIVE",
+  );
   const personnelObj = useLevelSubmissionQuery(
     "PERSONNEL",
     enabledLevels,
@@ -172,6 +180,14 @@ export const useSubmissionQueries = ({
     limit,
     "KPI",
   );
+  const unitKpi = useLevelSubmissionQuery(
+    "UNIT",
+    enabledLevels,
+    shouldFetch,
+    pendingOnly,
+    limit,
+    "KPI",
+  );
   const personnelKpi = useLevelSubmissionQuery(
     "PERSONNEL",
     enabledLevels,
@@ -186,6 +202,7 @@ export const useSubmissionQueries = ({
       corporateObj.data?.submissions?.items as MinimalSubmission[] | undefined,
       divisionObj.data?.submissions?.items as MinimalSubmission[] | undefined,
       departmentObj.data?.submissions?.items as MinimalSubmission[] | undefined,
+      unitObj.data?.submissions?.items as MinimalSubmission[] | undefined,
       personnelObj.data?.submissions?.items as MinimalSubmission[] | undefined,
     ),
   );
@@ -195,6 +212,7 @@ export const useSubmissionQueries = ({
       corporateKpi.data?.submissions?.items as MinimalSubmission[] | undefined,
       divisionKpi.data?.submissions?.items as MinimalSubmission[] | undefined,
       departmentKpi.data?.submissions?.items as MinimalSubmission[] | undefined,
+      unitKpi.data?.submissions?.items as MinimalSubmission[] | undefined,
       personnelKpi.data?.submissions?.items as MinimalSubmission[] | undefined,
     ),
   );
@@ -208,10 +226,12 @@ export const useSubmissionQueries = ({
     corporateObj.loading ||
     divisionObj.loading ||
     departmentObj.loading ||
+    unitObj.loading ||
     personnelObj.loading ||
     corporateKpi.loading ||
     divisionKpi.loading ||
     departmentKpi.loading ||
+    unitKpi.loading ||
     personnelKpi.loading;
 
   const refetch = useCallback(async () => {
@@ -219,20 +239,24 @@ export const useSubmissionQueries = ({
       corporateObj.refetch(),
       divisionObj.refetch(),
       departmentObj.refetch(),
+      unitObj.refetch(),
       personnelObj.refetch(),
       corporateKpi.refetch(),
       divisionKpi.refetch(),
       departmentKpi.refetch(),
+      unitKpi.refetch(),
       personnelKpi.refetch(),
     ]);
   }, [
     corporateObj.refetch,
     divisionObj.refetch,
     departmentObj.refetch,
+    unitObj.refetch,
     personnelObj.refetch,
     corporateKpi.refetch,
     divisionKpi.refetch,
     departmentKpi.refetch,
+    unitKpi.refetch,
     personnelKpi.refetch,
   ]);
 

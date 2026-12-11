@@ -221,13 +221,13 @@ export const groupSubmissionsByObjective = (
         submissionId: `virtual-${objectiveId}`,
         type: "OBJECTIVE",
         level: firstKpi.level,
+        unitApprovalApproverId: firstKpi.unitApprovalApproverId,
         status: "APPROVED", // The objective is already approved
         reason: "Objective approved - KPI submissions pending",
         submittedBy: firstKpi.submittedBy,
         objective: objectiveInfo ? {
-          objectiveId: objectiveInfo.objectiveId,
+          ...objectiveInfo,
           name: objectiveInfo.name || "Unknown Objective",
-          type: objectiveInfo.type,
         } : null,
         kpi: null,
         createdAt: firstKpi.createdAt,
@@ -307,9 +307,17 @@ export const filterSubmissionsByHierarchy = (
   departmentsWithoutDivision: Set<string>,
   departmentsInSelectedDivision: Set<string> = new Set(),
   selectedUnitId: string | null = null,
-  dceoOptions?: { isDceo?: boolean; currentUserId?: string | null },
+  dceoOptions?: { isDceo?: boolean; isAdmin?: boolean; currentUserId?: string | null },
 ): MinimalSubmission[] => {
   return submissions.filter((submission) => {
+    if (submission.unitApprovalApproverId || submission.level === "UNIT") {
+      return Boolean(
+        dceoOptions?.isAdmin ||
+        (submission.unitApprovalApproverId && submission.unitApprovalApproverId === dceoOptions?.currentUserId) ||
+        (!submission.unitApprovalApproverId && dceoOptions?.isDceo &&
+          submission.submittedBy?.managerId === dceoOptions.currentUserId)
+      );
+    }
     switch (approverRole) {
       case "CORPORATE":
         // Corporate (CEO/Super Admin/DCEO) handles DIVISION level submissions

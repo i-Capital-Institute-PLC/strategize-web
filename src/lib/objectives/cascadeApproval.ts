@@ -76,13 +76,14 @@ export function getAssignDownstreamLabel(
     return "Assign to Division/Department";
   }
   if (isDivisionLevelObjective(objective)) {
-    return "Assign to Department";
+    return "Assign to Department, Unit, or Employee";
   }
   if (isDepartmentLevelObjective(objective)) {
-    return "Assign to Personnel";
+    return "Assign to Unit or Employee";
   }
-  if (objective.type === "DIVISION") return "Assign to Department";
-  if (objective.type === "DEPARTMENT") return "Assign to Personnel";
+  if (objective.type === "UNIT" || objective.assigneeType === "UNIT") return "Assign to Employee";
+  if (objective.type === "DIVISION") return "Assign to Department, Unit, or Employee";
+  if (objective.type === "DEPARTMENT") return "Assign to Unit or Employee";
   return "Assign Downstream";
 }
 

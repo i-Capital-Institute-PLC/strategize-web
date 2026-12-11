@@ -75,7 +75,7 @@ const YearlyTargetInput: React.FC<YearlyTargetInputProps> = ({
         min="0"
       />
       <span className="absolute right-3 top-2.5 text-gray-500">
-        {unitType === "PERCENT"
+        {unitType === "PERCENTAGE_POINTS" ? "pp" : unitType === "PERCENT"
           ? "%"
           : unitType === "CURRENCY"
             ? "ETB"
@@ -408,6 +408,7 @@ export default function UpdateKPIForm({
             carryPolicy={formData.carryPolicy}
             onCarryPolicyChange={(value) => updateField("carryPolicy", value)}
             unitType={formData.unitType}
+            quarterlyAggregationMethod={formData.quarterlyAggregationMethod}
             kpiMode={resolveEffectiveKpiMode({
               kpiMode: formData.kpiMode,
               isSupport,
@@ -479,7 +480,7 @@ export default function UpdateKPIForm({
                       </p>
                       <p className="font-bold text-blue-900 text-lg">
                         {kpi.assignedTargetValue.toLocaleString()}{" "}
-                        {formData.unitType === "PERCENT"
+                        {formData.unitType === "PERCENTAGE_POINTS" ? "pp" : formData.unitType === "PERCENT"
                           ? "%"
                           : formData.unitType === "CURRENCY"
                             ? "ETB"
@@ -509,7 +510,7 @@ export default function UpdateKPIForm({
                   {isAnnualTargetLocked ? (
                     <span className="text-lg font-bold text-gray-900">
                       {(assignedAnnualTarget ?? 0).toLocaleString()}{" "}
-                      {formData.unitType === "PERCENT"
+                      {formData.unitType === "PERCENTAGE_POINTS" ? "pp" : formData.unitType === "PERCENT"
                         ? "%"
                         : formData.unitType === "CURRENCY"
                           ? "ETB"
@@ -549,7 +550,13 @@ export default function UpdateKPIForm({
                   </div>
                   <QuarterlyBreakdown
                     yearlyQuarters={yearlyQuarters}
-                    kpi={kpi}
+                    kpi={{
+                      ...kpi,
+                      unitType: formData.unitType ?? kpi.unitType,
+                      quarterlyAggregationMethod: formData.quarterlyAggregationMethod,
+                      aggregationMethod: formData.aggregationMethod,
+                      calculationBasisSource: formData.calculationBasisSource,
+                    }}
                     canEditTargets={canEditTargets}
                     isEditing={true}
                     remainingAllocation={remainingAllocation}
@@ -563,6 +570,8 @@ export default function UpdateKPIForm({
                     onYearlyQuartersChange={setYearlyQuarters}
                     weightType={formData.weightType}
                     mode="edit"
+                    basisSource={formData.calculationBasisSource}
+                    basisQuarters={basisQuarters}
                   />
                   <p className="text-xs text-gray-500 mt-4">
                     Break down the Target Value into four quarters using the selected

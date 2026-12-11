@@ -52,19 +52,19 @@ export function inboundLevelsForApprover(
     case "CORPORATE":
       // Division submissions + standalone CEO-Office department submissions (plus CEO-Office direct personnel for DCEO)
       return isDceo
-        ? ["DIVISION", "DEPARTMENT", "PERSONNEL"]
-        : ["DIVISION", "DEPARTMENT"];
+        ? ["DIVISION", "DEPARTMENT", "UNIT", "PERSONNEL"]
+        : ["DIVISION", "DEPARTMENT", "UNIT"];
     case "DIVISION":
-      return ["DEPARTMENT"];
+      return ["DEPARTMENT", "UNIT", "PERSONNEL"];
     case "DEPARTMENT":
-      return ["PERSONNEL"];
+      return ["UNIT", "PERSONNEL"];
     default:
-      return ["DIVISION", "DEPARTMENT"];
+      return ["DIVISION", "DEPARTMENT", "UNIT"];
   }
 }
 
 export function outboundLevelsForTracking(): ObjectiveType[] {
-  return ["CORPORATE", "DIVISION", "DEPARTMENT", "PERSONNEL"];
+  return ["CORPORATE", "DIVISION", "DEPARTMENT", "UNIT", "PERSONNEL"];
 }
 
 export { BADGE_LIMIT, DEFAULT_LIMIT };

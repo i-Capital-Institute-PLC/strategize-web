@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { getDetailedUnitLabel } from "@/utils/unitTypeDetection";
 import type { Kpi, Objective as GraphQLObjective } from "@/types/graphql";
 import type { YearlyQuarters, AllocationInfo } from "@/hooks/objectives/useKPIFormState";
+import { weightedQuarterTarget, type BasisQuarterValues } from "@/utils/basisCalculation";
 
 // Utility function to round target numbers to max 2 decimal places
 export const roundTarget = (value: number): string => {
@@ -116,7 +117,8 @@ export const validateQuarterlyBreakdown = (
   kpi: Kpi | undefined,
   remainingAllocation: AllocationInfo | null,
   strategicTargetsById?: Record<string, Record<string, number>>,
-  weightType?: string
+  weightType?: string,
+  basis?: { source?: string | null; quarters?: BasisQuarterValues },
 ) => {
   let assignedTarget = getAssignedTarget(year, kpi, strategicTargetsById, yearlyQuarters);
   const currentSum = calculateQuarterlySum(year, yearlyQuarters);
@@ -168,12 +170,37 @@ export const validateQuarterlyBreakdown = (
     activeQuarters.length > 0
       ? activeQuarters.length
       : applicableKeys.length || 1;
-  const currentVal = shouldAverage ? currentSum / divisor : currentSum;
+  const aggregation = basis?.source === "DIRECT_VALUE"
+    ? "Basis-weighted rate"
+    : shouldAverage ? "Average" : "Sum";
+  if (basis?.source === "LINKED_KPI") {
+    return {
+      isValid: true,
+      message: "The annual rate is validated against the linked KPI’s quarterly basis when saved.",
+      assignedTarget,
+      currentSum: null,
+      unitLabel,
+    };
+  }
+  const currentVal = basis?.source === "DIRECT_VALUE"
+    ? quarters && basis.quarters
+      ? weightedQuarterTarget(applicableKeys.map((qKey) => ({ qKey, value: Number(quarters[qKey] || 0) })), basis.quarters)
+      : null
+    : shouldAverage ? currentSum / divisor : currentSum;
+  if (currentVal === null) {
+    return {
+      isValid: false,
+      message: "Enter a positive basis for the applicable quarters.",
+      assignedTarget,
+      currentSum: null,
+      unitLabel,
+    };
+  }
 
   if (currentVal < assignedTarget - TOLERANCE) {
     return {
       isValid: false,
-      message: `${shouldAverage ? "Average" : "Sum"} (${roundTarget(currentVal)} ${unitLabel}) is below Target (${roundTarget(assignedTarget)} ${unitLabel})`,
+      message: `${aggregation} (${roundTarget(currentVal)} ${unitLabel}) is below Target (${roundTarget(assignedTarget)} ${unitLabel})`,
       assignedTarget,
       currentSum: currentVal,
       unitLabel,
@@ -184,7 +211,7 @@ export const validateQuarterlyBreakdown = (
   if (currentVal > assignedTarget + TOLERANCE) {
     return {
       isValid: false,
-      message: `${shouldAverage ? "Average" : "Sum"} (${roundTarget(currentVal)} ${unitLabel}) exceeds Target (${roundTarget(assignedTarget)} ${unitLabel})`,
+      message: `${aggregation} (${roundTarget(currentVal)} ${unitLabel}) exceeds Target (${roundTarget(assignedTarget)} ${unitLabel})`,
       assignedTarget,
       currentSum: currentVal,
       unitLabel,

@@ -145,3 +145,21 @@ describe("validateQuarterlyBreakdown", () => {
   });
 });
 
+
+it("accepts the 8-out-of-10 annual target with a weighted quarterly breakdown", () => {
+  const kpi = {
+    kpiId: "delivery",
+    unitType: "PERCENT",
+    quarterlyAggregationMethod: "AVERAGE",
+    targets: [{ timeline: "2026", target: 80 }],
+  } as Kpi;
+  const quarters = {
+    "2026": { q1: "80", q2: "100", q3: "50", q4: "0", notApplicable: { q4: true } },
+  };
+  const validation = validateQuarterlyBreakdown(
+    "2026", quarters, kpi, null, undefined, undefined,
+    { source: "DIRECT_VALUE", quarters: { q1: "5", q2: "3", q3: "2", q4: "0" } },
+  );
+  expect(validation.isValid).toBe(true);
+  expect(validation.currentSum).toBe(80);
+});

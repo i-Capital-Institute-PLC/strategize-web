@@ -1196,11 +1196,11 @@ export const FormulaQuarterPlanningCard = forwardRef<
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
           <CheckCircle2 className="h-3.5 w-3.5" />
           {usesAnnualComponentRollup
-            ? "Quarter rates may vary. The annual target is calculated from summed raw numerator and denominator components."
+            ? "Quarter rates may vary. The annual target is calculated from the sum of numerator and denominator components from applicable quarters."
             : approvedFormula.temporalRollupMethod === "AVERAGE"
-              ? "Quarter rates may vary. Their arithmetic average must match the cascaded annual target."
+              ? "Quarter rates may vary. The average of applicable quarters must match the cascaded annual target."
               : approvedFormula.temporalRollupMethod === "SUM"
-                ? "Quarter percentage-point contributions may vary. Their sum must match the cascaded annual target."
+                ? "Quarter percentage-point contributions may vary. The sum of applicable quarters must match the cascaded annual target."
                 : "Submission is allowed only when all applicable quarters reconcile as VALID."}
         </p>
         <Button

@@ -29,6 +29,22 @@ export const isBasisDriven = (
 export const getRateMultiplier = (unitType: KpiUnitType): 100 | 1 =>
   unitType === "PERCENT" ? 100 : 1;
 
+export function weightedQuarterTarget(
+  quarters: Array<{ qKey: keyof BasisQuarterValues; value: number }>,
+  basis: BasisQuarterValues,
+): number | null {
+  let total = 0;
+  let denominator = 0;
+  for (const { qKey, value } of quarters) {
+    const rawBasis = basis[qKey].trim();
+    const volume = Number(rawBasis);
+    if (!rawBasis || !Number.isFinite(volume) || volume < 0) return null;
+    total += value * volume;
+    denominator += volume;
+  }
+  return denominator > 0 ? total / denominator : null;
+}
+
 const DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/;
 
 function decimalParts(value: string): { digits: bigint; precision: number } | null {

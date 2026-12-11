@@ -7,6 +7,7 @@ import { GET_DEPARTMENTS, GET_DEPARTMENT_SAFE } from "@/lib/graphql/queries/depa
 import { GET_DIVISION_SAFE } from "@/lib/graphql/queries/divisions";
 import { GET_EMPLOYEES, GET_DIRECT_REPORTS } from "@/lib/graphql/queries/employees";
 import { GET_TEAMS, GET_TEAM } from "@/lib/graphql/queries/teams";
+import { GET_UNITS } from "@/lib/graphql/queries/units";
 import { useAssignmentContext, type AssigneeType } from "@/context/AssignmentContext";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
 import { useUser } from "@/stores";
@@ -21,6 +22,7 @@ export function useAssignmentData(assigneeTypeOverride?: AssigneeType) {
     const currentUser = useUser();
     const organizationId = currentUser?.organizationId;
     const isAdmin = guards.isAdmin || guards.isSuperAdmin;
+    const canReadLegacyTeams = guards.isSuperAdmin || guards.isHR;
 
     // 1. Fetching Divisions (Corporate -> Division)
     // Logic: Always fetch all/search divisions as Corporate can assign to any.
@@ -49,7 +51,23 @@ export function useAssignmentData(assigneeTypeOverride?: AssigneeType) {
     const shouldFetchUnits = assigneeType === "UNIT";
     const shouldFetchPersonnel = assigneeType === "PERSONNEL";
 
-    // Fetch Units (Division -> Unit or Department -> Unit)
+    const { data: unitsData, loading: loadingUnits, error: unitsError } = useQuery(GET_UNITS, {
+        variables: {
+            page: 1,
+            limit: 1000,
+            organizationId,
+            divisionId: isDivisionSource ? sourceObjective?.assigneeId : undefined,
+            departmentId: isDepartmentSource ? sourceObjective?.assigneeId : undefined,
+        },
+        skip: (!shouldFetchUnits && !isUnitSource) || !organizationId,
+        fetchPolicy: "cache-and-network",
+        nextFetchPolicy: "cache-first",
+    });
+    const hierarchyUnit = isUnitSource
+        ? unitsData?.units?.items?.find((unit: { unitId: string }) => unit.unitId === sourceObjective?.assigneeId)
+        : undefined;
+
+    // Include legacy team recipients where the account already has Team access.
     const { data: teamsData, loading: loadingTeams } = useQuery(GET_TEAMS, {
         variables: {
             page: 1,
@@ -58,7 +76,7 @@ export function useAssignmentData(assigneeTypeOverride?: AssigneeType) {
             divisionId: isDivisionSource ? sourceObjective?.assigneeId : undefined,
             departmentId: isDepartmentSource ? sourceObjective?.assigneeId : undefined,
         },
-        skip: !shouldFetchUnits,
+        skip: !shouldFetchUnits || !canReadLegacyTeams,
         fetchPolicy: "cache-first",
         nextFetchPolicy: "cache-first",
     });
@@ -110,7 +128,7 @@ export function useAssignmentData(assigneeTypeOverride?: AssigneeType) {
 
     const { data: scopedTeamData, loading: loadingScopedTeam } = useQuery(GET_TEAM, {
         variables: { teamId: sourceObjective?.assigneeId },
-        skip: !isUnitSource,
+        skip: !isUnitSource || Boolean(hierarchyUnit) || loadingUnits || !canReadLegacyTeams,
         fetchPolicy: "cache-first",
         nextFetchPolicy: "cache-first",
     });
@@ -160,7 +178,10 @@ export function useAssignmentData(assigneeTypeOverride?: AssigneeType) {
         }
 
         if (assigneeType === "UNIT") {
-            const allTeams = (teamsData?.teams?.items || []);
+            const allTeams = [
+                ...(unitsData?.units?.items ?? []),
+                ...(teamsData?.teams?.items ?? []),
+            ].filter((unit) => unit.isActive !== false);
             let filtered = allTeams;
 
             if (isDepartmentSource) {
@@ -190,8 +211,12 @@ export function useAssignmentData(assigneeTypeOverride?: AssigneeType) {
             let allEmployees: Employee[] = [];
             const allDepts = (allDepartmentsData?.departments?.items || []) as Department[];
 
-            if (isUnitSource) {
-                // Scenario: Unit -> Personnel
+            if (isUnitSource && hierarchyUnit) {
+                const candidates = [...(hierarchyUnit.members ?? []), hierarchyUnit.unitLead]
+                    .filter((employee): employee is Employee => Boolean(employee && employee.status === "ACTIVE"));
+                allEmployees = [...new Map(candidates.map((employee) => [employee.employeeId, employee])).values()];
+            } else if (isUnitSource) {
+                // Legacy Teams used their parent department/division for membership.
                 const unit = scopedTeamData?.team;
                 const deptId = unit?.department?.departmentId;
                 if (deptId) {
@@ -315,6 +340,8 @@ export function useAssignmentData(assigneeTypeOverride?: AssigneeType) {
         divisionsData,
         allDepartmentsData,
         teamsData,
+        unitsData,
+        hierarchyUnit,
         scopedDivisionData,
         scopedDepartmentData,
         scopedTeamData,
@@ -330,8 +357,8 @@ export function useAssignmentData(assigneeTypeOverride?: AssigneeType) {
         loadingScopedTeam,
     ]);
 
-    const loading = loadingDivisions || loadingAllDepartments || loadingTeams || loadingScopedDivision || loadingScopedDepartment || loadingScopedTeam || loadingGlobalEmployees || loadingDirectReports;
-    const error = null;
+    const loading = loadingUnits || loadingDivisions || loadingAllDepartments || loadingTeams || loadingScopedDivision || loadingScopedDepartment || loadingScopedTeam || loadingGlobalEmployees || loadingDirectReports;
+    const error = unitsError?.message ?? null;
 
     return {
         items: availableAssignees,

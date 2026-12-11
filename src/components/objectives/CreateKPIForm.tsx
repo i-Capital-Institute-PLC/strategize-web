@@ -29,7 +29,7 @@ import {
   sumKpiWeights,
   usesAnnualOnlyKpiTargets,
 } from "@/lib/objectives/kpiWeightScope";
-import { basisQuartersEqualAnnual } from "@/utils/basisCalculation";
+import { basisQuartersEqualAnnual, weightedQuarterTarget } from "@/utils/basisCalculation";
 import { isAggregationMethodAllowed } from "@/lib/objectives/kpiAggregationOptions";
 import {
   isPersonnelObjective,
@@ -206,8 +206,12 @@ export default function CreateKPIForm({
     ).length;
     const divisor =
       activeCount > 0 ? activeCount : applicableEntries.length || 1;
-    const plannedAnnual = shouldAverage ? sum / divisor : sum;
-    return Math.abs(plannedAnnual - annual) <= TOLERANCE;
+    const source = isRateLike ? formData.calculationBasisSource : "NONE";
+    if (source === "LINKED_KPI") return true; // API validates the linked basis plans.
+    const plannedAnnual = source === "DIRECT_VALUE"
+      ? weightedQuarterTarget(applicableEntries, basisQuarters)
+      : shouldAverage ? sum / divisor : sum;
+    return plannedAnnual !== null && Math.abs(plannedAnnual - annual) <= TOLERANCE;
   }, [
     isCorporate,
     strategicYear,
@@ -215,6 +219,8 @@ export default function CreateKPIForm({
     annualTargets,
     formData.unitType,
     formData.quarterlyAggregationMethod,
+    formData.calculationBasisSource,
+    basisQuarters,
   ]);
 
   // 100% weight budget applies to KPIs on this objective only
@@ -553,6 +559,7 @@ export default function CreateKPIForm({
             carryPolicy={formData.carryPolicy}
             onCarryPolicyChange={(value) => updateField("carryPolicy", value)}
             unitType={formData.unitType}
+            quarterlyAggregationMethod={formData.quarterlyAggregationMethod}
             kpiMode={effectiveKpiMode}
             calculationBasisSource={formData.calculationBasisSource}
             candidateKpis={
@@ -662,6 +669,8 @@ export default function CreateKPIForm({
                 onYearlyQuartersChange={setYearlyQuarters}
                 weightType={formData.weightType}
                 mode="create"
+                basisSource={formData.calculationBasisSource}
+                basisQuarters={basisQuarters}
                 strategicTargetsById={{
                   // Only include strategic period year
                   new: strategicYear

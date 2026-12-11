@@ -1,4 +1,5 @@
 import { Kpi } from "@/types/graphql";
+import { weightedQuarterTarget } from "@/utils/basisCalculation";
 
 export type QuarterTargetValues = {
     q1?: number;
@@ -19,70 +20,55 @@ const shouldAverageQuarterTargets = (kpi?: Partial<Kpi>) => {
 export const getQuarterTargetRollup = (
     quarters: QuarterTargetValues,
     kpi?: Partial<Kpi>,
+    year?: string,
 ) => {
-    const values = [quarters.q1, quarters.q2, quarters.q3, quarters.q4].filter(
-        (value): value is number => value !== undefined && Number.isFinite(value),
-    );
-    if (values.length === 0) return null;
+    const keys = ["q1", "q2", "q3", "q4"] as const;
+    const entries = keys.flatMap((qKey) => {
+        const value = quarters[qKey];
+        return value !== undefined && Number.isFinite(value) ? [{ qKey, value }] : [];
+    });
+    if (!entries.length) return null;
+    if (kpi?.calculationType && kpi.calculationType !== "MANUAL_VALUE") return null;
 
-    const sum = values.reduce((total, value) => total + value, 0);
+    if (kpi?.calculationBasisSource && kpi.calculationBasisSource !== "NONE") {
+        const basis = Object.fromEntries(keys.map((qKey) => {
+            const timeline = `${year}-${qKey.toUpperCase()}`;
+            const value = kpi.quarterPlans?.find((plan) => plan.timeline === timeline)?.approvedBasisTarget
+                ?? kpi.directBasisTargets?.find((target) => target.timeline === timeline)?.value;
+            return [qKey, value ?? ""];
+        })) as Record<(typeof keys)[number], string>;
+        const weighted = weightedQuarterTarget(entries, basis);
+        return weighted === null ? null : { label: "Basis-weighted rate", value: roundToTwoDecimals(weighted) };
+    }
+
+    const sum = entries.reduce((total, { value }) => total + value, 0);
     const shouldAverage = shouldAverageQuarterTargets(kpi);
     return {
         label: shouldAverage ? "Average" : "Sum",
-        value: roundToTwoDecimals(shouldAverage ? sum / values.length : sum),
+        value: roundToTwoDecimals(shouldAverage ? sum / entries.length : sum),
     } as const;
 };
 
-/**
- * Aggregates targets into yearly totals.
- * Handles both explicit yearly targets and quarterly sums/averages.
- */
+/** Uses the explicit annual target when available, otherwise rolls up applicable quarters. */
 export const getYearlyTotals = (targets: Kpi["targets"], kpi?: Partial<Kpi>) => {
     const totals: Record<string, number> = {};
-    const quarterlySums: Record<string, number> = {};
-    const quarterlyCounts: Record<string, number> = {};
-    const yearsWithExplicitTotal: Set<string> = new Set();
-
-
-    // First, find explicit yearly totals
-    for (const t of targets) {
-        if (!t.timeline.includes("-")) {
-            const year = t.timeline;
-            totals[year] = Number(t.target || 0);
-            yearsWithExplicitTotal.add(year);
+    for (const target of targets) {
+        if (!target.timeline.includes("-")) {
+            totals[target.timeline] = roundToTwoDecimals(Number(target.target || 0));
         }
     }
 
-    // Then, sum/average quarters for years that DON'T have an explicit total
-    for (const t of targets) {
-        const parts = t.timeline.split("-");
-        if (parts.length === 2 && parts[1].startsWith("Q")) {
-            const year = parts[0];
-            // const quarter = parts[1];
-
-            // Normalize year: if year prefix exists as an explicit total, skip summing its quarters
-            if (!yearsWithExplicitTotal.has(year)) {
-                quarterlySums[year] = (quarterlySums[year] || 0) + Number(t.target || 0);
-                quarterlyCounts[year] = (quarterlyCounts[year] || 0) + 1;
-            }
+    const { qByYear } = getQuartersByYear(targets);
+    for (const [year, quarters] of Object.entries(qByYear)) {
+        if (year in totals) continue;
+        const formula = kpi?.calculationType && kpi.calculationType !== "MANUAL_VALUE";
+        const rateWithBasis = kpi?.calculationBasisSource && kpi.calculationBasisSource !== "NONE";
+        if ((formula || rateWithBasis) && Object.keys(qByYear).length === 1 && kpi?.targetValue != null) {
+            totals[year] = roundToTwoDecimals(Number(kpi.targetValue));
+            continue;
         }
-    }
-
-    // Merge the quarterly values into the main totals object
-    for (const year in quarterlySums) {
-        if (!(year in totals)) {
-            const shouldAverage = shouldAverageQuarterTargets(kpi);
-            const total =
-                shouldAverage && quarterlyCounts[year] > 0
-                    ? quarterlySums[year] / quarterlyCounts[year]
-                    : quarterlySums[year];
-            totals[year] = roundToTwoDecimals(total);
-        }
-    }
-
-    // Round explicit totals to 2 decimal places
-    for (const year in totals) {
-        totals[year] = roundToTwoDecimals(totals[year]);
+        const rollup = getQuarterTargetRollup(quarters, kpi, year);
+        if (rollup) totals[year] = rollup.value;
     }
 
     const years = Object.keys(totals).sort((a, b) => {
@@ -90,7 +76,6 @@ export const getYearlyTotals = (targets: Kpi["targets"], kpi?: Partial<Kpi>) => 
         const bNum = parseInt(b.split("/")?.[0] || "0", 10);
         return aNum - bNum;
     });
-
     return { years, totals } as const;
 };
 
@@ -104,6 +89,7 @@ export const getQuartersByYear = (targets: Kpi["targets"]) => {
     > = {};
 
     for (const t of targets) {
+        if (t.isApplicable === false) continue;
         const parts = t.timeline.split("-");
         if (parts.length === 2) {
             const year = parts[0];

@@ -67,3 +67,28 @@ describe("KPI quarterly aggregation semantics", () => {
     ).toEqual({ "2026": 0 });
   });
 });
+
+it("excludes N/A quarters from the annual target average", () => {
+  const targets = [
+    { timeline: "2026-Q1", target: 0, isApplicable: false },
+    { timeline: "2026-Q2", target: 0, isApplicable: false },
+    { timeline: "2026-Q3", target: 100 },
+    { timeline: "2026-Q4", target: 100 },
+  ];
+  expect(getYearlyTotals(targets, { unitType: "PERCENT" }).totals).toEqual({
+    "2026": 100,
+  });
+});
+
+it("weights each applicable delivery target by its planned denominator", () => {
+  const kpi = {
+    unitType: "PERCENT",
+    calculationBasisSource: "DIRECT_VALUE",
+    directBasisTargets: ["5", "3", "2", "0"].map((value, index) => ({
+      timeline: `2026-Q${index + 1}`,
+      value,
+    })),
+  } as const;
+  expect(getQuarterTargetRollup({ q1: 80, q2: 100, q3: 50 }, kpi, "2026"))
+    .toEqual({ label: "Basis-weighted rate", value: 80 });
+});

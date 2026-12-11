@@ -40,7 +40,7 @@ export function AssigneeTab({
     } else if (type === "DEPARTMENT") {
       return (item as Department).departmentId;
     } else if (type === "UNIT") {
-      return item.teamId;
+      return item.unitId ?? item.teamId;
     }
     return (item as Employee).employeeId;
   };
@@ -81,16 +81,16 @@ export function AssigneeTab({
         return (
           <>
             <p className="text-sm text-gray-500">
-              Unit Lead: {unit.teamLead?.fullName || "No Unit Lead"}
+              Unit Lead: {(unit.unitLead ?? unit.teamLead)?.fullName || "No Unit Lead"}
             </p>
             {unit.department?.name && (
               <p className="text-sm text-gray-500">
                 Department: {unit.department.name}
               </p>
             )}
-            {unit.division?.name && (
+            {(unit.division ?? unit.department?.division)?.name && (
               <p className="text-sm text-gray-500">
-                Division: {unit.division.name}
+                Division: {(unit.division ?? unit.department?.division)?.name}
               </p>
             )}
           </>

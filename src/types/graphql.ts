@@ -510,6 +510,7 @@ export interface KpiQuarterPlan {
   carryIn: number;
   effectiveTarget: number;
   directBasisTarget?: string | null;
+  approvedBasisTarget?: string | null;
   managerOriginalTarget?: number | null;
   managerCarryIn?: number | null;
   managerEffectiveTarget?: number | null;
@@ -641,8 +642,10 @@ export interface KpiQuarterReportQuarterSummary extends KpiQuarterReportSummary 
   quarterNumber: number;
 }
 
+export type KpiQuarterReportLevel = ScorecardLevel | "UNIT";
+
 export interface KpiQuarterReportRollup extends KpiQuarterReportSummary {
-  level: ScorecardLevel;
+  level: KpiQuarterReportLevel;
   entityId: string;
   entityName: string;
 }
@@ -687,7 +690,7 @@ export interface KpiQuarterReportEntityQuarterRollup
 
 export interface KpiQuarterReportEntityKpiRollup
   extends KpiQuarterReportKpiQuarterRollup {
-  level: ScorecardLevel;
+  level: KpiQuarterReportLevel;
   entityId: string;
   entityName: string;
   divisionId?: string | null;
@@ -705,7 +708,7 @@ export interface KpiQuarterReportRow {
   objectiveWeight?: number | null;
   cascadeType?: ObjectiveCascadeType | null;
   parentKpiId?: string | null;
-  level: ScorecardLevel;
+  level: KpiQuarterReportLevel;
   entityId: string;
   entityName: string;
   divisionId?: string | null;
@@ -920,6 +923,7 @@ export interface UpdateKpiInput {
   baseline?: number; // Float in GraphQL schema
   weight?: number; // Float in GraphQL schema - accepts decimal values
   targetValue?: number; // Target value for the KPI
+  measurementUnit?: KpiMeasurementUnit;
   unitType?: KpiUnitType;
   quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod;
   status?: KpiStatus;

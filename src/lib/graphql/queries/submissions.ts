@@ -58,6 +58,7 @@ export const GET_PENDING_SUBMISSIONS_LIGHT = gql`
         type
         level
         approvalDepartmentId
+        unitApprovalApproverId
         status
         submittedBy {
           employeeId

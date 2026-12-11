@@ -21,7 +21,11 @@ import type {
   KpiZeroDenominatorPolicy,
   KpiQuarterlyAggregationMethod,
 } from "@/types/graphql";
-import { isAggregationMethodAllowed } from "@/lib/objectives/kpiAggregationOptions";
+import {
+  getCarryForwardRestriction,
+  isAggregationMethodAllowed,
+  percentagePointKpiSettings,
+} from "@/lib/objectives/kpiAggregationOptions";
 import {
   getDefaultKpiMode,
   normalizeAggregationMethodForMode,
@@ -33,6 +37,7 @@ import {
 } from "@/lib/objectives/kpi-enum-normalization";
 import {
   basisQuartersEqualAnnual,
+  weightedQuarterTarget,
   buildDirectBasisTargets,
   EMPTY_BASIS_QUARTERS,
   type BasisQuarterValues,
@@ -167,7 +172,11 @@ export function useCreateKPIForm({
       field: K,
       value: CreateKPIFormData[K],
     ) => {
-      setFormData((prev) => ({ ...prev, [field]: value }));
+      setFormData((prev) => ({
+        ...prev,
+        [field]: value,
+        ...(field === "unitType" && value === "PERCENTAGE_POINTS" ? percentagePointKpiSettings : {}),
+      }));
     },
     [],
   );
@@ -246,10 +255,14 @@ export function useCreateKPIForm({
         ).length;
         const divisor =
           activeCount > 0 ? activeCount : applicableEntries.length || 1;
-        const plannedVal = shouldAverage ? sum / divisor : sum;
-        if (Math.abs(plannedVal - annualValue) > TOLERANCE) {
+        const source = isRateLike ? formData.calculationBasisSource : "NONE";
+        const plannedVal = source === "DIRECT_VALUE"
+          ? weightedQuarterTarget(applicableEntries, basisQuarters)
+          : shouldAverage ? sum / divisor : sum;
+        if (source !== "LINKED_KPI" &&
+            (plannedVal === null || Math.abs(plannedVal - annualValue) > TOLERANCE)) {
           throw new Error(
-            `Quarterly ${shouldAverage ? "average" : "sum"} (${plannedVal.toFixed(2)}) must equal the annual target (${annualValue})`,
+            `Quarterly ${source === "DIRECT_VALUE" ? "basis-weighted rate" : shouldAverage ? "average" : "sum"} (${plannedVal?.toFixed(2) ?? "missing basis"}) must equal the annual target (${annualValue})`,
           );
         }
 
@@ -359,12 +372,12 @@ export function useCreateKPIForm({
             ? formData.weightingBasisKpiId || undefined
             : undefined,
         aggregationWeightSource: formData.aggregationWeightSource,
-        carryPolicy:
-          effectiveAggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE" ||
-          effectiveAggregationMethod === "SIMPLE_AVERAGE" ||
-          formData.unitType === "PERCENT" || formData.unitType === "RATIO"
-            ? "NONE"
-            : formData.carryPolicy,
+        carryPolicy: getCarryForwardRestriction({
+          method: effectiveAggregationMethod,
+          unitType: formData.unitType,
+          quarterlyAggregationMethod: formData.quarterlyAggregationMethod,
+          calculationBasisSource: basisSource,
+        }) ? "NONE" : formData.carryPolicy,
         calculationBasisSource: basisSource,
         zeroDenominatorPolicy:
           basisSource !== "NONE" ? formData.zeroDenominatorPolicy : undefined,

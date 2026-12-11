@@ -2,8 +2,44 @@ import type {
   KpiAggregationMethod,
   KpiCalculationBasisSource,
   KpiCalculationType,
+  KpiQuarterlyAggregationMethod,
   KpiUnitType,
 } from "@/types/graphql";
+import { isRateTargetUnit } from "@/utils/hybrid-targets";
+
+export const percentagePointKpiSettings = {
+  quarterlyAggregationMethod: "SUM",
+  aggregationMethod: "SUM",
+  calculationBasisSource: "NONE",
+  actualBasisSource: "USE_APPROVED_BASIS",
+  weightingBasisKpiId: "",
+} as const;
+
+interface CarryForwardConfiguration {
+  unitType?: KpiUnitType;
+  quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod;
+  method: KpiAggregationMethod;
+  calculationBasisSource?: KpiCalculationBasisSource;
+  calculationType?: KpiCalculationType;
+}
+
+export function getCarryForwardRestriction(config: CarryForwardConfiguration): string | null {
+  if (config.method === "SIMPLE_AVERAGE") {
+    return "Score Average uses the mean of child results. The next quarter keeps its original target.";
+  }
+  if (config.method === "DENOMINATOR_WEIGHTED_AVERAGE" ||
+      config.calculationType === "RATIO_FORMULA" ||
+      (config.calculationBasisSource && config.calculationBasisSource !== "NONE")) {
+    return "This rate is calculated from a numerator and denominator. Each quarter keeps its own target.";
+  }
+  if (isRateTargetUnit({ ...config, aggregationMethod: config.method })) {
+    return "Percent and ratio rates have separate quarterly targets. Carry-forward applies to additive targets.";
+  }
+  if (config.quarterlyAggregationMethod === "AVERAGE") {
+    return "Quarterly averages keep separate targets. Carry-forward requires quarterly targets that are summed.";
+  }
+  return null;
+}
 
 export function resolveKpiUnitType({
   unitType,
@@ -91,6 +127,9 @@ export function isAggregationMethodAllowed({
   calculationBasisSource?: KpiCalculationBasisSource;
   calculationType?: KpiCalculationType;
 }): boolean {
+  if (unitType === "PERCENTAGE_POINTS") {
+    return method === "SUM" && calculationBasisSource === "NONE" && calculationType === "MANUAL_VALUE";
+  }
   if (method === "SIMPLE_AVERAGE") {
     return allowsScoreAverage(unitType, calculationBasisSource);
   }

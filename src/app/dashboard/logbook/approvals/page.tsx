@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { gql, useQuery } from "@apollo/client";
+import { useQuery } from "@apollo/client";
 import { GET_LOGBOOK_ENTRIES } from "@/lib/graphql/queries/logbook";
 import { GET_ME } from "@/lib/graphql/queries/auth";
 import { LogbookApprovalActions } from "@/components/logbook";
@@ -24,8 +24,6 @@ import {
 } from "@/components/ui/table";
 import { format } from "date-fns";
 import {
-  canReviewLogbookOwner,
-  type LogbookReviewDepartment as ReviewDepartment,
   type LogbookReviewUser as ReviewEmployee,
 } from "@/lib/logbook/review-hierarchy";
 import type { LogbookApprovalAchievementEntry } from "@/types/logbook";
@@ -34,26 +32,6 @@ import type { LogbookApprovalAchievementEntry } from "@/types/logbook";
  * Logbook Approvals Page
  * For managers/supervisors to approve/reject logbook entries
  */
-const GET_LOGBOOK_REVIEW_DEPARTMENTS = gql`
-  query GetLogbookReviewDepartments($page: Int!, $limit: Int!) {
-    departments(page: $page, limit: $limit) {
-      items {
-        departmentId
-        head {
-          employeeId
-        }
-        division {
-          divisionId
-          head {
-            employeeId
-          }
-        }
-      }
-    }
-  }
-`;
-
-
 type ReviewLogbookEntry = LogbookApprovalAchievementEntry & {
   entryDate: string;
   entryStatus?: string | null;
@@ -71,17 +49,6 @@ export default function LogbookApprovalsPage() {
 
   const { data: meData, loading: meLoading } = useQuery(GET_ME);
   const currentUser = meData?.me;
-  const { data: departmentsData, loading: departmentsLoading } = useQuery(
-    GET_LOGBOOK_REVIEW_DEPARTMENTS,
-    {
-      variables: { page: 1, limit: 1000 },
-    },
-  );
-  const departments = useMemo<ReviewDepartment[]>(
-    () => departmentsData?.departments?.items || [],
-    [departmentsData],
-  );
-
   // Get logbook entries pending approval
   const { data, loading, refetch } = useQuery(GET_LOGBOOK_ENTRIES, {
     variables: {
@@ -93,20 +60,12 @@ export default function LogbookApprovalsPage() {
     skip: !currentUser?.employeeId,
   });
 
-  const entries = useMemo<ReviewLogbookEntry[]>(
-    () => data?.logbookEntries?.items || [],
+  const approvableEntries = useMemo<ReviewLogbookEntry[]>(
+    () => data?.logbookEntries?.items ?? [],
     [data],
   );
 
-  const approvableEntries = useMemo(
-    () =>
-      entries.filter((entry) =>
-        canReviewLogbookOwner(entry.owner, currentUser, departments),
-      ),
-    [entries, currentUser, departments],
-  );
-
-  // Filter by approval hierarchy first, then search.
+  // Search the hierarchy-scoped approval inbox.
   const filteredEntries = useMemo(() => {
     if (!searchQuery) return approvableEntries;
 
@@ -199,7 +158,7 @@ export default function LogbookApprovalsPage() {
       </div>
 
       {/* Table */}
-      {loading || meLoading || departmentsLoading ? (
+      {loading || meLoading ? (
         <div className="bg-white dark:bg-[#18181b] rounded-xl border border-gray-200 dark:border-gray-800 p-12 text-center">
           <div className="text-gray-500">Loading...</div>
         </div>

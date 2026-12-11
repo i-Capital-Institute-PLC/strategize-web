@@ -13,11 +13,13 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { KpiReviewModes, KpiReviewTargets } from "@/components/kpis/KpiReviewDetails";
+import type { SubmissionKpi } from "@/hooks/submissions/types";
 
 interface Submission {
   submissionId: string;
   type: "OBJECTIVE" | "KPI";
-  level: "DEPARTMENT" | "DIVISION" | "PERSONNEL";
+  level: "DEPARTMENT" | "DIVISION" | "UNIT" | "PERSONNEL";
   status: "PENDING" | "APPROVED" | "REJECTED";
   reason?: string;
   submittedBy: {
@@ -48,12 +50,14 @@ interface Submission {
 interface ApproveSubmissionDialogProps {
   children: React.ReactNode;
   submission: Submission;
+  kpi?: SubmissionKpi | null;
   onApprove: (submissionId: string, reason: string) => Promise<void>;
 }
 
 export default function ApproveSubmissionDialog({
   children,
   submission,
+  kpi,
   onApprove,
 }: ApproveSubmissionDialogProps) {
   const [open, setOpen] = useState(false);
@@ -96,8 +100,8 @@ export default function ApproveSubmissionDialog({
   const getItemName = () => {
     if (submission.type === "OBJECTIVE" && submission.objective) {
       return submission.objective.title || submission.objective.name;
-    } else if (submission.type === "KPI" && submission.kpi) {
-      return submission.kpi.name;
+    } else if (submission.type === "KPI") {
+      return kpi?.name ?? submission.kpi?.name ?? "KPI unavailable";
     }
     return "Unknown item";
   };
@@ -128,6 +132,13 @@ export default function ApproveSubmissionDialog({
             </div>
           </div>
         </DialogHeader>
+
+        {kpi && (
+          <div className="space-y-2 rounded-md border p-3">
+            <KpiReviewModes kpi={kpi} />
+            <KpiReviewTargets kpi={kpi} />
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-6 mt-6">
           <div className="space-y-2">

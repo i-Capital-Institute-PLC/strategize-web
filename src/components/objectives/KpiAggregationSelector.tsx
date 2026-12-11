@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { AlertCircle, Calculator } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import {
@@ -11,15 +12,18 @@ import {
 } from "@/components/ui/select";
 import {
   allowsScoreAverage,
+  getCarryForwardRestriction,
   isAggregationMethodAllowed,
   isComponentRatioKpi,
 } from "@/lib/objectives/kpiAggregationOptions";
+import { isRateTargetUnit } from "@/utils/hybrid-targets";
 import type {
   KpiAggregationMethod,
   KpiAggregationWeightSource,
   KpiCarryPolicy,
   KpiCalculationBasisSource,
   KpiCalculationType,
+  KpiQuarterlyAggregationMethod,
   KpiUnitType,
 } from "@/types/graphql";
 
@@ -33,6 +37,7 @@ interface KpiAggregationSelectorProps {
   carryPolicy: KpiCarryPolicy;
   onCarryPolicyChange: (value: KpiCarryPolicy) => void;
   unitType?: KpiUnitType;
+  quarterlyAggregationMethod?: KpiQuarterlyAggregationMethod;
   calculationBasisSource?: KpiCalculationBasisSource;
   calculationType?: KpiCalculationType;
   kpiMode?: string;
@@ -62,6 +67,7 @@ export function KpiAggregationSelector({
   carryPolicy,
   onCarryPolicyChange,
   unitType,
+  quarterlyAggregationMethod,
   calculationBasisSource = "NONE",
   calculationType,
   kpiMode = "AGGREGATED",
@@ -78,7 +84,14 @@ export function KpiAggregationSelector({
   const componentRatio =
     formulaRatio || isComponentRatioKpi(unitType, calculationBasisSource);
   const weighted = method === "DENOMINATOR_WEIGHTED_AVERAGE";
-  const noCarry = percentageCompatible || weighted || method === "SIMPLE_AVERAGE";
+  const carryConfig = { unitType, quarterlyAggregationMethod, method, calculationBasisSource, calculationType };
+  const carryRestriction = getCarryForwardRestriction(carryConfig);
+  const carryDescription = disabled
+    ? "Quarter carry-forward is locked for this approved KPI."
+    : carryRestriction;
+  const carryDescriptionId = useId();
+  const carryTriggerId = useId();
+  const showRateAverage = percentageCompatible && isRateTargetUnit({ ...carryConfig, aggregationMethod: "SUM" });
   const directBasis = calculationBasisSource === "DIRECT_VALUE";
   const linkedBasis = calculationBasisSource === "LINKED_KPI";
   const needsStandaloneBasis =
@@ -141,8 +154,8 @@ export function KpiAggregationSelector({
                 className="py-2"
               >
                 <div className="flex flex-col gap-0.5 text-left">
-                  <span className="font-semibold text-xs sm:text-sm">{percentageCompatible ? "Default percentage average" : "Sum child values"}</span>
-                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">{percentageCompatible ? "Average the child percentages" : "Add the child actuals"}</span>
+                  <span className="font-semibold text-xs sm:text-sm">{showRateAverage ? "Default percentage average" : "Sum child values"}</span>
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">{showRateAverage ? "Average the child percentages" : "Add the child actuals"}</span>
                 </div>
               </SelectItem>
               <SelectItem
@@ -214,23 +227,28 @@ export function KpiAggregationSelector({
         </div>
 
         <div className="space-y-2">
-          <Label>Quarter carry-forward</Label>
+          <Label htmlFor={carryTriggerId}>Quarter carry-forward</Label>
           <Select
-            value={noCarry ? "NONE" : carryPolicy}
-            disabled={disabled || noCarry}
+            value={carryRestriction ? "NONE" : carryPolicy}
+            disabled={Boolean(carryDescription)}
             onValueChange={(value) =>
               onCarryPolicyChange(value as KpiCarryPolicy)
             }
           >
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger
+              id={carryTriggerId}
+              aria-describedby={carryDescription ? carryDescriptionId : undefined}
+            >
+              <SelectValue />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="ADDITIVE">Add variance to next quarter</SelectItem>
               <SelectItem value="NONE">No carry-forward</SelectItem>
             </SelectContent>
           </Select>
-          {weighted && (
-            <p className="text-xs text-slate-500">
-              Percentage-point variance is not added to the next quarter.
+          {carryDescription && (
+            <p id={carryDescriptionId} className="text-xs text-slate-600">
+              {carryDescription}
             </p>
           )}
         </div>

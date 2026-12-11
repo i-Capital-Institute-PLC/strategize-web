@@ -1,5 +1,49 @@
 import { gql } from "@apollo/client";
 
+const submissionReviewKpi = gql`
+  fragment SubmissionReviewKpi on Kpi {
+    kpiId
+    name
+    status
+    assigneeType
+    assigneeId
+    weight
+    baseline
+    targetValue
+    unitType
+    quarterlyAggregationMethod
+    kpiMode
+    managerRetentionPercent
+    isSupervisoryMode
+    parent {
+      kpiId
+      name
+      targetValue
+      unitType
+      quarterlyAggregationMethod
+      kpiMode
+      isSupervisoryMode
+      managerRetentionPercent
+    }
+    targets {
+      timeline
+      target
+      isApplicable
+    }
+    quarterPlans {
+      kpiQuarterPlanId
+      quarterNumber
+      timeline
+      originalTarget
+      carryIn
+      effectiveTarget
+      status
+      version
+      isApplicable
+    }
+  }
+`;
+
 /**
  * Submissions fragment
  * Contains all common fields for submissions
@@ -10,6 +54,7 @@ export const SubmissionsFragment = gql`
     type
     level
     approvalDepartmentId
+    unitApprovalApproverId
     status
     reason
     createdAt
@@ -38,30 +83,7 @@ export const SubmissionsFragment = gql`
       email
     }
     kpi {
-      kpiId
-      name
-      status
-      assigneeType
-      assigneeId
-      weight
-      baseline
-      targetValue
-      unitType
-      quarterlyAggregationMethod
-      kpiMode
-      managerRetentionPercent
-      isSupervisoryMode
-      quarterPlans {
-        kpiQuarterPlanId
-        quarterNumber
-        timeline
-        originalTarget
-        carryIn
-        effectiveTarget
-        status
-        version
-        isApplicable
-      }
+      ...SubmissionReviewKpi
       objective {
         objectiveId
         title
@@ -86,28 +108,7 @@ export const SubmissionsFragment = gql`
       assigneeType
       assigneeId
       kpis {
-        kpiId
-        name
-        status
-        weight
-        baseline
-        targetValue
-        unitType
-        quarterlyAggregationMethod
-        kpiMode
-        managerRetentionPercent
-        isSupervisoryMode
-        quarterPlans {
-          kpiQuarterPlanId
-          quarterNumber
-          timeline
-          originalTarget
-          carryIn
-          effectiveTarget
-          status
-          version
-          isApplicable
-        }
+        ...SubmissionReviewKpi
       }
       parent {
         objectiveId
@@ -118,4 +119,5 @@ export const SubmissionsFragment = gql`
       }
     }
   }
+  ${submissionReviewKpi}
 `;

@@ -61,6 +61,7 @@ import type {
   KpiQuarterReportRollup,
   KpiQuarterReportSummary,
   KpiQuarterResultStatus,
+  KpiQuarterReportLevel,
   ScorecardLevel,
 } from "@/types/graphql";
 
@@ -431,9 +432,10 @@ export default function QuarterlyPerformanceReport() {
     setPage(1);
   };
 
-  const drillIntoRollup = (level: ScorecardLevel, entityId: string) => {
+  const drillIntoRollup = (level: KpiQuarterReportLevel, entityId: string) => {
     if (level === "DIVISION") handleDivisionChange(entityId);
     if (level === "DEPARTMENT") handleDepartmentChange(entityId);
+    if (level === "UNIT") handleUnitChange(entityId);
     if (level === "INDIVIDUAL") {
       setFilters((current) => ({
         ...current,
@@ -1799,7 +1801,7 @@ function scopeLabel(scope: KpiQuarterPerformanceReport["scope"]): string {
   return "Personal scope";
 }
 
-function levelLabel(level: ScorecardLevel): string {
+function levelLabel(level: KpiQuarterReportLevel): string {
   if (level === "INDIVIDUAL") return "Employee";
   return level.charAt(0) + level.slice(1).toLowerCase();
 }

@@ -152,6 +152,13 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
     "OBJECTIVE",
     activePollInterval,
   );
+  const unitObj = useLightLevelQuery(
+    "UNIT",
+    enabledLevels,
+    shouldMakeQueries,
+    "OBJECTIVE",
+    activePollInterval,
+  );
   const personnelObj = useLightLevelQuery(
     "PERSONNEL",
     enabledLevels,
@@ -168,6 +175,13 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
   );
   const departmentKpi = useLightLevelQuery(
     "DEPARTMENT",
+    enabledLevels,
+    shouldMakeQueries,
+    "KPI",
+    activePollInterval,
+  );
+  const unitKpi = useLightLevelQuery(
+    "UNIT",
     enabledLevels,
     shouldMakeQueries,
     "KPI",
@@ -195,6 +209,11 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
             | undefined,
         ),
         ...mapLightItems(
+          unitObj.data?.submissions?.items as
+            | MinimalSubmission[]
+            | undefined,
+        ),
+        ...mapLightItems(
           personnelObj.data?.submissions?.items as
             | MinimalSubmission[]
             | undefined,
@@ -210,6 +229,11 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
             | undefined,
         ),
         ...mapLightItems(
+          unitKpi.data?.submissions?.items as
+            | MinimalSubmission[]
+            | undefined,
+        ),
+        ...mapLightItems(
           personnelKpi.data?.submissions?.items as
             | MinimalSubmission[]
             | undefined,
@@ -218,9 +242,11 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
     [
       divisionObj.data,
       departmentObj.data,
+      unitObj.data,
       personnelObj.data,
       divisionKpi.data,
       departmentKpi.data,
+      unitKpi.data,
       personnelKpi.data,
     ],
   );
@@ -264,7 +290,7 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
       departmentsWithoutDivision,
       departmentsInSelectedDivision,
       effectiveSelectedUnitId,
-      { isDceo, currentUserId: user?.employeeId },
+      { isDceo, isAdmin: user?.role === "ADMIN" || user?.role === "SUPER_ADMIN", currentUserId: user?.employeeId },
     );
     return hierarchyFiltered.length;
   }, [
@@ -278,14 +304,13 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
     effectiveSelectedUnitId,
   ]);
 
-  const isExecutiveLogbookApprover = user?.role === "CEO" || user?.role === "DCEO";
   const { data: logbookData, loading: logbookLoading } = useQuery(
     GET_LOGBOOK_PENDING_BADGE,
     {
       variables: {
         entryStatus: "SUBMITTED",
-        approverUserId: isExecutiveLogbookApprover ? user.employeeId : undefined,
-        limit: BADGE_LIMIT,
+        approverUserId: user?.employeeId,
+        limit: 1,
         page: 1,
       },
       skip: !user?.employeeId,
@@ -295,21 +320,16 @@ export function usePendingApprovalsCount(): PendingApprovalsCount {
     },
   );
 
-  const logbookCount = useMemo(() => {
-    if (isExecutiveLogbookApprover) return logbookData?.logbookEntries?.meta?.totalItems ?? 0;
-    const entries = logbookData?.logbookEntries?.items || [];
-    return entries.filter(
-      (e: { owner?: { employeeId?: string } }) =>
-        e.owner?.employeeId !== user?.employeeId,
-    ).length;
-  }, [logbookData, user?.employeeId, user?.role]);
+  const logbookCount = logbookData?.logbookEntries?.meta?.totalItems ?? 0;
 
   const submissionsLoading =
     divisionObj.loading ||
     departmentObj.loading ||
+    unitObj.loading ||
     personnelObj.loading ||
     divisionKpi.loading ||
     departmentKpi.loading ||
+    unitKpi.loading ||
     personnelKpi.loading;
 
   const loading = submissionsLoading || departmentsLoading || logbookLoading;
