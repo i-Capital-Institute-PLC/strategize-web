@@ -11,7 +11,10 @@ import { useAuthStore } from "@/stores";
 import { useObjectives } from "@/hooks/objectives/useObjectives";
 import { toast } from "sonner";
 import { CheckCircle, XCircle } from "lucide-react";
-import type { SubmissionListMode } from "@/hooks/submissions/types";
+import type {
+  GroupedSubmission,
+  SubmissionListMode,
+} from "@/hooks/submissions/types";
 import {
   Select,
   SelectContent,
