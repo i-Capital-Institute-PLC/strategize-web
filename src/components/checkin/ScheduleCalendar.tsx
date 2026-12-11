@@ -61,9 +61,9 @@ export function ScheduleCalendar({
     currentUser?.role === "MANAGER" || currentUser?.role === "DIRECTOR";
   const isDceo = hasCorporateCheckinAccess(currentUser?.role);
   const canGenerateSchedule = hasSuperAdminAccess || isManager || isDceo;
-  // Corporate weeks (division directors) belong to the Deputy CEO alone.
+  // Corporate weeks belong to the Deputy CEO and super admins (isDceo covers both); SMEAL/HR/admin cannot manage them.
   const canManageWeek = (week: ScheduleWeek) =>
-    isCorporateScheduleWeek(week) ? isDceo : !isDceo;
+    isDceo || !isCorporateScheduleWeek(week);
   const { data, loading, error, refetch } = useQuery(GET_CHECKINOUT_SCHEDULES, {
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",

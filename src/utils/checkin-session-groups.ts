@@ -38,12 +38,12 @@ export const hasCheckinSuperAdminAccess = (
 ): boolean => role === "SUPER_ADMIN" || role === "SMEAL";
 
 /**
- * Corporate check-in (division directors under the CEO office) is created,
- * drafted and activated only by the Deputy CEO. The Deputy CEO uses the
+ * Corporate check-in (unit heads directly under the CEO office) is created,
+ * drafted and activated by the Deputy CEO and super admins. They use the
  * server-built corporate candidate list; the API enforces the same rule.
  */
 export const hasCorporateCheckinAccess = (role?: string | null): boolean =>
-  role === "DCEO";
+  role === "DCEO" || role === "SUPER_ADMIN";
 
 /**
  * A scheduled week that includes division directors is a corporate week.

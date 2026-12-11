@@ -95,12 +95,12 @@ vi.mock("./RescheduleSessionDialog", () => ({
 
 afterEach(cleanup);
 
-describe("ScheduleCalendar corporate check-in is Deputy CEO only", () => {
-  it("shows Generate schedule, Edit and Activate on a corporate director week to the Deputy CEO", () => {
+describe("ScheduleCalendar corporate check-in is for the Deputy CEO and super admins", () => {
+  it.each(["DCEO", "SUPER_ADMIN"])("shows Generate schedule, Edit and Activate on a corporate week to %s", (role) => {
     render(
       <ScheduleCalendar
         // The Deputy CEO supervises the corporate sessions (same id as the mock supervisor).
-        currentUser={{ employeeId: "super-admin-1", role: "DCEO" }}
+        currentUser={{ employeeId: "super-admin-1", role }}
         onSelectSession={vi.fn()}
       />,
     );
@@ -115,8 +115,8 @@ describe("ScheduleCalendar corporate check-in is Deputy CEO only", () => {
     expect(screen.getByRole("button", { name: /^Activate$/i })).toBeTruthy();
   });
 
-  it.each(["SUPER_ADMIN", "SMEAL"])(
-    "hides Edit and Activate on a corporate director week from %s",
+  it.each(["SMEAL"])(
+    "hides Edit and Activate on a corporate week from %s",
     (role) => {
       render(
         <ScheduleCalendar
