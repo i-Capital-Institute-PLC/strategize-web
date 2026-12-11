@@ -27,6 +27,7 @@ export const GET_ME = gql`
       }
       managedDepartmentIds
       smealManagedUnitIds
+      canViewCorporatePerformance
       createdAt
       updatedAt
     }

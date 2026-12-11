@@ -31,8 +31,11 @@ interface DashboardDepartment {
 
 export default function AnalyticsSummary({
   viewMode = "organization",
+  corporateView = false,
 }: {
   viewMode?: "organization" | "personal";
+  /** Organization-wide read-only view for the Corporate Performance menu. */
+  corporateView?: boolean;
 }) {
   const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
   const selectedHistoryTransfer = useTransferViewStore(
@@ -42,7 +45,7 @@ export default function AnalyticsSummary({
   const authLoading = useAuthStore((state) => state.isLoading);
   const { annualTimeline, selectedPeriod, selectionValidated } =
     useStrategicPeriodStore();
-  const isHistoryView = Boolean(selectedHistoryTransfer);
+  const isHistoryView = !corporateView && Boolean(selectedHistoryTransfer);
   const isDepartmentHistory =
     isHistoryView && selectedHistoryTransfer?.historyScope === "DEPARTMENT";
   const isPersonalHistory = isHistoryView && !isDepartmentHistory;
@@ -53,7 +56,9 @@ export default function AnalyticsSummary({
       ? "NORMAL"
       : viewMode === "personal"
         ? "NORMAL"
-        : user?.role;
+        : corporateView
+          ? "ADMIN"
+          : user?.role;
 
   const primaryDepartment = user?.departments?.[0] as
     | DashboardDepartment

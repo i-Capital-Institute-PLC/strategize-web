@@ -28,6 +28,7 @@ export const LOGIN_EMPLOYEE = gql`
           name
         }
         managedDepartmentIds
+        canViewCorporatePerformance
       }
     }
   }

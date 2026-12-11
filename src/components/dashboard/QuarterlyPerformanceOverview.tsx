@@ -57,10 +57,16 @@ function LoadingDashboard() {
 
 export default function QuarterlyPerformanceOverview({
   viewMode = "organization",
+  corporateView = false,
 }: {
   viewMode?: "organization" | "personal";
+  /** Organization-wide read-only view for the Corporate Performance menu. */
+  corporateView?: boolean;
 }) {
-  const user = useAuthStore((state) => state.user);
+  const authUser = useAuthStore((state) => state.user);
+  // The grant is read-only: the report is scoped organization-wide as an admin
+  // view would be, while the API still authorizes by the real account.
+  const user = authUser && corporateView ? { ...authUser, role: "ADMIN" as typeof authUser.role } : authUser;
   const selectedHistoryTransfer = useTransferViewStore(
     (state) => state.selectedHistoryTransfer,
   );
@@ -101,7 +107,7 @@ export default function QuarterlyPerformanceOverview({
   }, [selectedPeriod, strategicPeriods]);
 
   const annualStrategicPeriodId = context?.annualPeriod.strategicPeriodId;
-  const isHistoryMode = Boolean(selectedHistoryTransfer);
+  const isHistoryMode = !corporateView && Boolean(selectedHistoryTransfer);
   const isDepartmentHistoryMode =
     isHistoryMode && selectedHistoryTransfer?.historyScope === "DEPARTMENT";
   const isPersonalHistoryMode = isHistoryMode && !isDepartmentHistoryMode;

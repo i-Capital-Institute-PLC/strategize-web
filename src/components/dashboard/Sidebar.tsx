@@ -36,6 +36,8 @@ interface NavLink {
   rolesOnly?: string[];
   /** Shown only to users explicitly authorized to review logbook evidence. */
   evidenceApproverOnly?: boolean;
+  /** Shown only to employees granted the read-only Corporate Performance view. */
+  corporatePerformanceOnly?: boolean;
 }
 
 interface NavCategory {
@@ -47,6 +49,18 @@ interface NavCategory {
 
 // Standalone links (not in categories)
 const standaloneLinks: NavLink[] = [
+  {
+    label: "Corporate Performance",
+    href: "/dashboard/corporate-performance",
+    permission: "nav:dashboard",
+    corporatePerformanceOnly: true,
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" className="text-current">
+        <path d="M3 17V8l7-5 7 5v9" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M7 17v-5h2v5M11 17V9.5h2V17" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
   {
     label: "Dashboard",
     href: "/dashboard",
@@ -956,6 +970,9 @@ export default function Sidebar({
   const openSidebar = useUIStore((state) => state.openSidebar);
   const { can } = usePermissions();
   const userRole = useAuthStore((state) => state.user?.role);
+  const canViewCorporatePerformance = useAuthStore(
+    (state) => state.user?.canViewCorporatePerformance === true,
+  );
   const isSmealManagerPortal = isSmealManagerPortalSession();
   const { count: pendingApprovalsCount } = usePendingApprovalsBadge();
   const { count: flaggedKpiCount } = useFlaggedKpiCount({ skip: isSmealManagerPortal });
@@ -1004,6 +1021,9 @@ export default function Sidebar({
         {/* Standalone Links */}
         {standaloneLinks
           .filter((link) => can(link.permission))
+          .filter(
+            (link) => !link.corporatePerformanceOnly || canViewCorporatePerformance,
+          )
           .map((link) => (
             <Link
               key={link.href}
