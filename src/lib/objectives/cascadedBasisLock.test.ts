@@ -53,4 +53,20 @@ describe("isCascadedBasisLockedFor", () => {
       ),
     ).toBe(false);
   });
+
+  it("locks the head of a department that received a cascaded KPI", () => {
+    const dept = {
+      ...cascaded,
+      assigneeType: "DEPARTMENT",
+      assigneeId: "department-1",
+      calculationBasisSource: "NONE",
+      calculationType: "RATIO_FORMULA",
+    };
+    expect(
+      isCascadedBasisLockedFor(dept, { employeeId: "dept-head", role: "MANAGER" }),
+    ).toBe(true);
+    expect(
+      isCascadedBasisLockedFor(dept, { employeeId: "manager", role: "MANAGER" }),
+    ).toBe(false);
+  });
 });

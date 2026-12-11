@@ -8,6 +8,7 @@ interface LockableKpi {
   parent?: { kpiId?: string | null } | null;
   calculationBasisSource?: string | null;
   calculationType?: string | null;
+  assigneeType?: string | null;
   assigneeId?: string | null;
   assignerId?: string | null;
   createdBy?: { employeeId?: string | null } | null;
@@ -32,5 +33,10 @@ export function isCascadedBasisLockedFor(
   if (user.role === "SUPER_ADMIN") return false;
   if (kpi.assignerId === user.employeeId) return false;
   if (kpi.createdBy?.employeeId === user.employeeId) return false;
+  // Cascaded to a department or division: the unit receives it, so anyone but
+  // whoever cascaded it is on the receiving side (mirrors the API rule).
+  if (kpi.assigneeType === "DEPARTMENT" || kpi.assigneeType === "DIVISION") {
+    return true;
+  }
   return kpi.assigneeId === user.employeeId;
 }
