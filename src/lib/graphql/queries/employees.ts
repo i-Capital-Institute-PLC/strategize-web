@@ -24,8 +24,8 @@ export const GETEMPLOYEES = gql`
 // Alias for consistency
 export const GET_EMPLOYEES = GETEMPLOYEES;
 export const GET_EMPLOYEES_COUNT = gql`
-  query GetEmployeesCount($page: Int, $limit: Int) {
-    employees(page: $page, limit: $limit) {
+  query GetEmployeesCount($page: Int, $limit: Int, $corporateView: Boolean) {
+    employees(page: $page, limit: $limit, corporateView: $corporateView) {
       meta {
         totalItems
       }

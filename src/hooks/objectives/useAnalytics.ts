@@ -75,6 +75,8 @@ interface UseAnalyticsOptions {
   useSmealManagerScope?: boolean;
   includeHistorical?: boolean;
   historicalDepartmentId?: string;
+  /** Read-only organization-wide scope (Corporate Performance page). */
+  corporateView?: boolean;
 }
 
 export const useAnalytics = (
@@ -91,7 +93,9 @@ export const useAnalytics = (
     useSmealManagerScope = false,
     includeHistorical = false,
     historicalDepartmentId,
+    corporateView = false,
   } = options;
+  const corporateVars = corporateView ? { corporateView: true } : {};
 
   const objectivesAssigneeId =
     selectedUnit?.id ?? (userRole === "NORMAL" ? userId : undefined);
@@ -140,7 +144,7 @@ export const useAnalytics = (
     loading: employeesLoading,
     error: employeesError,
   } = useQuery<{ employees: { meta: { totalItems: number } } }>(GET_EMPLOYEES_COUNT, {
-    variables: { page: 1, limit: 1 },
+    variables: { page: 1, limit: 1, ...corporateVars },
     fetchPolicy: portfolioFetchPolicy,
     nextFetchPolicy: portfolioFetchPolicy,
     notifyOnNetworkStatusChange: true,
@@ -158,6 +162,7 @@ export const useAnalytics = (
       limit: 1000,
       assigneeId: objectivesAssigneeId,
       organizationId,
+      ...corporateVars,
       ...(includeHistorical ? { includeHistorical: true } : {}),
       ...(historicalDepartmentId ? { historicalDepartmentId } : {}),
     },
@@ -174,7 +179,7 @@ export const useAnalytics = (
     loading: kpisLoading,
     error: kpisError,
   } = useQuery<{ kpis: PaginatedKpis }>(GET_KPIS, {
-    variables: { page: 1, limit: 1000, organizationId },
+    variables: { page: 1, limit: 1000, organizationId, ...corporateVars },
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
     notifyOnNetworkStatusChange: true,
@@ -186,7 +191,7 @@ export const useAnalytics = (
     loading: initiativesLoading,
     error: initiativesError,
   } = useQuery(GET_INITIATIVES, {
-    variables: { page: 1, limit: 1000, organizationId },
+    variables: { page: 1, limit: 1000, organizationId, ...corporateVars },
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
     notifyOnNetworkStatusChange: true,

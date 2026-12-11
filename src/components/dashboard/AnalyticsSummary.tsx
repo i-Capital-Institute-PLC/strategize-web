@@ -124,6 +124,7 @@ export default function AnalyticsSummary({
     selectedPeriodId: selectedPeriod?.strategicPeriodId,
     contextReady,
     useSmealManagerScope,
+    corporateView,
     includeHistorical: isHistoryView,
     historicalDepartmentId: isPersonalHistory
       ? selectedHistoryTransfer?.fromDepartmentId

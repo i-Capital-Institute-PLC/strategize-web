@@ -15,6 +15,7 @@ export const GET_OBJECTIVES = gql`
     $search: String
     $includeHistorical: Boolean
     $historicalDepartmentId: ID
+    $corporateView: Boolean
   ) {
     objectives(
       page: $page
@@ -24,6 +25,7 @@ export const GET_OBJECTIVES = gql`
       search: $search
       includeHistorical: $includeHistorical
       historicalDepartmentId: $historicalDepartmentId
+      corporateView: $corporateView
     ) {
       items {
         objectiveId

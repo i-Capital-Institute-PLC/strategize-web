@@ -14,6 +14,7 @@ export const GET_INITIATIVES = gql`
     $organizationId: ID
     $strategicObjectiveId: ID
     $status: InitiativeStatus
+    $corporateView: Boolean
   ) {
     initiatives(
       page: $page
@@ -22,6 +23,7 @@ export const GET_INITIATIVES = gql`
       organizationId: $organizationId
       strategicObjectiveId: $strategicObjectiveId
       status: $status
+      corporateView: $corporateView
     ) {
       items {
         initiativeId

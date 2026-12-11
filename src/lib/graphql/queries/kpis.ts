@@ -17,6 +17,7 @@ export const GET_KPIS = gql`
     $includeHistorical: Boolean
     $historicalDepartmentId: ID
     $parentIds: [ID!]
+    $corporateView: Boolean
   ) {
     kpis(
       page: $page
@@ -28,6 +29,7 @@ export const GET_KPIS = gql`
       includeHistorical: $includeHistorical
       historicalDepartmentId: $historicalDepartmentId
       parentIds: $parentIds
+      corporateView: $corporateView
     ) {
       items {
         kpiId
