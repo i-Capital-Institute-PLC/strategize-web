@@ -398,16 +398,18 @@ export default function KpisTable({
                         </DropdownMenuItem>
                         {!isReadOnlyExecutive && (
                           <>
-                            <DropdownMenuItem
-                              disabled={isOffboarded}
-                              onClick={(e) => {
-                                if (isOffboarded) return;
-                                e.stopPropagation();
-                                setEditKpi(kpi);
-                              }}
-                            >
-                              <Pencil className="mr-2 h-4 w-4" /> Edit
-                            </DropdownMenuItem>
+                            {kpi.status !== "PENDING" && (
+                              <DropdownMenuItem
+                                disabled={isOffboarded}
+                                onClick={(e) => {
+                                  if (isOffboarded) return;
+                                  e.stopPropagation();
+                                  setEditKpi(kpi);
+                                }}
+                              >
+                                <Pencil className="mr-2 h-4 w-4" /> Edit
+                              </DropdownMenuItem>
+                            )}
                             {canAssignKpiRow(kpi) && (
                               <DropdownMenuItem
                                 onClick={(e) => {
@@ -495,16 +497,18 @@ export default function KpisTable({
                     </DropdownMenuItem>
                     {!isReadOnlyExecutive && (
                       <>
-                        <DropdownMenuItem
-                          disabled={isOffboarded}
-                          onClick={(e) => {
-                            if (isOffboarded) return;
-                            e.stopPropagation();
-                            setEditKpi(kpi);
-                          }}
-                        >
-                          <Pencil className="mr-2 h-4 w-4" /> Edit
-                        </DropdownMenuItem>
+                        {kpi.status !== "PENDING" && (
+                          <DropdownMenuItem
+                            disabled={isOffboarded}
+                            onClick={(e) => {
+                              if (isOffboarded) return;
+                              e.stopPropagation();
+                              setEditKpi(kpi);
+                            }}
+                          >
+                            <Pencil className="mr-2 h-4 w-4" /> Edit
+                          </DropdownMenuItem>
+                        )}
                         {canAssignKpiRow(kpi) && (
                           <DropdownMenuItem
                             onClick={(e) => {
