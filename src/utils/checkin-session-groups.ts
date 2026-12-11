@@ -66,6 +66,20 @@ export const getSuperAdminCheckinoutSessions = <
   _viewerId?: string | null,
 ): T[] => sessions;
 
+/**
+ * "My Team" for super admin / Deputy CEO: only sessions they (or another
+ * super admin / Deputy CEO) created and supervise. Division and department
+ * level sessions, supervised by managers/directors, never belong here.
+ */
+export const getCorporateSupervisedSessions = <T extends CheckinoutSessionLike>(
+  sessions: T[],
+): T[] =>
+  sessions.filter((session) =>
+    ["SUPER_ADMIN", "DCEO"].includes(
+      String(session.supervisor?.role || "").toUpperCase(),
+    ),
+  );
+
 export const getLeadershipCheckinoutSessions = <
   T extends CheckinoutSessionLike,
 >(

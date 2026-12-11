@@ -66,6 +66,7 @@ import { Input } from "@/components/ui/input";
 import {
   getCheckinoutSessionWeekKey,
   getSuperAdminCheckinoutSessions,
+  getCorporateSupervisedSessions,
   groupCheckinoutSessionsByWeek,
   hasCheckinSuperAdminAccess,
   type CheckinoutSessionLike,
@@ -560,7 +561,7 @@ export default function CheckInPage() {
     [allSessionsData, currentUser?.employeeId],
   );
   const leadershipSessions = useMemo(
-    () => organizationSessions.filter(
+    () => getCorporateSupervisedSessions(organizationSessions).filter(
       (session) => session.employee?.employeeId !== currentUser?.employeeId,
     ),
     [organizationSessions, currentUser?.employeeId],
@@ -700,7 +701,7 @@ export default function CheckInPage() {
 
     if (isManagerMode && weekParticipantSessions.length > 0) {
       if (hasSuperAdminAccess) {
-        return weekParticipantSessions.filter(
+        return getCorporateSupervisedSessions(weekParticipantSessions).filter(
           (session) =>
             session.employee?.employeeId !== currentUser.employeeId,
         );
