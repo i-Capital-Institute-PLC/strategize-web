@@ -28,7 +28,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Calendar } from "@/components/ui/calendar";
 import { format } from "date-fns";
-import { CalendarIcon, UploadIcon, XIcon, ClockIcon, Calculator, Target, AlertCircle } from "lucide-react";
+import { CalendarIcon, UploadIcon, XIcon, ClockIcon, AlertCircle } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Popover,
@@ -281,6 +281,13 @@ export function LogbookEntryDialog({
 
     if (!selectedKpi || !entryDate) return null;
 
+    // A ratio-formula KPI's quarter target is its RESULT (e.g. 100 for a
+    // percentage), never its denominator. Without a server-resolved basis the
+    // denominator is simply entered by the user, so do not fall back to the
+    // target below (that turned "1" into 1 / 100 x 100 and forced inputs of
+    // 100+ to reach the quarter target).
+    if (selectedKpi.calculationType === "RATIO_FORMULA") return null;
+
     // 2. Fallback to client-side quarter plan lookup
     let currentQuarter = resultEntryContext?.quarterNumber;
     if (!currentQuarter) {
@@ -505,19 +512,6 @@ export function LogbookEntryDialog({
     liveQuarterTarget,
     kpiTargetValue,
   ]);
-
-  const getProgressStatusColor = (status: "success" | "warning" | "danger") => {
-    switch (status) {
-      case "success":
-        return "border-green-200 dark:border-green-800 bg-green-50/50 dark:bg-green-950/50";
-      case "warning":
-        return "border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/50";
-      case "danger":
-        return "border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/50";
-      default:
-        return "";
-    }
-  };
 
   // Load user's approved entries so percentage/rate KPIs preview true averages instead of summing.
   const { data: approvedEntriesData } = useQuery(GET_LOGBOOK_ENTRIES, {
@@ -1374,75 +1368,6 @@ export function LogbookEntryDialog({
                         );
                       })}
 
-                      {/* Live Calculation Preview for Ratio Formula */}
-                      {formulaRatioPreview && (
-                        <div className="space-y-3 pt-2">
-                          <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-4 dark:border-blue-800 dark:bg-blue-950/50">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <Calculator className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                                <span className="text-sm font-medium text-blue-950 dark:text-blue-100">
-                                  Calculated Result:
-                                </span>
-                              </div>
-                              <div className="text-right">
-                                <p className="text-lg font-bold text-blue-700 dark:text-blue-300">
-                                  {formulaRatioPreview.calculatedRate.toFixed(2)}
-                                  {selectedKpi?.unitType === "PERCENT" && "%"}
-                                </p>
-                                <p className="text-xs font-mono text-muted-foreground">
-                                  {formulaRatioPreview.numStr} ÷ {formulaRatioPreview.denStr} × {formulaRatioPreview.multiplier}
-                                </p>
-                              </div>
-                            </div>
-                          </div>
-
-                          {formulaRatioPreview.achievementPercent !== null && (
-                            <div
-                              className={cn(
-                                "rounded-lg border p-4 space-y-2",
-                                getProgressStatusColor(formulaRatioPreview.status),
-                              )}
-                            >
-                              <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                  <Target className="h-4 w-4 text-gray-700 dark:text-gray-300" />
-                                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                                    Achievement Progress
-                                  </span>
-                                </div>
-                                <span className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                                  {formulaRatioPreview.achievementPercent.toFixed(1)}%
-                                </span>
-                              </div>
-
-                              <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                                <div
-                                  className={cn(
-                                    "h-full transition-all duration-300 rounded-full",
-                                    formulaRatioPreview.status === "success"
-                                      ? "bg-green-600"
-                                      : formulaRatioPreview.status === "warning"
-                                      ? "bg-amber-600"
-                                      : "bg-red-600",
-                                  )}
-                                  style={{
-                                    width: `${Math.min(formulaRatioPreview.achievementPercent, 100)}%`,
-                                  }}
-                                />
-                              </div>
-
-                              <p className="text-xs text-muted-foreground text-center">
-                                {formulaRatioPreview.achievementPercent >= 100
-                                  ? "🎉 Target achieved!"
-                                  : formulaRatioPreview.achievementPercent >= 75
-                                  ? "Keep going! You're almost there."
-                                  : "Continue working towards your target."}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <p className="text-sm text-red-600">
