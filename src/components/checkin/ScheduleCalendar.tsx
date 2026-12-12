@@ -65,7 +65,7 @@ export function ScheduleCalendar({
   const canManageWeek = (week: ScheduleWeek) =>
     isDceo || (isManager && !isCorporateScheduleWeek(week));
   const { data, loading, error, refetch } = useQuery(GET_CHECKINOUT_SCHEDULES, {
-    fetchPolicy: "cache-first",
+    fetchPolicy: "cache-and-network",
     nextFetchPolicy: "cache-first",
     errorPolicy: "all",
   });
