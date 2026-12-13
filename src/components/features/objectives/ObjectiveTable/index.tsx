@@ -174,30 +174,58 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
   const isMultiAssigneePersonnelView =
     groupBy === "personnel" && distinctPersonnelAssignees.size > 1;
 
-  const totalWeight = useMemo(() => {
-    const getObjWeight = (obj: Objective) => {
+  // The total counts every allocated KPI weight, including rejected ones: a
+  // rejected KPI still holds its share until it is fixed and resubmitted, so the
+  // budget must not drop below 100% just because part of it was rejected.
+  // The approved part is reported separately; the rest is still draft, pending
+  // or rejected.
+  const { totalWeight, approvedWeight } = useMemo(() => {
+    const getObjWeights = (obj: Objective) => {
       const objectiveKPIs = kpis.filter(
         (k) =>
-          (k.objective?.objectiveId === obj.objectiveId ||
-            (k as any).strategicObjectiveId === obj.objectiveId) &&
-          k.status !== "REJECTED",
+          k.objective?.objectiveId === obj.objectiveId ||
+          (k as any).strategicObjectiveId === obj.objectiveId,
       );
       return objectiveKPIs.reduce(
-        (kpiSum, kpi) => kpiSum + (parseFloat(String(kpi.weight)) || 0),
-        0,
+        (acc, kpi) => {
+          const weight = parseFloat(String(kpi.weight)) || 0;
+          acc.total += weight;
+          if (kpi.status === "APPROVED") acc.approved += weight;
+          return acc;
+        },
+        { total: 0, approved: 0 },
       );
     };
 
     if (isMultiAssigneePersonnelView) {
-      const byEmployee = new Map<string, number>();
+      const byEmployee = new Map<string, { total: number; approved: number }>();
       objectives.forEach((obj) => {
         const key = obj.assigneeId || "unassigned";
-        byEmployee.set(key, (byEmployee.get(key) || 0) + getObjWeight(obj));
+        const current = byEmployee.get(key) || { total: 0, approved: 0 };
+        const next = getObjWeights(obj);
+        byEmployee.set(key, {
+          total: current.total + next.total,
+          approved: current.approved + next.approved,
+        });
       });
-      return Math.max(0, ...byEmployee.values());
+      // Highest individual allocation, with that same employee's approved part.
+      const highest = [...byEmployee.values()].reduce(
+        (max, value) => (value.total > max.total ? value : max),
+        { total: 0, approved: 0 },
+      );
+      return { totalWeight: highest.total, approvedWeight: highest.approved };
     }
 
-    return objectives.reduce((sum, obj) => sum + getObjWeight(obj), 0);
+    return objectives.reduce(
+      (acc, obj) => {
+        const next = getObjWeights(obj);
+        return {
+          totalWeight: acc.totalWeight + next.total,
+          approvedWeight: acc.approvedWeight + next.approved,
+        };
+      },
+      { totalWeight: 0, approvedWeight: 0 },
+    );
   }, [objectives, kpis, isMultiAssigneePersonnelView]);
 
   if (loading) {
@@ -449,6 +477,12 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
                     ? "Exceeds 100%"
                     : `${(100 - totalWeight).toFixed(2)}% remaining`}
             </p>
+            {totalWeight > 0 && (
+              <p className="text-xs opacity-75">
+                {approvedWeight.toFixed(2)}% approved ·{" "}
+                {(totalWeight - approvedWeight).toFixed(2)}% still draft, pending or rejected
+              </p>
+            )}
           </div>
           <div className="text-right">
             <p className="text-2xl font-bold">{totalWeight.toFixed(2)}%</p>
