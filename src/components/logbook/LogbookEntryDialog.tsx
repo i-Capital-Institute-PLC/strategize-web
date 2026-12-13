@@ -1045,7 +1045,8 @@ export function LogbookEntryDialog({
                 Entry Date & Time <span className="text-red-500">*</span>
               </Label>
               <div className="flex gap-2">
-                <Popover open={isRejectedEntry ? false : dateOpen} onOpenChange={(o) => !isRejectedEntry && setDateOpen(o)}>
+                {/* modal: inside a modal Dialog the portalled popover otherwise inherits pointer-events:none, so mouse clicks fall through to the form beneath (keyboard still works). */}
+                <Popover modal open={isRejectedEntry ? false : dateOpen} onOpenChange={(o) => !isRejectedEntry && setDateOpen(o)}>
                   <PopoverTrigger asChild>
                     <Button
                       variant="outline"
@@ -1082,7 +1083,7 @@ export function LogbookEntryDialog({
                   </PopoverContent>
                 </Popover>
 
-                <Popover open={isRejectedEntry ? false : timeOpen} onOpenChange={(o) => !isRejectedEntry && setTimeOpen(o)}>
+                <Popover modal open={isRejectedEntry ? false : timeOpen} onOpenChange={(o) => !isRejectedEntry && setTimeOpen(o)}>
                   <PopoverTrigger asChild>
                     <Button
                       variant="outline"

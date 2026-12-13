@@ -11,12 +11,14 @@ export async function POST(request: NextRequest) {
     // Supports single operations and Apollo BatchHttpLink arrays.
     const body = await request.json();
     const authHeader = request.headers.get('authorization');
+    const corporateView = request.headers.get('x-corporate-view');
 
     const response = await fetch(GRAPHQL_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(authHeader ? { Authorization: authHeader } : {}),
+        ...(corporateView ? { 'X-Corporate-View': corporateView } : {}),
       },
       body: JSON.stringify(body),
     });

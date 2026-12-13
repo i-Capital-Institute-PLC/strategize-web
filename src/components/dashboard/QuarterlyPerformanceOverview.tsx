@@ -168,8 +168,10 @@ export default function QuarterlyPerformanceOverview({
       },
     },
     skip,
-    fetchPolicy: "cache-first",
-    nextFetchPolicy: "cache-first",
+    // Corporate results are organization-wide; keep them out of the shared
+    // cache so they never show up on a granted employee's own dashboard.
+    fetchPolicy: corporateView ? "no-cache" : "cache-first",
+    nextFetchPolicy: corporateView ? "no-cache" : "cache-first",
     notifyOnNetworkStatusChange: true,
   });
 
@@ -182,8 +184,8 @@ export default function QuarterlyPerformanceOverview({
   }>(GET_KPI_QUARTER_PERFORMANCE_REPORT, {
     variables: { filters: sharedDirectFilters },
     skip,
-    fetchPolicy: "cache-first",
-    nextFetchPolicy: "cache-first",
+    fetchPolicy: corporateView ? "no-cache" : "cache-first",
+    nextFetchPolicy: corporateView ? "no-cache" : "cache-first",
     notifyOnNetworkStatusChange: true,
   });
 

@@ -42,10 +42,17 @@ const authLink = setContext(async (_, { headers }) => {
     }
   }
 
+  // The Corporate Performance grant widens report scope only on those pages;
+  // the API ignores it unless this header is present.
+  const onCorporatePages =
+    typeof window !== "undefined" &&
+    window.location.pathname.startsWith("/dashboard/corporate-performance");
+
   return {
     headers: {
       ...headers,
       authorization: token ? `Bearer ${token}` : "",
+      ...(onCorporatePages ? { "x-corporate-view": "1" } : {}),
     },
   };
 });
