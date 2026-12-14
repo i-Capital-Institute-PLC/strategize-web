@@ -38,6 +38,7 @@ import { Button } from "@/components/ui/button";
 import { useActiveStrategicPlanPeriods } from "@/hooks/strategic-periods/useActiveStrategicPlanPeriods";
 import { GET_KPI_QUARTER_PERFORMANCE_REPORT } from "@/lib/graphql/queries/quarterly-performance";
 import { resolveReportingPeriodContext } from "@/lib/reports/reportingPeriodContext";
+import { summarizeReportsTeamPerformance } from "@/lib/reports/reportsSummary";
 import type { KpiQuarterPerformanceReport } from "@/types/graphql";
 
 // GraphQL Queries for Dashboard Metrics
@@ -46,6 +47,10 @@ const GET_REPORTS_SUMMARY = gql`
     unifiedTeamPerformance(filters: $filters) {
       results {
         employeeId
+        employee {
+          employeeId
+          status
+        }
         overallPercentage
         rating
         breakdown {
@@ -111,6 +116,7 @@ function ReportsContent() {
       filters: {
         strategicPeriodId: selectedPeriod?.strategicPeriodId,
         organizationId: user?.organizationId,
+        includeInactive: false,
       },
     },
     skip: !hasFullAccess || !selectedPeriod?.strategicPeriodId,
@@ -141,19 +147,20 @@ function ReportsContent() {
   });
 
   const teamPerformance = summaryData?.unifiedTeamPerformance;
-  const rankableTeamResults = useMemo(
-    () =>
-      teamPerformance?.results?.filter(
-        (result: any) =>
-          result.breakdown?.kpiScore?.scope === "INDIVIDUAL" &&
-          result.breakdown?.kpiScore?.isAvailable,
-      ) || [],
+  const {
+    activeEmployeesCount,
+    evaluatedEmployeesCount,
+    ratingDistribution,
+    avgKPI,
+    avgCompetency,
+    avgActivity,
+  } = useMemo(
+    () => summarizeReportsTeamPerformance(teamPerformance?.results),
     [teamPerformance?.results],
   );
   const scorecard = scorecardData?.kpiQuarterPerformanceReport;
 
   // Calculate metrics
-  const totalEmployees = rankableTeamResults.length;
   const avgPerformance = teamPerformance?.averageScore || 0;
   const topPerformerScore = teamPerformance?.highestScore || 0;
   const hasKpiResults =
@@ -162,57 +169,6 @@ function ReportsContent() {
     0;
   const kpiAchievement = scorecard
     ? scorecard.summary.weightedAchievementRate * 100
-    : 0;
-
-  // Calculate rating distribution (memoized)
-  const ratingDistribution = useMemo(() => {
-    return rankableTeamResults.reduce((acc: any, r: any) => {
-      const rating = r.rating || 'Unknown';
-      acc[rating] = (acc[rating] || 0) + 1;
-      return acc;
-    }, {}) || {};
-  }, [rankableTeamResults]);
-
-  // Calculate component averages (memoized)
-  const componentAverages = useMemo(() => {
-    return rankableTeamResults.reduce(
-      (acc: any, r: any) => {
-        const competency = r.breakdown?.competencyScore;
-        const activity = r.breakdown?.activityScore;
-
-        return {
-          kpi: acc.kpi + (r.breakdown?.kpiScore?.percentageAchieved || 0),
-          competency:
-            acc.competency +
-            (competency?.isAvailable ? competency.percentageAchieved || 0 : 0),
-          activity:
-            acc.activity +
-            (activity?.isAvailable ? activity.percentageAchieved || 0 : 0),
-          kpiCount: acc.kpiCount + 1,
-          competencyCount:
-            acc.competencyCount + (competency?.isAvailable ? 1 : 0),
-          activityCount: acc.activityCount + (activity?.isAvailable ? 1 : 0),
-        };
-      },
-      {
-        kpi: 0,
-        competency: 0,
-        activity: 0,
-        kpiCount: 0,
-        competencyCount: 0,
-        activityCount: 0,
-      },
-    );
-  }, [rankableTeamResults]);
-
-  const avgKPI = componentAverages?.kpiCount
-    ? componentAverages.kpi / componentAverages.kpiCount
-    : 0;
-  const avgCompetency = componentAverages?.competencyCount
-    ? componentAverages.competency / componentAverages.competencyCount
-    : 0;
-  const avgActivity = componentAverages?.activityCount
-    ? componentAverages.activity / componentAverages.activityCount
     : 0;
 
   // Normalize deep-link tab ids from the sidebar (e.g. my-submissions → submissions)
@@ -350,7 +306,7 @@ function ReportsContent() {
       </div>
 
       {/* Executive Pulse Cards */}
-      {hasFullAccess && teamPerformance && !summaryLoading && (
+      {hasFullAccess && teamPerformance && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* Total Employees */}
           <Card className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-b from-white via-white to-slate-50/60 p-5 shadow-sm backdrop-blur-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-white/[0.08] dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-900/60">
@@ -365,7 +321,7 @@ function ReportsContent() {
                 </p>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold tracking-tight text-slate-900 tabular-nums dark:text-zinc-100">
-                    {totalEmployees}
+                    {activeEmployeesCount}
                   </span>
                   <Badge variant="secondary" className="rounded-full px-2 py-0.5 text-[10px] font-bold">
                     Active
@@ -377,7 +333,7 @@ function ReportsContent() {
               </div>
             </div>
             <p className="mt-4 text-xs font-medium text-slate-500 dark:text-zinc-400">
-              Assigned and tracked this strategic period
+              {evaluatedEmployeesCount} evaluated with individual KPIs this period
             </p>
           </Card>
 
@@ -475,7 +431,7 @@ function ReportsContent() {
       )}
 
       {/* Performance Breakdown Deep-Dive */}
-      {hasFullAccess && teamPerformance && !summaryLoading && (
+      {hasFullAccess && teamPerformance && (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {/* Component Scores */}
           <Card className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-white/[0.08] dark:bg-zinc-900/90 sm:p-7">
@@ -566,13 +522,13 @@ function ReportsContent() {
                 </p>
               </div>
               <Badge variant="outline" className="rounded-full font-semibold">
-                {totalEmployees} Employees
+                {evaluatedEmployeesCount} Evaluated
               </Badge>
             </div>
 
             <div className="mt-5 space-y-3">
               {Object.entries(ratingDistribution).map(([rating, count]: [string, any]) => {
-                const percentage = totalEmployees > 0 ? (count / totalEmployees) * 100 : 0;
+                const percentage = evaluatedEmployeesCount > 0 ? (count / evaluatedEmployeesCount) * 100 : 0;
                 const badgeColor =
                   rating === "Exceptional"
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60"

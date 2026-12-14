@@ -244,7 +244,7 @@ export default function UnifiedPerformanceReport({
       filters: {
         strategicPeriodId: selectedPeriodId,
         organizationId: user?.organizationId,
-        includeInactive: true,
+        includeInactive: false,
         // Note: divisionId and departmentId filtering would need to be added based on user's department membership
       },
     },
@@ -557,20 +557,23 @@ export default function UnifiedPerformanceReport({
   }
 
   // Render Team Performance View
-  const results = performanceData.results || [];
-  const individualResults = results.filter(
+  const activeResults = (performanceData.results || []).filter(
+    (result: any) =>
+      !result.employee?.status || result.employee.status === "ACTIVE",
+  );
+  const individualResults = activeResults.filter(
     (result: any) =>
       result.breakdown?.kpiScore?.scope === "INDIVIDUAL" &&
       result.breakdown?.kpiScore?.isAvailable,
   );
-  const leadershipResults = results.filter(
+  const leadershipResults = activeResults.filter(
     (result: any) =>
       result.breakdown?.kpiScore?.isAvailable &&
       ["DEPARTMENT", "DIVISION"].includes(
         result.breakdown?.kpiScore?.scope,
       ),
   );
-  const unrankedResults = results.filter(
+  const unrankedResults = activeResults.filter(
     (result: any) => !result.breakdown?.kpiScore?.isAvailable,
   );
   const rankingScore = (result: any) =>
@@ -636,9 +639,14 @@ export default function UnifiedPerformanceReport({
                 </CardDescription>
               </div>
             </div>
-            <Badge variant="secondary" className="rounded-full px-3 py-1 text-xs font-semibold">
-              {individualResults.length} Individuals Ranked
-            </Badge>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="rounded-full px-3 py-1 text-xs font-semibold">
+                {activeResults.length} Active Employees
+              </Badge>
+              <Badge variant="secondary" className="rounded-full px-3 py-1 text-xs font-semibold">
+                {individualResults.length} Individuals Ranked
+              </Badge>
+            </div>
           </div>
         </CardHeader>
 
