@@ -128,7 +128,7 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
       }}
     >
       {enableSorting && (
-        <TableCell className="px-2 w-10" onClick={(e) => e.stopPropagation()}>
+        <TableCell className="px-2 w-8" onClick={(e) => e.stopPropagation()}>
           <button
             {...attributes}
             {...listeners}
@@ -141,7 +141,7 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
 
       {showBulkActions && (
         <TableCell
-          className="px-6 py-4 w-12"
+          className="px-3 py-3 w-10"
           onClick={(e) => e.stopPropagation()}
         >
           <Checkbox
@@ -154,8 +154,8 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
 
       {showLevelSpecificColumn ? (
         <>
-          <TableCell className="px-6 py-4 font-medium text-gray-900 dark:text-gray-100 max-w-sm">
-            <div className="truncate" title={getFirstColumnContent(kpi)}>
+          <TableCell className="px-3 py-3 font-medium text-gray-900 dark:text-gray-100 min-w-[140px] max-w-[220px] whitespace-normal">
+            <div className="line-clamp-2" title={getFirstColumnContent(kpi)}>
               {getFirstColumnContent(kpi)}
             </div>
             {getFromText(kpi) && (
@@ -164,8 +164,8 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
               </div>
             )}
           </TableCell>
-          <TableCell className="px-6 py-4 font-medium text-gray-900 max-w-sm">
-            <div className="truncate" title={getSecondColumnContent(kpi)}>
+          <TableCell className="px-3 py-3 font-medium text-gray-900 dark:text-gray-100 min-w-[140px] max-w-[220px] whitespace-normal">
+            <div className="line-clamp-2" title={getSecondColumnContent(kpi)}>
               {getSecondColumnContent(kpi) === "N/A" ? (
                 <span className="text-gray-400 italic text-sm">N/A</span>
               ) : (
@@ -175,15 +175,15 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
           </TableCell>
         </>
       ) : (
-        <TableCell className="px-6 py-4 font-medium text-gray-900 max-w-sm">
-          <div className="truncate" title={getFirstColumnContent(kpi)}>
+        <TableCell className="px-3 py-3 font-medium text-gray-900 dark:text-gray-100 min-w-[160px] max-w-[260px] whitespace-normal">
+          <div className="line-clamp-2" title={getFirstColumnContent(kpi)}>
             {getFirstColumnContent(kpi)}
           </div>
         </TableCell>
       )}
 
-      <TableCell className="px-6 py-4 text-gray-600 dark:text-gray-400">
-        <div className="flex items-center gap-2">
+      <TableCell className="px-3 py-3 text-gray-600 dark:text-gray-400 whitespace-nowrap">
+        <div className="flex items-center gap-1.5">
           <span
             className={
               kpi.baseline === null || kpi.baseline === undefined
@@ -204,11 +204,11 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
         </div>
       </TableCell>
 
-      <TableCell className="px-6 py-4 text-gray-600 dark:text-gray-400">
+      <TableCell className="px-3 py-3 text-gray-600 dark:text-gray-400 w-16 text-center whitespace-nowrap">
         {kpi.weight}
       </TableCell>
 
-      <TableCell className="px-6 py-4 text-gray-600 dark:text-gray-400">
+      <TableCell className="px-3 py-3 text-gray-600 dark:text-gray-400">
         <KPITargetsCell
           kpi={kpi}
           childQuartersByParentId={childQuartersByParentId}
@@ -218,7 +218,7 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
         />
       </TableCell>
 
-      <TableCell className="px-6 py-4 text-gray-600 dark:text-gray-400">
+      <TableCell className="px-3 py-3 text-gray-600 dark:text-gray-400 whitespace-nowrap">
         <div className="flex flex-col items-start gap-1">
           <KpiModeBadge
             mode={kpi.kpiMode || "AGGREGATED"}
@@ -236,7 +236,7 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
         </div>
       </TableCell>
 
-      <TableCell className="px-6 py-4 text-gray-600 dark:text-gray-400">
+      <TableCell className="px-3 py-3 text-gray-600 dark:text-gray-400 whitespace-nowrap">
         <div className="flex flex-col gap-1">
           <Badge
             className={`${
@@ -271,7 +271,7 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
 
       {kpiRejectionReasons && Object.keys(kpiRejectionReasons).length > 0 && (
         <TableCell
-          className="px-6 py-4 text-red-600 text-sm max-w-xs truncate"
+          className="px-3 py-3 text-red-600 text-sm max-w-[180px] truncate"
           title={kpiRejectionReasons[kpi.kpiId]}
         >
           {kpiRejectionReasons[kpi.kpiId] || "-"}
@@ -279,7 +279,13 @@ const KPITableRow: React.FC<KPITableRowProps> = ({
       )}
 
       <TableCell
-        className="px-6 py-4 w-16 sticky right-0 bg-background/95 backdrop-blur-sm z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]"
+        className={`px-2 py-3 w-14 text-right sticky right-0 z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)] ${
+          selected
+            ? "bg-blue-50 dark:bg-blue-950"
+            : idx % 2 === 1
+              ? "bg-white dark:bg-zinc-950"
+              : "bg-[#ECECFF] dark:bg-[#1e1e3f]"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <KPIActions

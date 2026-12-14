@@ -71,8 +71,8 @@ const KPITargetsCell: React.FC<KPITargetsCellProps> = ({
 
     return (
         <div
-            className="inline-grid gap-x-8"
-            style={{ gridTemplateColumns: `repeat(${years.length}, minmax(80px, auto))` }}
+            className="inline-grid gap-x-4"
+            style={{ gridTemplateColumns: `repeat(${years.length}, minmax(64px, auto))` }}
         >
             {years.map((y) => (
                 <div key={y} className="flex flex-col">
@@ -127,7 +127,7 @@ const KPITargetsCell: React.FC<KPITargetsCellProps> = ({
 
                         {/* Quarterly Breakdown Display - Only show for non-CORPORATE levels */}
                         {qByYear[y] && kpi.objective?.type !== "CORPORATE" && (
-                            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 border-t border-gray-50 pt-1.5">
+                            <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 border-t border-gray-50 pt-1">
                                 {["q1", "q2", "q3", "q4"].map((qKey) => {
                                     const val = (qByYear[y] as any)[qKey];
                                     if (val === undefined) return null;

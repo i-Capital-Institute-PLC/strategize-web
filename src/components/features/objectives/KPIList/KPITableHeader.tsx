@@ -28,9 +28,9 @@ const KPITableHeader: React.FC<KPITableHeaderProps> = ({
   return (
     <TableHeader>
       <TableRow className="bg-muted/60 hover:bg-muted/60 border-b">
-        {enableSorting && <TableHead className="w-10 px-2" />}
+        {enableSorting && <TableHead className="w-8 px-2" />}
         {showBulkActions && (
-          <TableHead className="px-6 py-3 w-12">
+          <TableHead className="px-3 py-2.5 w-10">
             {onSelectAll && (
               <Checkbox
                 checked={allSelected}
@@ -41,7 +41,7 @@ const KPITableHeader: React.FC<KPITableHeaderProps> = ({
           </TableHead>
         )}
 
-        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3">
+        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-3 py-2.5 min-w-[140px] max-w-[220px]">
           <SortableFilterableHeader
             label={columnHeaders.firstColumn}
             {...getHeaderProps("firstColumn")}
@@ -49,7 +49,7 @@ const KPITableHeader: React.FC<KPITableHeaderProps> = ({
         </TableHead>
 
         {showLevelSpecificColumn && (
-          <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3">
+          <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-3 py-2.5 min-w-[140px] max-w-[220px]">
             <SortableFilterableHeader
               label={columnHeaders.secondColumn ?? ""}
               {...getHeaderProps("secondColumn")}
@@ -57,28 +57,28 @@ const KPITableHeader: React.FC<KPITableHeaderProps> = ({
           </TableHead>
         )}
 
-        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3">
+        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-3 py-2.5 whitespace-nowrap">
           <SortableFilterableHeader
             label="Baseline"
             filterable={false}
             {...getHeaderProps("baseline")}
           />
         </TableHead>
-        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3">
+        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-3 py-2.5 w-16 whitespace-nowrap">
           <SortableFilterableHeader
             label="Weight (%)"
             filterable={false}
             {...getHeaderProps("weight")}
           />
         </TableHead>
-        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3">
+        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-3 py-2.5">
           <SortableFilterableHeader
             label="Targets"
             filterable={false}
             {...getHeaderProps("targets")}
           />
         </TableHead>
-        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3">
+        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-3 py-2.5 whitespace-nowrap">
           <SortableFilterableHeader
             label="Mode"
             filterType="select"
@@ -90,7 +90,7 @@ const KPITableHeader: React.FC<KPITableHeaderProps> = ({
             {...getHeaderProps("mode")}
           />
         </TableHead>
-        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3">
+        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-3 py-2.5 whitespace-nowrap">
           <SortableFilterableHeader
             label="Status"
             filterType="select"
@@ -105,7 +105,7 @@ const KPITableHeader: React.FC<KPITableHeaderProps> = ({
         </TableHead>
 
         {showReasonColumn && (
-          <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3">
+          <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-3 py-2.5">
             <SortableFilterableHeader
               label="Reason"
               {...getHeaderProps("reason")}
@@ -113,7 +113,7 @@ const KPITableHeader: React.FC<KPITableHeaderProps> = ({
           </TableHead>
         )}
 
-        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-6 py-3 w-16 text-right sticky right-0 bg-background/95 backdrop-blur-sm z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]">
+        <TableHead className="text-muted-foreground text-[11px] font-bold uppercase tracking-wider px-2 py-2.5 w-14 text-right sticky right-0 bg-muted/95 backdrop-blur-sm z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]">
           Actions
         </TableHead>
       </TableRow>

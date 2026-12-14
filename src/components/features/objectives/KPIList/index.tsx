@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody } from "@/components/ui/table";
 import { Kpi, Objective } from "@/types/graphql";
 import { useKPIListLogic } from "./useKPIListLogic";
@@ -70,6 +72,48 @@ const KPIList: React.FC<KPIListProps> = ({
   });
   const { saveOrder } = useKPIsOrder();
   const { can, guards } = usePermissions();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [scrollState, setScrollState] = useState({
+    canLeft: false,
+    canRight: false,
+  });
+
+  const updateScrollState = useCallback(() => {
+    const container = wrapperRef.current?.querySelector<HTMLElement>(
+      '[data-slot="table-container"]',
+    );
+    if (!container) return;
+    const maxScroll = container.scrollWidth - container.clientWidth;
+    setScrollState({
+      canLeft: container.scrollLeft > 4,
+      canRight: maxScroll - container.scrollLeft > 4,
+    });
+  }, []);
+
+  useEffect(() => {
+    const container = wrapperRef.current?.querySelector<HTMLElement>(
+      '[data-slot="table-container"]',
+    );
+    if (!container) return;
+    updateScrollState();
+    container.addEventListener("scroll", updateScrollState, { passive: true });
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(updateScrollState)
+        : null;
+    observer?.observe(container);
+    return () => {
+      container.removeEventListener("scroll", updateScrollState);
+      observer?.disconnect();
+    };
+  }, [updateScrollState, kpis.length]);
+
+  const scrollHorizontally = (delta: number) => {
+    const container = wrapperRef.current?.querySelector<HTMLElement>(
+      '[data-slot="table-container"]',
+    );
+    container?.scrollBy({ left: delta, behavior: "smooth" });
+  };
 
   useEffect(() => {
     if (!enableSorting) {
@@ -209,8 +253,42 @@ const KPIList: React.FC<KPIListProps> = ({
       guards.isDirector ||
       guards.isManager);
 
+  const hasHorizontalOverflow = scrollState.canLeft || scrollState.canRight;
+
   return (
-    <div className="overflow-x-auto rounded-lg border shadow-sm bg-white">
+    <div
+      ref={wrapperRef}
+      className="relative rounded-lg border shadow-sm bg-white dark:bg-zinc-950"
+    >
+      {hasHorizontalOverflow && (
+        <div className="flex items-center justify-end gap-1.5 px-3 py-1.5 border-b bg-muted/30 text-xs text-muted-foreground">
+          <span className="mr-auto text-[11px]">
+            Scroll table horizontally to view all columns
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-6 w-6"
+            onClick={() => scrollHorizontally(-260)}
+            disabled={!scrollState.canLeft}
+            aria-label="Scroll KPI table left"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-6 w-6"
+            onClick={() => scrollHorizontally(260)}
+            disabled={!scrollState.canRight}
+            aria-label="Scroll KPI table right"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      )}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

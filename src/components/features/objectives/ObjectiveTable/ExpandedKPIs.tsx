@@ -36,10 +36,10 @@ const ExpandedKPIs: React.FC<ExpandedKPIsProps> = ({
 }) => {
     return (
         <TableRow className="bg-gray-50/50">
-            <TableCell colSpan={totalColumnCount} className="px-6 py-4">
-                <div className="flex flex-col gap-4">
+            <TableCell colSpan={totalColumnCount} className="px-3 py-3 max-w-0">
+                <div className="flex flex-col gap-3 w-full min-w-0">
                     <div className="flex items-center justify-between">
-                        <h4 className="font-bold text-gray-900 text-sm uppercase tracking-tight">
+                        <h4 className="font-bold text-gray-900 text-sm uppercase tracking-tight truncate">
                             KPIs for {objective.title || objective.name}
                         </h4>
                     </div>
