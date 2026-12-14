@@ -30,6 +30,28 @@ export type CheckinoutSessionWeekGroup<T extends CheckinoutSessionLike> = {
 };
 
 /**
+ * Page size for supervisor-scoped check-in session lists so multi-week
+ * generated schedules (e.g. 52 weeks x team size) are not truncated.
+ */
+export const CHECKIN_SUPERVISED_SESSIONS_LIMIT = 1000;
+
+/**
+ * Variables for loading every participant in an opened check-in week. Only
+ * corporate-portal viewers (SUPER_ADMIN / SMEAL) restrict to corporate heads;
+ * department/division managers must load all direct team sessions.
+ */
+export const buildWeekParticipantsQueryVariables = (
+  weekScope: { supervisorUserId: string; strategicPeriodId: string } | null,
+  hasSuperAdminAccess: boolean,
+) => ({
+  supervisorUserId: weekScope?.supervisorUserId,
+  strategicPeriodId: weekScope?.strategicPeriodId,
+  page: 1,
+  limit: CHECKIN_SUPERVISED_SESSIONS_LIMIT,
+  corporateOnly: hasSuperAdminAccess,
+});
+
+/**
  * Whether a user has Super Admin-level access to Check-In/Out controls,
  * schedules, week activation, rescheduling, locking, and planning review.
  */

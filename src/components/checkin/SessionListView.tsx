@@ -26,6 +26,7 @@ import {
 } from "@/lib/graphql/mutations/checkins";
 import { toast } from "sonner";
 import {
+  CHECKIN_SUPERVISED_SESSIONS_LIMIT,
   getSuperAdminCheckinoutSessions,
   groupCheckinoutSessionsByWeek,
   hasCheckinSuperAdminAccess,
@@ -82,7 +83,7 @@ export default function SessionListView({
     variables: {
       supervisorUserId: currentUser?.employeeId,
       page: 1,
-      limit: 100,
+      limit: CHECKIN_SUPERVISED_SESSIONS_LIMIT,
     },
     skip: !isManager || !currentUser?.employeeId,
     fetchPolicy: "cache-first",

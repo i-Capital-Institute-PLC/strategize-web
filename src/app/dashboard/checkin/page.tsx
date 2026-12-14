@@ -64,6 +64,8 @@ import {
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import {
+  CHECKIN_SUPERVISED_SESSIONS_LIMIT,
+  buildWeekParticipantsQueryVariables,
   getCheckinoutSessionWeekKey,
   getSuperAdminCheckinoutSessions,
   getCorporateSupervisedSessions,
@@ -525,7 +527,7 @@ export default function CheckInPage() {
   } = useQuery(GET_CHECKINOUT_SESSIONS, {
     variables: {
       supervisorUserId: currentUser?.employeeId,
-      limit: 100,
+      limit: CHECKIN_SUPERVISED_SESSIONS_LIMIT,
       page: 1,
     },
     skip: !currentUser?.employeeId,
@@ -626,13 +628,7 @@ export default function CheckInPage() {
     data: weekSessionsData,
     refetch: refetchWeekSessions,
   } = useQuery(GET_CHECKINOUT_SESSIONS, {
-    variables: {
-      supervisorUserId: weekScope?.supervisorUserId,
-      strategicPeriodId: weekScope?.strategicPeriodId,
-      page: 1,
-      limit: 500,
-      corporateOnly: true,
-    },
+    variables: buildWeekParticipantsQueryVariables(weekScope, hasSuperAdminAccess),
     skip: !canLoadWeekParticipants,
     fetchPolicy: "cache-and-network",
     nextFetchPolicy: "cache-first",

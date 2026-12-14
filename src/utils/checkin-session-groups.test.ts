@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  CHECKIN_SUPERVISED_SESSIONS_LIMIT,
+  buildWeekParticipantsQueryVariables,
   getCheckinoutSessionWeekKey,
   getLeadershipCheckinoutSessions,
   getSuperAdminCheckinoutSessions,
@@ -170,5 +172,28 @@ describe("check-in/out session week grouping", () => {
     expect(hasCheckinSuperAdminAccess("MANAGER")).toBe(false);
     expect(hasCheckinSuperAdminAccess("NORMAL")).toBe(false);
     expect(hasCheckinSuperAdminAccess(undefined)).toBe(false);
+  });
+
+  it("loads all direct team participants for department/division managers instead of corporate-only", () => {
+    const scope = {
+      supervisorUserId: "manager-dawit",
+      strategicPeriodId: "fy-26",
+    };
+
+    expect(buildWeekParticipantsQueryVariables(scope, false)).toEqual({
+      supervisorUserId: "manager-dawit",
+      strategicPeriodId: "fy-26",
+      page: 1,
+      limit: CHECKIN_SUPERVISED_SESSIONS_LIMIT,
+      corporateOnly: false,
+    });
+
+    expect(buildWeekParticipantsQueryVariables(scope, true)).toEqual({
+      supervisorUserId: "manager-dawit",
+      strategicPeriodId: "fy-26",
+      page: 1,
+      limit: CHECKIN_SUPERVISED_SESSIONS_LIMIT,
+      corporateOnly: true,
+    });
   });
 });
