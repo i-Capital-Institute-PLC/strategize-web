@@ -1,6 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useIsCorporateViewer } from "@/hooks/auth/useViewerRole";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
 import { useOrganizationId } from "@/hooks/useOrganizationId";
 import {
@@ -64,6 +65,7 @@ interface ScorecardData {
 interface StrategicPeriod {
   strategicPeriodId: string;
   name: string;
+  status?: string;
   isActive?: boolean;
 }
 
@@ -73,7 +75,8 @@ export default function CorporateScorecard({
   capFinalScore?: boolean;
 }) {
   const { can } = usePermissions();
-  const canReadAll = can("evaluations:read_all");
+  const isCorporateViewer = useIsCorporateViewer();
+  const canReadAll = isCorporateViewer || can("evaluations:read_all");
   const organizationId = useOrganizationId();
   
   // Use the global strategic period store instead of local state
@@ -86,7 +89,12 @@ export default function CorporateScorecard({
   });
 
   const periods: StrategicPeriod[] = periodsData?.strategicPeriods?.items || [];
-  const activePeriod = periods.find((period) => period.isActive);
+  const activePeriod =
+    periods.find(
+      (period) =>
+        Boolean(period.isActive) ||
+        String(period.status || "").toUpperCase() === "ACTIVE",
+    ) || periods[0];
 
   // Set period from global store, then fall back to active period
   useEffect(() => {
@@ -231,7 +239,11 @@ export default function CorporateScorecard({
                     key={period.strategicPeriodId}
                     value={period.strategicPeriodId}
                   >
-                    {period.name} {period.isActive ? "(Active)" : ""}
+                    {period.name}{" "}
+                    {Boolean(period.isActive) ||
+                    String(period.status || "").toUpperCase() === "ACTIVE"
+                      ? "(Active)"
+                      : ""}
                   </SelectItem>
                 ))}
               </SelectContent>

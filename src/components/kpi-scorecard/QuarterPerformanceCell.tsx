@@ -22,6 +22,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useAuth } from "@/hooks/auth/useAuth";
+import { useIsCorporateViewer } from "@/hooks/auth/useViewerRole";
 import { FINALIZE_KPI_QUARTER } from "@/lib/graphql/queries/kpi-scorecard";
 import type { KpiQuarterPlan, KpiQuarterResult } from "@/types/graphql";
 import { cn } from "@/lib/utils";
@@ -76,8 +77,11 @@ export function QuarterPerformanceCell({
   results = [],
 }: QuarterPerformanceCellProps) {
   const { user } = useAuth();
+  const isCorporateViewer = useIsCorporateViewer();
   const client = useApolloClient();
-  const canFinalize = ["HR", "SMEAL", "ADMIN", "SUPER_ADMIN"].includes(user?.role ?? "");
+  const canFinalize =
+    !isCorporateViewer &&
+    ["HR", "SMEAL", "ADMIN", "SUPER_ADMIN"].includes(user?.role ?? "");
   const [finalizingQuarter, setFinalizingQuarter] = useState<number | null>(
     null,
   );

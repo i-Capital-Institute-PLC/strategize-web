@@ -23,6 +23,31 @@ export const GETEMPLOYEES = gql`
 
 // Alias for consistency
 export const GET_EMPLOYEES = GETEMPLOYEES;
+export const GET_CORPORATE_EMPLOYEES = gql`
+  query GetCorporateEmployees(
+    $page: Int
+    $limit: Int
+    $search: String
+    $corporateView: Boolean
+  ) {
+    employees(
+      page: $page
+      limit: $limit
+      search: $search
+      corporateView: $corporateView
+    ) {
+      items {
+        ...EmployeesFragment
+      }
+      meta {
+        totalItems
+        totalPages
+        currentPage
+      }
+    }
+  }
+  ${EmployeesFragment}
+`;
 export const GET_EMPLOYEES_COUNT = gql`
   query GetEmployeesCount($page: Int, $limit: Int, $corporateView: Boolean) {
     employees(page: $page, limit: $limit, corporateView: $corporateView) {

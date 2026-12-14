@@ -1,6 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useIsCorporateViewer } from "@/hooks/auth/useViewerRole";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
 import {
   Network,
@@ -85,7 +86,8 @@ export default function DivisionScorecard({
   strategicPeriodId?: string;
 }) {
   const { can } = usePermissions();
-  const canReadAll = can("evaluations:read_all");
+  const isCorporateViewer = useIsCorporateViewer();
+  const canReadAll = isCorporateViewer || can("evaluations:read_all");
   const canViewScorecard = canReadAll || Boolean(scopeDivisionId);
 
   // Use the global strategic period store instead of local state

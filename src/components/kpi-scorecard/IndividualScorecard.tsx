@@ -4,6 +4,7 @@ import { AchievementDisplay, AchievementBadge } from "@/components/ui/achievemen
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/auth/useAuth";
+import { useIsCorporateViewer } from "@/hooks/auth/useViewerRole";
 import { usePermissions } from "@/hooks/permissions/usePermissions";
 import {
   TrendingUp,
@@ -20,7 +21,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useQuery } from "@apollo/client";
 import { GET_REALTIME_INDIVIDUAL_SCORECARD } from "@/lib/graphql/queries/kpi-scorecard";
 import { GET_KPI_ASSIGNMENTS_EMPLOYEE } from "@/lib/graphql/queries/kpis";
-import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
+import { GET_CORPORATE_EMPLOYEES, GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
 import { GET_STRATEGIC_PERIODS } from "@/lib/graphql/queries/strategicPeriods";
 import { GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
 import EmployeeLifecycleBanner from "@/components/dashboard/EmployeeLifecycleBanner";
@@ -88,7 +89,8 @@ export default function IndividualScorecard({
 }) {
   const { user } = useAuth();
   const { can } = usePermissions();
-  const canReadAll = can("evaluations:read_all");
+  const isCorporateViewer = useIsCorporateViewer();
+  const canReadAll = isCorporateViewer || can("evaluations:read_all");
 
   // Use the global strategic period store instead of local state
   const globalSelectedPeriod = useStrategicPeriodStore((state) => state.selectedPeriod);
@@ -141,7 +143,11 @@ export default function IndividualScorecard({
   });
 
   const periods = periodsData?.strategicPeriods?.items || [];
-  const activePeriod = periods.find((p: any) => p.status === "ACTIVE");
+  const activePeriod =
+    periods.find(
+      (p: any) =>
+        String(p.status || "").toUpperCase() === "ACTIVE" || Boolean(p.isActive),
+    ) || periods[0];
 
   const preferredPeriodId =
     strategicPeriodId || globalSelectedPeriod?.strategicPeriodId || activePeriod?.strategicPeriodId;
@@ -149,11 +155,18 @@ export default function IndividualScorecard({
     if (preferredPeriodId) setSelectedPeriodId(preferredPeriodId);
   }, [preferredPeriodId]);
 
-  // Fetch employees (for HR/Admin)
-  const { data: employeesData } = useQuery(GET_EMPLOYEES, {
-    variables: { page: 1, limit: 1000 },
-    skip: !canReadAll,
-  });
+  // Fetch employees (for HR/Admin and read-only Corporate Performance viewers)
+  const { data: employeesData } = useQuery(
+    isCorporateViewer ? GET_CORPORATE_EMPLOYEES : GET_EMPLOYEES,
+    {
+      variables: {
+        page: 1,
+        limit: 1000,
+        ...(isCorporateViewer ? { corporateView: true } : {}),
+      },
+      skip: !canReadAll,
+    },
+  );
 
   const employees = employeesData?.employees?.items || [];
 

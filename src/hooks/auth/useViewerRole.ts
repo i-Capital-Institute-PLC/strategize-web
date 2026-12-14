@@ -18,6 +18,15 @@ export function isCorporateViewPath(
   );
 }
 
+/** True on Corporate Performance pages when the current user holds the grant. */
+export function useIsCorporateViewer(): boolean {
+  const pathname = usePathname();
+  const granted = useAuthStore(
+    (state) => state.user?.canViewCorporatePerformance,
+  );
+  return isCorporateViewPath(pathname, granted);
+}
+
 /**
  * The role the read-only report screens should render for. A granted employee
  * is shown the super-admin (organization-wide) view only on the Corporate

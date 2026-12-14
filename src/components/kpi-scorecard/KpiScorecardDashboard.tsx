@@ -1,6 +1,6 @@
 "use client";
 
-import { useViewerRole } from "@/hooks/auth/useViewerRole";
+import { useIsCorporateViewer, useViewerRole } from "@/hooks/auth/useViewerRole";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -26,7 +26,7 @@ export default function KpiScorecardDashboard() {
   const { can } = usePermissions();
   const role = useViewerRole();
   // Corporate Performance viewers see everything but cannot change anything.
-  const isCorporateViewer = role !== useAuthStore((state) => state.user?.role);
+  const isCorporateViewer = useIsCorporateViewer();
   const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
   const canManageKpis = !isCorporateViewer && role !== 'CEO' && role !== 'DCEO'; // Preserve existing roles; CEO/DCEO are observers.
   const canReadAll = isCorporateViewer || can("evaluations:read_all");
