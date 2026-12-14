@@ -1,6 +1,9 @@
 "use client";
 
-import { getLogbookPeriodFields } from "./logbook-entry-period";
+import {
+  getLogbookPeriodFields,
+  isRetiredKpiQuarterPlan,
+} from "./logbook-entry-period";
 import { FormulaConfigurationCard } from "./FormulaConfigurationCard";
 import { RatioFormulaInputSection } from "./RatioFormulaInputSection";
 import { DirectValueInputSection } from "./DirectValueInputSection";
@@ -412,14 +415,16 @@ export function LogbookEntryDialog({
     );
   }, [selectedKpi, currentQuarterNumber]);
 
-  // Check if KPI is retired/zeroed out for current quarter due to role promotion/transfer
-  const isRetiredKpi = useMemo(() => {
-    if (!selectedKpi || !activeQuarterPlan) return false;
-    return (
-      Number(activeQuarterPlan.effectiveTarget) === 0 &&
-      Number(activeQuarterPlan.originalTarget) === 0
-    );
-  }, [selectedKpi, activeQuarterPlan]);
+  // Only mark a 0-target quarter as retired when confirmed by the backend rebalancing ledger.
+  const isRetiredKpi = useMemo(
+    () =>
+      isRetiredKpiQuarterPlan(
+        selectedKpi,
+        activeQuarterPlan,
+        resultEntryContext,
+      ),
+    [selectedKpi, activeQuarterPlan, resultEntryContext],
+  );
 
   // Live Quarter Target
   const liveQuarterTarget = useMemo(() => {

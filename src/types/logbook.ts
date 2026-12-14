@@ -184,6 +184,7 @@ export interface KpiResultEntryContext {
   resolvedBasisExact?: string | null;
   basisAvailable: boolean;
   message?: string | null;
+  isRetiredForQuarter?: boolean;
 }
 
 export interface KpiResultEntryContextQueryData {
