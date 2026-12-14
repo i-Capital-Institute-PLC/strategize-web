@@ -137,6 +137,7 @@ export interface Employee {
   departments?: Array<{ departmentId: string; name: string }>;
   managedDepartmentIds?: string[];
   smealManagedUnitIds?: string[] | null;
+  organizationalUnit?: string | null;
   /** Read-only access to the organization-wide Corporate Performance menu. */
   canViewCorporatePerformance?: boolean;
   // Alias for single department (first in array)

@@ -14,7 +14,27 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { Employee } from "@/types/graphql";
 import { ROLE_LABELS } from "@/types/graphql";
+
+export function resolveProfileDepartmentLabel(
+  user: Partial<Employee> | null | undefined,
+): string {
+  const memberDepartments = (user?.departments ?? [])
+    .map((dept) => dept?.name?.trim())
+    .filter((name): name is string => Boolean(name));
+
+  if (memberDepartments.length > 0) {
+    return memberDepartments.join(", ");
+  }
+
+  const orgUnit = user?.organizationalUnit?.trim();
+  if (orgUnit) {
+    return orgUnit;
+  }
+
+  return user?.department?.name?.trim() || "Not assigned";
+}
 import { getInitials } from "@/lib/user-utils";
 import { Camera, Save, User, X } from "lucide-react";
 import { toast } from "sonner";
@@ -206,7 +226,7 @@ export default function ProfileSettings() {
             <div className="mobile-card bg-gray-50 dark:bg-gray-800 rounded-lg">
               <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Department</p>
               <p className="mobile-text font-medium text-gray-900 dark:text-gray-100">
-                {user?.department?.name || "Not assigned"}
+                {resolveProfileDepartmentLabel(user)}
               </p>
             </div>
             <div className="mobile-card bg-gray-50 dark:bg-gray-800 rounded-lg">
