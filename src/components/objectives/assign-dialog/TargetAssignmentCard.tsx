@@ -15,6 +15,12 @@ import {
 import type { Kpi } from "@/types/graphql";
 import { formatBasisNumber } from "@/utils/basisCalculation";
 import { computeKpiCascadeQuota } from "@/utils/kpiCascadeAllocation";
+import {
+  buildEmptyRatioQuarters,
+  buildFullSupervisoryRatioQuarters,
+  splitRatioFormulaPoolEvenly,
+  validateRatioFormulaAllocations,
+} from "@/lib/objectives/ratioFormulaCascade";
 
 // Helper to round numbers to max 2 decimal places
 const roundValue = (value: number): number => Math.round(value * 100) / 100;
@@ -32,6 +38,11 @@ export function TargetAssignmentCard() {
     setTarget, // Replaces updateTargetAssignment
     directBasisAllocations,
     setDirectBasisAllocation,
+    ratioFormulaPools,
+    existingChildFormulaPlans,
+    formulaQuarterAllocations,
+    setFormulaQuarterAllocation,
+    setChildFormulaQuarterAllocations,
   } = useAssignmentContext();
 
   // Helper: Get total assigned target for a KPI in current staged assignments
@@ -153,10 +164,46 @@ export function TargetAssignmentCard() {
             assignmentStrategy === "FORMULA_RATIO" ||
             assignmentStrategy === "FORMULA_RESULT" ||
             assignmentStrategy === "WEIGHTED_COMPONENT_RATE";
+          const ratioPool = ratioFormulaPools[kpiId];
+          const isRatioFormulaSplit = Boolean(ratioPool);
           const kpiAssignments = assignments.filter((assignment) =>
             assignment.kpis.includes(kpiId),
           );
           if (kpiAssignments.length === 0) return null;
+          const otherRatioChildPlans = Object.entries(
+            existingChildFormulaPlans[kpiId] || {},
+          )
+            .filter(
+              ([assigneeId]) =>
+                !kpiAssignments.some((a) => a.assigneeId === assigneeId),
+            )
+            .map(([, plans]) => plans);
+          const stagedRatioRows = kpiAssignments.map(
+            (a) =>
+              formulaQuarterAllocations[kpiId]?.[a.assigneeId] ??
+              buildEmptyRatioQuarters(),
+          );
+          const ratioValidation = ratioPool
+            ? validateRatioFormulaAllocations(
+                ratioPool,
+                stagedRatioRows,
+                otherRatioChildPlans,
+              )
+            : null;
+          const poolTotalNumerator = ratioPool
+            ? Math.round(
+                ratioPool.quarters.reduce((sum, q) => sum + q.teamNumerator, 0) *
+                  10000,
+              ) / 10000
+            : 0;
+          const poolTotalDenominator = ratioPool
+            ? Math.round(
+                ratioPool.quarters.reduce(
+                  (sum, q) => sum + q.teamDenominator,
+                  0,
+                ) * 10000,
+              ) / 10000
+            : 0;
           const isCurrency = kpi.unitType === "CURRENCY";
           const formatTarget = (value: number) => value.toLocaleString();
           const cleanName = kpi.name;
@@ -256,14 +303,18 @@ export function TargetAssignmentCard() {
                       {kpi.isSupervisoryMode
                         ? isDirectBasis
                           ? `Supervisory mode: 100% of deliverables (${formatBasisNumber(cascadeBasis)} ${basisUnitLabel}) available to subordinates; manager earns ${managerRetentionPercent}% credit on unachieved remainder worked directly.`
-                          : isAdditive
-                            ? `Supervisory mode: full ${formatTarget(parentTarget)} target available to subordinates (${managerRetentionPercent}% credit on unachieved remainder worked by manager).`
-                            : formatTarget(fullParentTarget) + " target for both sides"
+                          : ratioPool
+                            ? `Supervisory mode: split 100% of ${ratioPool.numeratorLabel} (${poolTotalNumerator}) and ${ratioPool.denominatorLabel} (${poolTotalDenominator}) across Q1–Q4 below, or click Copy Full Pool to mirror 100% to every assignee.`
+                            : isAdditive
+                              ? `Supervisory mode: full ${formatTarget(parentTarget)} target available to subordinates (${managerRetentionPercent}% credit on unachieved remainder worked by manager).`
+                              : formatTarget(fullParentTarget) + " target for both sides"
                         : isDirectBasis
                           ? `${managerRetentionPercent}% of deliverables stay with manager; ${100 - managerRetentionPercent}% allocated to team.`
-                          : isAdditive
-                            ? formatTarget(managerTarget) + " manager · " + formatTarget(parentTarget) + " team (" + managerRetentionPercent + "% / " + (100 - managerRetentionPercent) + "% configured)"
-                            : formatTarget(fullParentTarget) + " target for both sides"}
+                          : isRatioFormulaSplit && ratioPool
+                            ? `${managerRetentionPercent}% retained by manager; ${ratioPool.cascadePercent}% of ${ratioPool.numeratorLabel} (${poolTotalNumerator}) and ${ratioPool.denominatorLabel} (${poolTotalDenominator}) split across team.`
+                            : isAdditive
+                              ? formatTarget(managerTarget) + " manager · " + formatTarget(parentTarget) + " team (" + managerRetentionPercent + "% / " + (100 - managerRetentionPercent) + "% configured)"
+                              : formatTarget(fullParentTarget) + " target for both sides"}
                     </p>
                   )}
                   {isDirectBasis && (
@@ -385,7 +436,59 @@ export function TargetAssignmentCard() {
                       {unitLabel}
                     </p>
                   )}
-                  {usesChildSpecificTargets && (
+                  {isRatioFormulaSplit && ratioPool && (
+                    <div className="mt-1 flex flex-col items-end gap-1">
+                      <p className="text-xs text-slate-700">
+                        Pool: <strong>{poolTotalNumerator}</strong> {ratioPool.numeratorLabel} ·{" "}
+                        <strong>{poolTotalDenominator}</strong> {ratioPool.denominatorLabel}
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        {ratioPool.isSupervisoryMode && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              const fullRows = buildFullSupervisoryRatioQuarters(ratioPool);
+                              kpiAssignments.forEach((a) => {
+                                setChildFormulaQuarterAllocations(
+                                  kpiId,
+                                  a.assigneeId,
+                                  fullRows.map((row) => ({ ...row })),
+                                );
+                              });
+                            }}
+                            className="text-xs h-8"
+                          >
+                            Copy Full Pool
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            const split = splitRatioFormulaPoolEvenly(
+                              ratioPool,
+                              kpiAssignments.map((a) => a.assigneeId),
+                              otherRatioChildPlans,
+                            );
+                            Object.entries(split).forEach(([assigneeId, rows]) => {
+                              setChildFormulaQuarterAllocations(
+                                kpiId,
+                                assigneeId,
+                                rows,
+                              );
+                            });
+                          }}
+                          className="text-xs h-8"
+                        >
+                          Auto Split Evenly
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  {usesChildSpecificTargets && !isRatioFormulaSplit && (
                     <p
                       className={`mt-1 text-sm ${
                         everyTargetEntered ? "text-green-600" : "text-amber-700"
@@ -415,73 +518,218 @@ export function TargetAssignmentCard() {
                   return (
                     <div
                       key={`${kpiId}-${assignment.assigneeId}`}
-                      className="flex items-center justify-between gap-4 p-3 bg-white border border-blue-200 rounded-lg"
+                      className="space-y-3 p-3 bg-white border border-blue-200 rounded-lg"
                     >
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-sm truncate">{assigneeName}</p>
-                        {existingForAssignee && (
-                          <p className="text-xs text-amber-700 mt-0.5">
-                            Current allocation:{" "}
-                            {formatTarget(existingForAssignee.targetValue)}{" "}
-                            {unitLabel}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3">
-                        {isDirectBasis && (
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm truncate">{assigneeName}</p>
+                          {existingForAssignee && (
+                            <p className="text-xs text-amber-700 mt-0.5">
+                              Current allocation:{" "}
+                              {formatTarget(existingForAssignee.targetValue)}{" "}
+                              {unitLabel}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3">
+                          {isDirectBasis && (
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs text-gray-500 font-medium">Deliverables:</span>
+                              <FormattedNumberInput
+                                step="any"
+                                value={
+                                  directBasisAllocations[kpiId]?.[
+                                    assignment.assigneeId
+                                  ] || ""
+                                }
+                                currency={kpi.basisUnitType === "CURRENCY"}
+                                onValueChange={(value) =>
+                                  setDirectBasisAllocation(
+                                    kpiId,
+                                    assignment.assigneeId,
+                                    value,
+                                  )
+                                }
+                                className="w-24 h-9"
+                                placeholder="0"
+                              />
+                              <span className="text-sm text-gray-600">
+                                {basisUnitLabel}
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-center gap-2">
-                            <span className="text-xs text-gray-500 font-medium">Deliverables:</span>
+                            <span className="text-xs text-gray-500 font-medium">Target:</span>
                             <FormattedNumberInput
-                              step="any"
+                              step={isAdditive && isWholeTargetUnit(kpi) ? 1 : "any"}
                               value={
-                                directBasisAllocations[kpiId]?.[
-                                  assignment.assigneeId
-                                ] || ""
+                                currentTarget == null ? "" : currentTarget.toString()
                               }
-                              currency={kpi.basisUnitType === "CURRENCY"}
-                              onValueChange={(value) =>
-                                setDirectBasisAllocation(
+                              currency={isCurrency}
+                              onValueChange={(value) => {
+                                const normalized = value.trim();
+                                setTarget(
                                   kpiId,
                                   assignment.assigneeId,
-                                  value,
-                                )
+                                  normalized === "" ? null : Number(normalized),
+                                );
+                              }}
+                              className="w-28 h-9"
+                              placeholder={
+                                isDirectBasis || requiresRepeatedRate
+                                  ? parentTarget.toString()
+                                  : "0"
                               }
-                              className="w-24 h-9"
-                              placeholder="0"
                             />
                             <span className="text-sm text-gray-600">
-                              {basisUnitLabel}
+                              {unitLabel}
                             </span>
                           </div>
-                        )}
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-gray-500 font-medium">Target:</span>
-                          <FormattedNumberInput
-                            step={isAdditive && isWholeTargetUnit(kpi) ? 1 : "any"}
-                            value={
-                              currentTarget == null ? "" : currentTarget.toString()
-                            }
-                            currency={isCurrency}
-                            onValueChange={(value) => {
-                              const normalized = value.trim();
-                              setTarget(
-                                kpiId,
-                                assignment.assigneeId,
-                                normalized === "" ? null : Number(normalized),
-                              );
-                            }}
-                            className="w-28 h-9"
-                            placeholder={
-                              isDirectBasis || requiresRepeatedRate
-                                ? parentTarget.toString()
-                                : "0"
-                            }
-                          />
-                          <span className="text-sm text-gray-600">
-                            {unitLabel}
-                          </span>
                         </div>
                       </div>
+                      {isRatioFormulaSplit && ratioPool && (() => {
+                        const rows =
+                          formulaQuarterAllocations[kpiId]?.[
+                            assignment.assigneeId
+                          ] ?? buildEmptyRatioQuarters();
+                        const roundFour = (v: number) =>
+                          Math.round(v * 10000) / 10000;
+                        const totalNum = roundFour(
+                          rows.reduce(
+                            (s, r) => s + (Number(r.numeratorPlannedValue) || 0),
+                            0,
+                          ),
+                        );
+                        const totalDen = roundFour(
+                          rows.reduce(
+                            (s, r) => s + (Number(r.denominatorPlannedValue) || 0),
+                            0,
+                          ),
+                        );
+
+                        return (
+                          <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                              <span className="font-semibold text-slate-800">
+                                Quarterly {ratioPool.numeratorLabel} / {ratioPool.denominatorLabel} Plan
+                              </span>
+                              <span>
+                                Annual total:{" "}
+                                <strong className="text-slate-900">
+                                  {totalNum} / {totalDen}
+                                </strong>
+                              </span>
+                            </div>
+                            <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+                              <table className="w-full text-xs">
+                                <thead className="bg-slate-100/80 text-slate-600 border-b border-slate-200">
+                                  <tr>
+                                    <th className="px-3 py-2 text-left font-medium w-16">
+                                      Quarter
+                                    </th>
+                                    <th className="px-3 py-2 text-left font-medium whitespace-nowrap">
+                                      Team Pool
+                                    </th>
+                                    <th className="px-3 py-2 text-left font-medium">
+                                      {ratioPool.numeratorLabel}
+                                    </th>
+                                    <th className="px-3 py-2 text-left font-medium">
+                                      {ratioPool.denominatorLabel}
+                                    </th>
+                                    <th className="px-3 py-2 text-right font-medium w-20">
+                                      Rate
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {ratioPool.quarters.map((q) => {
+                                    const row =
+                                      rows.find(
+                                        (r) => r.quarterNumber === q.quarterNumber,
+                                      ) ??
+                                      buildEmptyRatioQuarters()[q.quarterNumber - 1];
+                                    const numVal = Number(row.numeratorPlannedValue);
+                                    const denVal = Number(row.denominatorPlannedValue);
+                                    const quarterRate =
+                                      Number.isFinite(numVal) &&
+                                      Number.isFinite(denVal) &&
+                                      denVal > 0
+                                        ? `${roundValue((numVal / denVal) * ratioPool.multiplier)}%`
+                                        : "—";
+
+                                    return (
+                                      <tr key={q.quarterNumber} className="hover:bg-slate-50/60">
+                                        <td className="px-3 py-2 font-semibold text-slate-800">
+                                          Q{q.quarterNumber}
+                                        </td>
+                                        <td className="px-3 py-2 font-mono text-slate-500 whitespace-nowrap">
+                                          {q.teamNumerator} / {q.teamDenominator}
+                                        </td>
+                                        <td className="px-3 py-1.5">
+                                          <FormattedNumberInput
+                                            step="any"
+                                            min={0}
+                                            value={row.numeratorPlannedValue}
+                                            onValueChange={(value) =>
+                                              setFormulaQuarterAllocation(
+                                                kpiId,
+                                                assignment.assigneeId,
+                                                q.quarterNumber,
+                                                "numeratorPlannedValue",
+                                                value,
+                                              )
+                                            }
+                                            placeholder="0"
+                                            className="h-8 min-w-[96px] px-2.5 text-sm font-mono tabular-nums"
+                                          />
+                                        </td>
+                                        <td className="px-3 py-1.5">
+                                          <FormattedNumberInput
+                                            step="any"
+                                            min={0}
+                                            value={row.denominatorPlannedValue}
+                                            onValueChange={(value) =>
+                                              setFormulaQuarterAllocation(
+                                                kpiId,
+                                                assignment.assigneeId,
+                                                q.quarterNumber,
+                                                "denominatorPlannedValue",
+                                                value,
+                                              )
+                                            }
+                                            placeholder="0"
+                                            className="h-8 min-w-[96px] px-2.5 text-sm font-mono tabular-nums"
+                                          />
+                                        </td>
+                                        <td className="px-3 py-2 text-right font-mono font-medium text-slate-700 whitespace-nowrap">
+                                          {quarterRate}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                                <tfoot className="bg-slate-50 border-t border-slate-200 font-medium text-slate-700">
+                                  <tr>
+                                    <td className="px-3 py-2">Total</td>
+                                    <td className="px-3 py-2 font-mono text-slate-500 whitespace-nowrap">
+                                      {poolTotalNumerator} / {poolTotalDenominator}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono">
+                                      {totalNum}
+                                    </td>
+                                    <td className="px-3 py-2 font-mono">
+                                      {totalDen}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold text-blue-700">
+                                      {currentTarget != null ? `${currentTarget}%` : "—"}
+                                    </td>
+                                  </tr>
+                                </tfoot>
+                              </table>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })}
@@ -581,7 +829,34 @@ export function TargetAssignmentCard() {
                 </div>
               )}
 
-              {usesChildSpecificTargets && (
+              {isRatioFormulaSplit && ratioPool && ratioValidation && (
+                <div
+                  className={`flex items-center gap-2 p-2 rounded ${
+                    ratioValidation.isOverAllocated
+                      ? "bg-red-100 text-red-800 border border-red-300"
+                      : ratioValidation.valid
+                        ? "bg-green-100 text-green-800"
+                        : "bg-amber-50 text-amber-800 border border-amber-200"
+                  }`}
+                >
+                  {ratioValidation.valid ? (
+                    <CheckCircle className="w-4 h-4 shrink-0 text-green-600" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
+                  )}
+                  <span className="text-sm">
+                    {ratioValidation.isSharedFullPool
+                      ? `Supervisory shared pool: every assignee mirrors 100% of ${ratioPool.numeratorLabel} (${poolTotalNumerator}) and ${ratioPool.denominatorLabel} (${poolTotalDenominator}).`
+                      : ratioValidation.valid
+                        ? `Q1–Q4 ${ratioPool.numeratorLabel} and ${ratioPool.denominatorLabel} allocations match the team pool (${poolTotalNumerator} / ${poolTotalDenominator}).`
+                        : ratioPool.isSupervisoryMode
+                          ? `Adjust Q1–Q4 allocations to match the team pool or click Copy Full Pool (${ratioValidation.firstIssue}).`
+                          : `Adjust Q1–Q4 allocations to match the team pool (${ratioValidation.firstIssue}).`}
+                  </span>
+                </div>
+              )}
+
+              {usesChildSpecificTargets && !isRatioFormulaSplit && (
                 <div
                   className={`flex items-center gap-2 rounded p-2 ${
                     everyTargetEntered

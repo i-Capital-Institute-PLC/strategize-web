@@ -8,6 +8,15 @@ import React, {
   useMemo,
 } from "react";
 import type { Objective, Kpi } from "@/types/graphql";
+import {
+  buildEmptyRatioQuarters,
+  buildFullSupervisoryRatioQuarters,
+  computeRatioTargetFromQuarters,
+  extractParentRatioFormulaPool,
+  type FormulaQuarterPlanLike,
+  type ParentRatioFormulaPool,
+  type RatioFormulaQuarterAllocation,
+} from "@/lib/objectives/ratioFormulaCascade";
 
 export type AssigneeType = "DIVISION" | "DEPARTMENT" | "UNIT" | "PERSONNEL";
 
@@ -76,6 +85,26 @@ interface AssignmentContextType {
     value: string,
   ) => void;
 
+  // Formula quarter numerator/denominator allocations for RATIO_FORMULA KPIs
+  ratioFormulaPools: Record<string, ParentRatioFormulaPool>;
+  existingChildFormulaPlans: Record<string, Record<string, FormulaQuarterPlanLike[]>>;
+  formulaQuarterAllocations: Record<
+    string,
+    Record<string, RatioFormulaQuarterAllocation[]>
+  >;
+  setFormulaQuarterAllocation: (
+    kpiId: string,
+    assigneeId: string,
+    quarterNumber: 1 | 2 | 3 | 4,
+    field: "numeratorPlannedValue" | "denominatorPlannedValue",
+    value: string,
+  ) => void;
+  setChildFormulaQuarterAllocations: (
+    kpiId: string,
+    assigneeId: string,
+    rows: RatioFormulaQuarterAllocation[],
+  ) => void;
+
   // Bulk Assignment Helper
   bulkAssignmentValues: Record<string, number>;
   setBulkAssignmentValue: (kpiId: string, value: number) => void;
@@ -90,11 +119,15 @@ export function AssignmentProvider({
   objective,
   kpis,
   existingAllocations = {},
+  parentFormulaPlans = {},
+  existingChildFormulaPlans = {},
 }: {
   children: React.ReactNode;
   objective: Objective;
   kpis: Kpi[];
   existingAllocations?: Record<string, ExistingKpiAllocations>;
+  parentFormulaPlans?: Record<string, FormulaQuarterPlanLike[]>;
+  existingChildFormulaPlans?: Record<string, Record<string, FormulaQuarterPlanLike[]>>;
 }) {
   // State
   const [searchTerm, setSearchTerm] = useState("");
@@ -130,9 +163,23 @@ export function AssignmentProvider({
   const [directBasisAllocations, setDirectBasisAllocations] = useState<
     Record<string, Record<string, string>>
   >({});
+  const [formulaQuarterAllocations, setFormulaQuarterAllocations] = useState<
+    Record<string, Record<string, RatioFormulaQuarterAllocation[]>>
+  >({});
   const [bulkAssignmentValues, setBulkAssignmentValues] = useState<
     Record<string, number>
   >({});
+
+  const ratioFormulaPools = useMemo(() => {
+    const pools: Record<string, ParentRatioFormulaPool> = {};
+    for (const kpi of kpis) {
+      const pool = extractParentRatioFormulaPool(kpi, parentFormulaPlans[kpi.kpiId]);
+      if (pool) {
+        pools[kpi.kpiId] = pool;
+      }
+    }
+    return pools;
+  }, [kpis, parentFormulaPlans]);
 
   // Actions
   const toggleAssignee = useCallback(
@@ -211,7 +258,51 @@ export function AssignmentProvider({
 
       return [...prev, newAssignment];
     });
-  }, []);
+
+    // Seed formula allocations & computed target for split-eligible RATIO_FORMULA KPIs
+    for (const kpiId of newAssignment.kpis) {
+      const pool = ratioFormulaPools[kpiId];
+      if (!pool) continue;
+      if (pool.isSupervisoryMode) {
+        const rows = buildFullSupervisoryRatioQuarters(pool);
+        const computed = computeRatioTargetFromQuarters(
+          rows,
+          pool.multiplier,
+          pool.temporalRollupMethod,
+        );
+        setFormulaQuarterAllocations((prev) => ({
+          ...prev,
+          [kpiId]: {
+            ...(prev[kpiId] || {}),
+            [newAssignment.assigneeId]: prev[kpiId]?.[newAssignment.assigneeId] ?? rows,
+          },
+        }));
+        setTargets((prevTargets) => {
+          if (prevTargets[kpiId]?.[newAssignment.assigneeId] !== undefined) {
+            return prevTargets;
+          }
+          return {
+            ...prevTargets,
+            [kpiId]: {
+              ...(prevTargets[kpiId] || {}),
+              [newAssignment.assigneeId]: computed,
+            },
+          };
+        });
+      } else {
+        setFormulaQuarterAllocations((prev) => {
+          if (prev[kpiId]?.[newAssignment.assigneeId]) return prev;
+          return {
+            ...prev,
+            [kpiId]: {
+              ...(prev[kpiId] || {}),
+              [newAssignment.assigneeId]: buildEmptyRatioQuarters(),
+            },
+          };
+        });
+      }
+    }
+  }, [ratioFormulaPools]);
 
   const removeAssignment = useCallback((assigneeId: string) => {
     setAssignments((prev) =>
@@ -246,12 +337,27 @@ export function AssignmentProvider({
       }
       return modified ? next : prev;
     });
+    setFormulaQuarterAllocations((prev) => {
+      let modified = false;
+      const next: Record<string, Record<string, RatioFormulaQuarterAllocation[]>> = {};
+      for (const [kpiId, ratioMap] of Object.entries(prev)) {
+        if (ratioMap && assigneeId in ratioMap) {
+          modified = true;
+          const { [assigneeId]: _, ...rest } = ratioMap;
+          next[kpiId] = rest;
+        } else {
+          next[kpiId] = ratioMap;
+        }
+      }
+      return modified ? next : prev;
+    });
   }, []);
 
   const clearAssignments = useCallback(() => {
     setAssignments([]);
     setTargets({});
     setDirectBasisAllocations({});
+    setFormulaQuarterAllocations({});
   }, []);
 
   const setTarget = useCallback(
@@ -287,6 +393,78 @@ export function AssignmentProvider({
     }));
   }, []);
 
+  const setChildFormulaQuarterAllocations = useCallback(
+    (
+      kpiId: string,
+      assigneeId: string,
+      rows: RatioFormulaQuarterAllocation[],
+    ) => {
+      setFormulaQuarterAllocations((prev) => ({
+        ...prev,
+        [kpiId]: {
+          ...(prev[kpiId] || {}),
+          [assigneeId]: rows,
+        },
+      }));
+      const pool = ratioFormulaPools[kpiId];
+      if (pool) {
+        const computed = computeRatioTargetFromQuarters(
+          rows,
+          pool.multiplier,
+          pool.temporalRollupMethod,
+        );
+        setTargets((prev) => ({
+          ...prev,
+          [kpiId]: {
+            ...(prev[kpiId] || {}),
+            [assigneeId]: computed,
+          },
+        }));
+      }
+    },
+    [ratioFormulaPools],
+  );
+
+  const setFormulaQuarterAllocation = useCallback(
+    (
+      kpiId: string,
+      assigneeId: string,
+      quarterNumber: 1 | 2 | 3 | 4,
+      field: "numeratorPlannedValue" | "denominatorPlannedValue",
+      value: string,
+    ) => {
+      const currentRows =
+        formulaQuarterAllocations[kpiId]?.[assigneeId] ??
+        buildEmptyRatioQuarters();
+      const nextRows = currentRows.map((row) =>
+        row.quarterNumber === quarterNumber ? { ...row, [field]: value } : row,
+      );
+      setFormulaQuarterAllocations((prev) => ({
+        ...prev,
+        [kpiId]: {
+          ...(prev[kpiId] || {}),
+          [assigneeId]: nextRows,
+        },
+      }));
+      const pool = ratioFormulaPools[kpiId];
+      if (pool) {
+        const computed = computeRatioTargetFromQuarters(
+          nextRows,
+          pool.multiplier,
+          pool.temporalRollupMethod,
+        );
+        setTargets((prevTargets) => ({
+          ...prevTargets,
+          [kpiId]: {
+            ...(prevTargets[kpiId] || {}),
+            [assigneeId]: computed,
+          },
+        }));
+      }
+    },
+    [formulaQuarterAllocations, ratioFormulaPools],
+  );
+
   const value = useMemo(
     () => ({
       sourceObjective: objective,
@@ -310,6 +488,11 @@ export function AssignmentProvider({
       setTarget,
       directBasisAllocations,
       setDirectBasisAllocation,
+      ratioFormulaPools,
+      existingChildFormulaPlans,
+      formulaQuarterAllocations,
+      setFormulaQuarterAllocation,
+      setChildFormulaQuarterAllocations,
       bulkAssignmentValues,
       setBulkAssignmentValue,
     }),
@@ -324,6 +507,9 @@ export function AssignmentProvider({
       assignments,
       targets,
       directBasisAllocations,
+      ratioFormulaPools,
+      existingChildFormulaPlans,
+      formulaQuarterAllocations,
       bulkAssignmentValues,
       toggleAssignee,
       clearSelectedAssignees,
@@ -334,6 +520,8 @@ export function AssignmentProvider({
       clearAssignments,
       setTarget,
       setDirectBasisAllocation,
+      setFormulaQuarterAllocation,
+      setChildFormulaQuarterAllocations,
       setBulkAssignmentValue,
     ],
   );

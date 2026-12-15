@@ -1,6 +1,11 @@
 "use client";
 
 import { computeKpiCascadeQuota } from "@/utils/kpiCascadeAllocation";
+import {
+  buildEmptyRatioQuarters,
+  buildFullSupervisoryRatioQuarters,
+  validateRatioFormulaAllocations,
+} from "@/lib/objectives/ratioFormulaCascade";
 import { isShareablePercentageTarget, isWholeTargetUnit } from "@/utils/hybrid-targets";
 import { useApolloClient, useMutation } from "@apollo/client";
 import { useState } from "react";
@@ -68,6 +73,9 @@ export function useAssignmentActions({
     targets,
     directBasisAllocations,
     existingAllocationsByKpiId,
+    ratioFormulaPools,
+    existingChildFormulaPlans,
+    formulaQuarterAllocations,
     clearAssignments,
     clearSelectedAssignees,
   } = useAssignmentContext();
@@ -209,6 +217,40 @@ export function useAssignmentActions({
         }
       }
 
+      // Ratio Formula Q1-Q4 Numerator/Denominator Allocation Validation
+      for (const sourceKpi of availableKPIs) {
+        const ratioPool = ratioFormulaPools[sourceKpi.kpiId];
+        if (!ratioPool) continue;
+        const kpiRecipients = recipients.filter((recipient) =>
+          recipient.kpiIds.has(sourceKpi.kpiId),
+        );
+        if (kpiRecipients.length === 0) continue;
+
+        const otherChildPlans = Object.entries(
+          existingChildFormulaPlans[sourceKpi.kpiId] || {},
+        )
+          .filter(
+            ([assigneeId]) =>
+              !kpiRecipients.some((r) => r.assigneeId === assigneeId),
+          )
+          .map(([, plans]) => plans);
+        const stagedRows = kpiRecipients.map(
+          (r) =>
+            formulaQuarterAllocations[sourceKpi.kpiId]?.[r.assigneeId] ??
+            buildEmptyRatioQuarters(),
+        );
+        const validation = validateRatioFormulaAllocations(
+          ratioPool,
+          stagedRows,
+          otherChildPlans,
+        );
+        if (!validation.valid) {
+          throw new Error(
+            `Finish allocating Q1–Q4 ${ratioPool.numeratorLabel} and ${ratioPool.denominatorLabel} for "${sourceKpi.name}" (${validation.firstIssue || "totals do not match"}).`,
+          );
+        }
+      }
+
       const { data } = await client.query({ query: GET_ME });
       const assignerId = data?.me?.employeeId;
       if (!assignerId) throw new Error("Could not identify current user ID");
@@ -314,6 +356,19 @@ export function useAssignmentActions({
             const next = remaining.map((quarter, index) => ({ ...quarter, target: quarter.target - quarterlyTargets[index].target }));
             remainingQuartersByKpi.set(kpiId, next);
           }
+          const ratioPool = ratioFormulaPools[kpiId];
+          const formulaQuarterInputs = ratioPool
+            ? (
+                formulaQuarterAllocations[kpiId]?.[recipient.assigneeId] ??
+                (ratioPool.isSupervisoryMode
+                  ? buildFullSupervisoryRatioQuarters(ratioPool)
+                  : buildEmptyRatioQuarters())
+              ).map((q) => ({
+                quarterNumber: q.quarterNumber,
+                numeratorPlannedValue: q.numeratorPlannedValue,
+                denominatorPlannedValue: q.denominatorPlannedValue,
+              }))
+            : undefined;
           return {
             kpiId,
             targetValue,
@@ -329,6 +384,7 @@ export function useAssignmentActions({
                     splitBasisEvenly(directBasisValue),
                   ))
                 : undefined,
+            formulaQuarterInputs,
           };
         }),
       }));

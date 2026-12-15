@@ -20,6 +20,10 @@ import {
 } from "@/context/AssignmentContext";
 import { useAssignmentActions } from "@/hooks/objectives/useAssignmentActions";
 import { computeKpiCascadeQuota } from "@/utils/kpiCascadeAllocation";
+import {
+  buildEmptyRatioQuarters,
+  validateRatioFormulaAllocations,
+} from "@/lib/objectives/ratioFormulaCascade";
 
 export function AssignObjectiveContent({ onSuccess, onClose }: { onSuccess?: () => void; onClose: () => void }) {
     const {
@@ -31,6 +35,9 @@ export function AssignObjectiveContent({ onSuccess, onClose }: { onSuccess?: () 
         assignments,
         targets,
         directBasisAllocations,
+        ratioFormulaPools,
+        existingChildFormulaPlans,
+        formulaQuarterAllocations,
         removeAssignment
     } = useAssignmentContext();
 
@@ -68,9 +75,39 @@ export function AssignObjectiveContent({ onSuccess, onClose }: { onSuccess?: () 
 
             if (quota.isAdditive) return quota.isTargetOverAllocated;
             if (quota.isDirectBasis) return quota.isBasisOverAllocated;
+            const ratioPool = ratioFormulaPools[kpi.kpiId];
+            if (ratioPool) {
+                const otherChildPlans = Object.entries(
+                    existingChildFormulaPlans[kpi.kpiId] || {},
+                )
+                    .filter(
+                        ([assigneeId]) =>
+                            !kpiAssignments.some((a) => a.assigneeId === assigneeId),
+                    )
+                    .map(([, plans]) => plans);
+                const stagedRows = kpiAssignments.map(
+                    (a) =>
+                        formulaQuarterAllocations[kpi.kpiId]?.[a.assigneeId] ??
+                        buildEmptyRatioQuarters(),
+                );
+                return validateRatioFormulaAllocations(
+                    ratioPool,
+                    stagedRows,
+                    otherChildPlans,
+                ).isOverAllocated;
+            }
             return false;
         });
-    }, [availableKPIs, assignments, targets, directBasisAllocations, existingAllocationsByKpiId]);
+    }, [
+        availableKPIs,
+        assignments,
+        targets,
+        directBasisAllocations,
+        existingAllocationsByKpiId,
+        ratioFormulaPools,
+        existingChildFormulaPlans,
+        formulaQuarterAllocations,
+    ]);
 
     return (
         <div className="space-y-6">

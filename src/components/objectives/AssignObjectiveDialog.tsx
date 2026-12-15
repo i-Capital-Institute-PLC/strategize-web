@@ -11,9 +11,8 @@ import {
 import { Users } from "lucide-react";
 import { useQuery } from "@apollo/client";
 import { GET_KPIS } from "@/lib/graphql/queries/kpis";
-import {
-  AssignmentProvider,
-} from "@/context/AssignmentContext";
+import { AssignmentProvider } from "@/context/AssignmentContext";
+import { useRatioFormulaCascadePlans } from "@/hooks/objectives/useRatioFormulaCascadePlans";
 import type { Objective, Kpi } from "@/types/graphql";
 import { buildExistingKpiAllocationsMap } from "@/utils/kpiCascadeAllocation";
 import { AssignObjectiveContent } from "./assign-dialog";
@@ -56,12 +55,21 @@ export default function AssignObjectiveDialog({
     return buildExistingKpiAllocationsMap(kpis, items);
   }, [allKpisData, kpis, open]);
 
+  const { parentFormulaPlans, existingChildFormulaPlans } =
+    useRatioFormulaCascadePlans({
+      open,
+      organizationId,
+      annualPeriodId: (objective as any)?.strategicPeriod?.strategicPeriodId,
+      kpis,
+      childKpiItems: allKpisData?.kpis?.items,
+    });
+
   // If dialog is not open, don't render content to avoid unnecessary mounts
   if (!open) return null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Users className="w-5 h-5" />
@@ -87,6 +95,8 @@ export default function AssignObjectiveDialog({
           objective={objective}
           kpis={kpis}
           existingAllocations={existingAllocations}
+          parentFormulaPlans={parentFormulaPlans}
+          existingChildFormulaPlans={existingChildFormulaPlans}
         >
           <AssignObjectiveContent onSuccess={onSuccess} onClose={() => onOpenChange(false)} />
         </AssignmentProvider>

@@ -1080,6 +1080,12 @@ export interface CascadeObjectiveMutationVariables {
   };
 }
 
+export interface KpiFormulaQuarterMetricInput {
+  quarterNumber: number;
+  numeratorPlannedValue?: string | null;
+  denominatorPlannedValue?: string | null;
+}
+
 export interface CascadeObjectiveV2MutationVariables {
   input: {
     objectiveId: string;
@@ -1093,6 +1099,7 @@ export interface CascadeObjectiveV2MutationVariables {
         targets?: KpiTargetInput[];
         directBasisValue?: string;
         directBasisTargets?: DirectBasisTargetInput[];
+        formulaQuarterInputs?: KpiFormulaQuarterMetricInput[];
       }>;
     }>;
   };

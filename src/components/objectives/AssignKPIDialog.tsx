@@ -14,6 +14,7 @@ import { GET_KPIS } from "@/lib/graphql/queries/kpis";
 import {
     AssignmentProvider,
 } from "@/context/AssignmentContext";
+import { useRatioFormulaCascadePlans } from "@/hooks/objectives/useRatioFormulaCascadePlans";
 import type { Objective, Kpi } from "@/types/graphql";
 import {
     buildExistingKpiAllocationsMap,
@@ -64,6 +65,16 @@ export default function AssignKPIDialog({
         return buildExistingKpiAllocationsMap([kpi], items);
     }, [allKpisData, kpi, open]);
 
+    const kpiList = useMemo(() => (kpi ? [kpi] : []), [kpi]);
+    const { parentFormulaPlans, existingChildFormulaPlans } =
+        useRatioFormulaCascadePlans({
+            open,
+            organizationId,
+            annualPeriodId: (objective as any)?.strategicPeriod?.strategicPeriodId,
+            kpis: kpiList,
+            childKpiItems: allKpisData?.kpis?.items,
+        });
+
     const liveQuota = useMemo(
         () =>
             kpi
@@ -103,7 +114,7 @@ export default function AssignKPIDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
                         <Users className="w-5 h-5 text-purple-600" />
@@ -178,6 +189,8 @@ export default function AssignKPIDialog({
                         objective={objective}
                         kpis={[kpi]}
                         existingAllocations={existingAllocations}
+                        parentFormulaPlans={parentFormulaPlans}
+                        existingChildFormulaPlans={existingChildFormulaPlans}
                     >
                         <AssignObjectiveContent onSuccess={onSuccess} onClose={() => onOpenChange(false)} />
                     </AssignmentProvider>
