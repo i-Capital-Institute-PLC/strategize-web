@@ -10,6 +10,8 @@ interface DirectValueInputSectionProps {
   value: string;
   onChange: (value: string) => void;
   targetValue?: number;
+  quarterNumber?: number;
+  annualTargetValue?: number;
   unitType?: string;
   measurementUnit?: string;
   disabled?: boolean;
@@ -20,6 +22,8 @@ export function DirectValueInputSection({
   value,
   onChange,
   targetValue,
+  quarterNumber,
+  annualTargetValue,
   unitType,
   measurementUnit,
   disabled = false,
@@ -87,12 +91,25 @@ export function DirectValueInputSection({
       {targetValue !== undefined && (
         <Card className="border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/50">
           <CardContent className="pt-4 pb-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Target className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <span className="text-sm font-medium">Your Target:</span>
+                <Target className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <div>
+                  <span className="text-sm font-medium">
+                    {quarterNumber ? `Q${quarterNumber} Target:` : "Your Target:"}
+                  </span>
+                  {targetValue === 0 &&
+                    annualTargetValue !== undefined &&
+                    annualTargetValue > 0 && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Counts toward annual target ({annualTargetValue.toFixed(2)}
+                        {unitType === "PERCENT" ? "%" : ""}
+                        {displayUnit && unitType !== "PERCENT" ? ` ${displayUnit}` : ""})
+                      </p>
+                    )}
+                </div>
               </div>
-              <span className="text-lg font-bold text-blue-700 dark:text-blue-300">
+              <span className="text-lg font-bold text-blue-700 dark:text-blue-300 whitespace-nowrap">
                 {targetValue.toFixed(2)}{unitType === "PERCENT" ? "%" : ""}
                 {displayUnit && unitType !== "PERCENT" && ` ${displayUnit}`}
               </span>
@@ -168,11 +185,15 @@ export function DirectValueInputSection({
       <div className="p-3 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-md">
         <p className="text-xs text-blue-800 dark:text-blue-200">
           <span className="font-semibold">💡 Tip:</span> Enter the actual value you achieved for this period.
-          {targetValue && (
+          {targetValue != null && targetValue > 0 ? (
             <>
-              {" "}Your target is {targetValue}{unitType === "PERCENT" ? "%" : ""}{displayUnit && unitType !== "PERCENT" && ` ${displayUnit}`}.
+              {" "}Your {quarterNumber ? `Q${quarterNumber} ` : ""}target is {targetValue}{unitType === "PERCENT" ? "%" : ""}{displayUnit && unitType !== "PERCENT" && ` ${displayUnit}`}.
             </>
-          )}
+          ) : targetValue === 0 ? (
+            <>
+              {" "}No planned target for {quarterNumber ? `Q${quarterNumber}` : "this quarter"} (0{unitType === "PERCENT" ? "%" : ""}{displayUnit && unitType !== "PERCENT" && ` ${displayUnit}`}); entries count toward annual progress.
+            </>
+          ) : null}
           {unitType === "PERCENT" 
             ? " For percentages, enter the numeric value (e.g., enter 85 for 85%)."
             : " Make sure to use the correct unit of measurement."}

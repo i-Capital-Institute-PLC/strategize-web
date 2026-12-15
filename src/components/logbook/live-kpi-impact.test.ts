@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { computeLiveKpiImpact } from "./live-kpi-impact";
+import {
+  computeLiveKpiImpact,
+  evaluateLogbookFormulaPreview,
+} from "./live-kpi-impact";
+import type { LogbookFormulaDefinition } from "@/types/logbook";
 
 describe("computeLiveKpiImpact", () => {
   it("keeps baseline when input is empty and averages hybrid percentage entries instead of summing", () => {
@@ -188,5 +192,79 @@ describe("computeLiveKpiImpact", () => {
     expect(result.projectedQuarter).toBe(6);
     expect(result.baselineAnnual).toBe(5);
     expect(result.projectedAnnual).toBe(9);
+  });
+
+  it("evaluates multi-term expression formulas like Gross Profit Margin accurately including negative margins", () => {
+    const formula = {
+      id: "fml-gpm",
+      organizationId: "org-1",
+      kpiId: "kpi-gpm",
+      calculationType: "RATIO_FORMULA",
+      components: [],
+      multiplier: 100,
+      temporalRollupMethod: "SUM_COMPONENTS_THEN_DIVIDE",
+      zeroDenominatorPolicy: "BLOCK",
+      resultDirection: "HIGHER_IS_BETTER",
+      status: "APPROVED",
+      version: 1,
+      createdById: "user-1",
+      createdAt: "2026-08-14T00:00:00Z",
+      updatedAt: "2026-08-14T00:00:00Z",
+      expressionTerms: [
+        {
+          id: "t1",
+          position: 1,
+          side: "NUMERATOR",
+          operator: "ADD",
+          sourceType: "METRIC",
+          metricDefinitionId: "m-rev",
+          factorExact: "1/1",
+        },
+        {
+          id: "t2",
+          position: 2,
+          side: "NUMERATOR",
+          operator: "SUBTRACT",
+          sourceType: "METRIC",
+          metricDefinitionId: "m-cost",
+          factorExact: "1/1",
+        },
+        {
+          id: "t3",
+          position: 1,
+          side: "DENOMINATOR",
+          operator: "ADD",
+          sourceType: "METRIC",
+          metricDefinitionId: "m-rev",
+          factorExact: "1/1",
+        },
+      ],
+    } as LogbookFormulaDefinition;
+
+    // Small Total Revenue (55.3) with larger Delivery Cost (42265) -> -76328.57%
+    const negative = evaluateLogbookFormulaPreview({
+      formula,
+      metricValues: { "m-rev": "55.3", "m-cost": "42265" },
+    });
+    expect(negative).not.toBeNull();
+    expect(negative!.entryRate).toBeCloseTo(-76328.5714, 3);
+    expect(negative!.combinedQuarterRate).toBeCloseTo(-76328.5714, 3);
+
+    // Combined with a prior approved entry under SUM_COMPONENTS_THEN_DIVIDE:
+    // Revenue = 100000 + 55.3 = 100055.3, Cost = 20000 + 42265 = 62265 -> 37.7694%
+    const combined = evaluateLogbookFormulaPreview({
+      formula,
+      metricValues: { "m-rev": "55.3", "m-cost": "42265" },
+      approvedQuarterEntries: [
+        {
+          logbookEntryId: "prev-1",
+          metricObservations: [
+            { metricDefinitionId: "m-rev", value: "100000" },
+            { metricDefinitionId: "m-cost", value: "20000" },
+          ],
+        },
+      ],
+    });
+    expect(combined!.combinedQuarterRate).toBeCloseTo(37.7694, 3);
   });
 });

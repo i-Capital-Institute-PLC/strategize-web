@@ -3,6 +3,7 @@
 import { AttachmentTrigger } from "@/components/files/AttachmentTrigger";
 import { Badge } from "@/components/ui/badge";
 import type { LogbookApprovalAchievementEntry } from "@/types/logbook";
+import { exactValueToDecimal } from "@/utils/basisCalculation";
 import { BarChart3, CheckCircle2, FileText, Target } from "lucide-react";
 
 interface LogbookAchievementDetailsProps {
@@ -16,7 +17,9 @@ const hasValue = (value: unknown): boolean =>
 
 const displayNumber = (value: number | string | null | undefined): string => {
   if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    return exactValueToDecimal(value, 4) ?? value;
+  }
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(
     value,
   );

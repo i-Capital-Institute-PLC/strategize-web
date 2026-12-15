@@ -17,6 +17,7 @@ import {
   LogbookAchievementDetails,
   LogbookApprovalActions,
 } from "@/components/logbook";
+import { LogbookContributionCell } from "@/components/logbook/LogbookContributionCell";
 import {
   Table,
   TableBody,
@@ -565,27 +566,7 @@ export default function ApprovalsPage() {
                               </p>
                             </TableCell>
                             <TableCell>
-                              {entry.contributionUnit ? (
-                                <span className="text-sm text-gray-600 dark:text-gray-400">
-                                  {entry.contributionUnit}
-                                </span>
-                              ) : entry.kpiCompletionPercent ? (
-                                <div className="flex items-center gap-2">
-                                  <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2 max-w-[100px]">
-                                    <div
-                                      className="bg-blue-600 h-2 rounded-full"
-                                      style={{
-                                        width: `${Math.min(entry.kpiCompletionPercent, 100)}%`,
-                                      }}
-                                    />
-                                  </div>
-                                  <span className="text-xs text-gray-600 dark:text-gray-400">
-                                    {entry.kpiCompletionPercent}%
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-gray-400">—</span>
-                              )}
+                              <LogbookContributionCell entry={entry} />
                             </TableCell>
                             <TableCell>
                               {getStatusBadge(entry.entryStatus || "")}
@@ -1024,7 +1005,7 @@ export default function ApprovalsPage() {
                   </div>
                 )}
 
-                {selectedLogbookEntry.kpiCompletionPercent && (
+                {selectedLogbookEntry.kpiCompletionPercent != null && (
                   <div className="space-y-2">
                     <Label className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                       KPI Completion

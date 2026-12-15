@@ -5,6 +5,7 @@ import { useQuery } from "@apollo/client";
 import { GET_LOGBOOK_ENTRIES } from "@/lib/graphql/queries/logbook";
 import { GET_ME } from "@/lib/graphql/queries/auth";
 import { LogbookApprovalActions } from "@/components/logbook";
+import { LogbookContributionCell } from "@/components/logbook/LogbookContributionCell";
 import { Input } from "@/components/ui/input";
 import { Search, CheckCircle2, XCircle, Clock } from "lucide-react";
 import {
@@ -229,23 +230,7 @@ export default function LogbookApprovalsPage() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    {entry.kpiCompletionPercent ? (
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2 max-w-[100px]">
-                          <div
-                            className="bg-blue-600 h-2 rounded-full"
-                            style={{
-                              width: `${Math.min(entry.kpiCompletionPercent, 100)}%`,
-                            }}
-                          />
-                        </div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400">
-                          {entry.kpiCompletionPercent}%
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-gray-400">—</span>
-                    )}
+                    <LogbookContributionCell entry={entry} />
                   </TableCell>
                   <TableCell>
                     {getStatusBadge(entry.entryStatus || "")}

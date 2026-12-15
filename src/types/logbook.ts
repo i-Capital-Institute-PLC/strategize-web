@@ -185,6 +185,8 @@ export interface KpiResultEntryContext {
   basisAvailable: boolean;
   message?: string | null;
   isRetiredForQuarter?: boolean;
+  lockedFormulaDenominatorMetricId?: string | null;
+  lockedFormulaDenominatorExact?: string | null;
 }
 
 export interface KpiResultEntryContextQueryData {

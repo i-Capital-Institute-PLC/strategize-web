@@ -1,14 +1,23 @@
 "use client";
 
 import {
+  type FiscalQuarterNumber,
+  getFiscalQuarterNumber,
+  getFiscalQuarterRangeLabel,
   getLogbookPeriodFields,
+  getQuarterTargetSchedule,
+  getSelectableFiscalQuarters,
   isRetiredKpiQuarterPlan,
+  resolveQuarterTargetNumber,
 } from "./logbook-entry-period";
 import { FormulaConfigurationCard } from "./FormulaConfigurationCard";
 import { RatioFormulaInputSection } from "./RatioFormulaInputSection";
 import { DirectValueInputSection } from "./DirectValueInputSection";
 import { KpiLiveImpactCard } from "./KpiLiveImpactCard";
-import { computeLiveKpiImpact } from "./live-kpi-impact";
+import {
+  computeLiveKpiImpact,
+  evaluateLogbookFormulaPreview,
+} from "./live-kpi-impact";
 import { normalizeMetricObservationValue } from "./metric-observation-value";
 
 import { useState, useEffect, useMemo } from "react";
@@ -268,13 +277,25 @@ export function LogbookEntryDialog({
   });
   const boundFormula = formulaData?.logbookFormulaForContext;
 
-  // Task 2.4: Resolve approved quarterly denominator for the selected KPI and entryDate
+  // Formula KPIs compute their components from MetricObservations / source KPIs,
+  // never from manual directBasisTarget ("42265/4").
   const resolvedQuarterDenominator = useMemo(() => {
+    if (isFormulaKpi) return null;
+
     // 1. If backend resolved basis is available from context, use it as authoritative
     const contextBasis =
       resultEntryContext?.resolvedBasisExact ||
       resultEntryContext?.approvedBasisExact;
     if (contextBasis != null && contextBasis !== "") {
+      if (contextBasis.includes("/")) {
+        const [numStr, denStr] = contextBasis.split("/");
+        const num = Number(numStr);
+        const den = Number(denStr);
+        if (Number.isFinite(num) && Number.isFinite(den) && den !== 0) {
+          const val = num / den;
+          return Number.isInteger(val) ? String(val) : String(val);
+        }
+      }
       const parsed = parseFloat(contextBasis);
       if (!isNaN(parsed)) {
         return parsed % 1 === 0 ? String(parsed) : contextBasis.replace(/\.?0+$/, "");
@@ -344,7 +365,7 @@ export function LogbookEntryDialog({
     }
 
     return null;
-  }, [resultEntryContext, selectedKpi, entryDate]);
+  }, [isFormulaKpi, resultEntryContext, selectedKpi, entryDate]);
 
   const formulaSources = getOrderedLogbookFormulaSources(boundFormula);
   const metricSources = formulaSources
@@ -360,7 +381,47 @@ export function LogbookEntryDialog({
         ) === index,
     );
 
+  const lockedFormulaDenominatorMetricId =
+    resultEntryContext?.lockedFormulaDenominatorMetricId ?? null;
+  const lockedFormulaDenominatorExact =
+    resultEntryContext?.lockedFormulaDenominatorExact ?? null;
+
+  const effectiveMetricObservationValues = useMemo(() => {
+    if (!lockedFormulaDenominatorMetricId || !lockedFormulaDenominatorExact) {
+      return metricObservationValues;
+    }
+    return {
+      ...metricObservationValues,
+      [lockedFormulaDenominatorMetricId]: lockedFormulaDenominatorExact,
+    };
+  }, [
+    metricObservationValues,
+    lockedFormulaDenominatorMetricId,
+    lockedFormulaDenominatorExact,
+  ]);
+
   // Sync resolved locked quarterly denominator to state variables and metric observations
+  useEffect(() => {
+    if (
+      lockedFormulaDenominatorMetricId &&
+      lockedFormulaDenominatorExact &&
+      String(editingEntry?.status || "").toUpperCase() !== "APPROVED"
+    ) {
+      setMetricObservationValues((prev) =>
+        prev[lockedFormulaDenominatorMetricId] === lockedFormulaDenominatorExact
+          ? prev
+          : {
+              ...prev,
+              [lockedFormulaDenominatorMetricId]: lockedFormulaDenominatorExact,
+            },
+      );
+    }
+  }, [
+    lockedFormulaDenominatorMetricId,
+    lockedFormulaDenominatorExact,
+    editingEntry?.status,
+  ]);
+
   useEffect(() => {
     if (selectedKpi?.calculationType === "RATIO_FORMULA" && resolvedQuarterDenominator) {
       setKpiActualDenominatorExact(resolvedQuarterDenominator);
@@ -369,7 +430,9 @@ export function LogbookEntryDialog({
       const denSources = metricSources.filter(
         (s) =>
           s.side === "DENOMINATOR" ||
-          (selectedKpi?.calculationType === "RATIO_FORMULA" && s.position === 2),
+          (!boundFormula?.expressionTerms?.length &&
+            selectedKpi?.calculationType === "RATIO_FORMULA" &&
+            s.position === 2),
       );
       if (denSources.length > 0) {
         setMetricObservationValues((prev) => {
@@ -401,12 +464,13 @@ export function LogbookEntryDialog({
     boundFormula?.multiplier,
   ]);
 
-  // Resolve active fiscal quarter number
+  // Resolve active fiscal quarter number (reflects entryDate immediately while context loads)
   const currentQuarterNumber = useMemo(() => {
-    if (resultEntryContext?.quarterNumber) return resultEntryContext.quarterNumber;
-    const m = entryDate.getMonth();
-    return m >= 6 ? Math.floor((m - 6) / 3) + 1 : Math.floor(m / 3) + 3;
-  }, [resultEntryContext?.quarterNumber, entryDate]);
+    if (!resultContextLoading && resultEntryContext?.quarterNumber) {
+      return resultEntryContext.quarterNumber;
+    }
+    return getFiscalQuarterNumber(entryDate);
+  }, [resultContextLoading, resultEntryContext?.quarterNumber, entryDate]);
 
   // Find quarter plan for active quarter
   const activeQuarterPlan = useMemo(() => {
@@ -414,6 +478,21 @@ export function LogbookEntryDialog({
       (q: any) => q.quarterNumber === currentQuarterNumber,
     );
   }, [selectedKpi, currentQuarterNumber]);
+
+  const quarterTargetSchedule = useMemo(
+    () => getQuarterTargetSchedule(selectedKpi as any),
+    [selectedKpi],
+  );
+
+  const quarterOptions = useMemo(
+    () =>
+      getSelectableFiscalQuarters(
+        entryDate,
+        new Date(),
+        selectedPeriod?.startDate,
+      ),
+    [entryDate, selectedPeriod?.startDate],
+  );
 
   // Only mark a 0-target quarter as retired when confirmed by the backend rebalancing ledger.
   const isRetiredKpi = useMemo(
@@ -426,70 +505,53 @@ export function LogbookEntryDialog({
     [selectedKpi, activeQuarterPlan, resultEntryContext],
   );
 
-  // Live Quarter Target
-  const liveQuarterTarget = useMemo(() => {
-    if (!selectedKpi) return 0;
-    if (activeQuarterPlan?.effectiveTarget != null) {
-      const val = Number(activeQuarterPlan.effectiveTarget);
-      if (!isNaN(val)) return val;
-    }
-    if (activeQuarterPlan?.directBasisTarget != null) {
-      const val = parseFloat(activeQuarterPlan.directBasisTarget);
-      if (!isNaN(val)) return val;
-    }
-    const timelineTarget = (selectedKpi as any)?.targets?.find((t: any) =>
-      t.timeline && (
-        t.timeline.toUpperCase().endsWith("-Q" + currentQuarterNumber) ||
-        t.timeline.toUpperCase().endsWith("Q" + currentQuarterNumber)
+  // Live Quarter Target (preserves explicit 0 quarter targets instead of falling back to annual)
+  const liveQuarterTarget = useMemo(
+    () =>
+      resolveQuarterTargetNumber(
+        selectedKpi as any,
+        activeQuarterPlan,
+        currentQuarterNumber,
+        kpiTargetValue,
       ),
-    );
-    if (timelineTarget?.target != null) {
-      const val = Number(timelineTarget.target);
-      if (!isNaN(val)) return val;
-    }
-    if (selectedKpi?.targetValue != null) {
-      return selectedKpi.unitType === "PERCENT" || selectedKpi.unitType === "RATIO"
-        ? Number(selectedKpi.targetValue)
-        : Number(selectedKpi.targetValue) / 4;
-    }
-    if (kpiTargetValue && !isNaN(parseFloat(kpiTargetValue))) {
-      return parseFloat(kpiTargetValue);
-    }
-    return 0;
-  }, [selectedKpi, activeQuarterPlan, currentQuarterNumber, kpiTargetValue]);
+    [selectedKpi, activeQuarterPlan, currentQuarterNumber, kpiTargetValue],
+  );
 
-  // Live calculation preview for formula ratio KPIs
+  const resolvedSectionTarget = useMemo(() => {
+    if (selectedKpi) return liveQuarterTarget;
+    if (kpiTargetValue.trim() !== "") {
+      const parsed = parseFloat(kpiTargetValue);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+    return undefined;
+  }, [selectedKpi, liveQuarterTarget, kpiTargetValue]);
+
+  // Keep kpiTargetValue synced when switching quarters/entryDate on a new entry
+  useEffect(() => {
+    if (!open || editingEntry || !selectedKpi) return;
+    setKpiTargetValue(String(liveQuarterTarget));
+  }, [open, editingEntry, selectedKpi, liveQuarterTarget]);
+
+  // Live calculation preview for formula KPIs (supports multi-term expressions like (Revenue - Cost) / Revenue)
   const formulaRatioPreview = useMemo(() => {
-    if (!boundFormula || selectedKpi?.calculationType !== "RATIO_FORMULA") {
+    if (!boundFormula || !isFormulaKpi) {
       return null;
     }
-    const numSource = metricSources.find(
-      (s) => s.side === "NUMERATOR" || s.position === 1,
-    );
-    const denSource = metricSources.find(
-      (s) => s.side === "DENOMINATOR" || s.position === 2,
-    );
-    if (!numSource || !denSource) return null;
+    const evaluated = evaluateLogbookFormulaPreview({
+      formula: boundFormula,
+      metricValues: effectiveMetricObservationValues,
+      resolvedQuarterDenominator,
+    });
+    if (!evaluated) return null;
 
-    const numVal = metricObservationValues[numSource.metricDefinitionId];
-    const denVal =
-      resolvedQuarterDenominator ||
-      metricObservationValues[denSource.metricDefinitionId];
-
-    const num = parseFloat(numVal || "0");
-    const den = parseFloat(denVal || "0");
-
-    if (isNaN(num) || isNaN(den) || den === 0 || !numVal) {
-      return null;
-    }
-
-    const multiplier = boundFormula.multiplier || 100;
-    const calculatedRate = (num / den) * multiplier;
-    const target =
-      (liveQuarterTarget && liveQuarterTarget > 0 ? liveQuarterTarget : null) ||
-      parseFloat(kpiTargetValue) ||
-      selectedKpi?.targetValue ||
-      100;
+    const calculatedRate = evaluated.entryRate;
+    const parsedTarget =
+      kpiTargetValue.trim() !== "" ? parseFloat(kpiTargetValue) : NaN;
+    const target = selectedKpi
+      ? liveQuarterTarget
+      : Number.isFinite(parsedTarget)
+        ? parsedTarget
+        : 100;
     const achievementPercent =
       target > 0 ? (calculatedRate / target) * 100 : null;
 
@@ -500,9 +562,7 @@ export function LogbookEntryDialog({
     }
 
     return {
-      numStr: numVal,
-      denStr: denVal,
-      multiplier,
+      multiplier: evaluated.multiplier,
       calculatedRate,
       target,
       achievementPercent,
@@ -510,9 +570,9 @@ export function LogbookEntryDialog({
     };
   }, [
     boundFormula,
+    isFormulaKpi,
     selectedKpi,
-    formulaSources,
-    metricObservationValues,
+    effectiveMetricObservationValues,
     resolvedQuarterDenominator,
     liveQuarterTarget,
     kpiTargetValue,
@@ -628,6 +688,22 @@ export function LogbookEntryDialog({
     kpiAchievedValue,
   ]);
 
+  const formulaCombinedQuarterPreview = useMemo(() => {
+    if (!boundFormula || !isFormulaKpi) return null;
+    return evaluateLogbookFormulaPreview({
+      formula: boundFormula,
+      metricValues: effectiveMetricObservationValues,
+      resolvedQuarterDenominator,
+      approvedQuarterEntries,
+    });
+  }, [
+    boundFormula,
+    isFormulaKpi,
+    effectiveMetricObservationValues,
+    resolvedQuarterDenominator,
+    approvedQuarterEntries,
+  ]);
+
   const liveImpact = useMemo(() => {
     const parsedNumerator =
       kpiActualNumeratorExact.trim() !== ""
@@ -650,6 +726,8 @@ export function LogbookEntryDialog({
       isFormulaKpi,
       resolvedBasis: Number.isFinite(parsedBasis) ? parsedBasis : null,
       isRateInputMode: kpiResultInputMode === "RATE_AND_BASIS",
+      projectedDirectOverride:
+        formulaCombinedQuarterPreview?.combinedQuarterRate ?? null,
     });
   }, [
     selectedKpi,
@@ -664,6 +742,7 @@ export function LogbookEntryDialog({
     isBasisDrivenKpi,
     isFormulaKpi,
     kpiResultInputMode,
+    formulaCombinedQuarterPreview,
   ]);
 
   const [dateOpen, setDateOpen] = useState(false);
@@ -778,25 +857,12 @@ export function LogbookEntryDialog({
       const qPlan = (selectedKpi as any)?.quarterPlans?.find(
         (q: any) => q.quarterNumber === currentQuarterNumber,
       );
-      const timelineTarget = (selectedKpi as any)?.targets?.find((t: any) =>
-        t.timeline && (
-          t.timeline.toUpperCase().endsWith("-Q" + currentQuarterNumber) ||
-          t.timeline.toUpperCase().endsWith("Q" + currentQuarterNumber)
-        ),
+      const qTarget = resolveQuarterTargetNumber(
+        selectedKpi as any,
+        qPlan,
+        currentQuarterNumber,
       );
-      const qTarget =
-        qPlan?.effectiveTarget != null
-          ? String(qPlan.effectiveTarget)
-          : qPlan?.directBasisTarget != null
-            ? String(qPlan.directBasisTarget)
-            : timelineTarget?.target != null
-              ? String(timelineTarget.target)
-              : selectedKpi.targetValue != null
-                ? selectedKpi.unitType === "PERCENT" || selectedKpi.unitType === "RATIO"
-                  ? String(selectedKpi.targetValue)
-                  : String(Number(selectedKpi.targetValue) / 4)
-                : "";
-      setKpiTargetValue(qTarget);
+      setKpiTargetValue(String(qTarget));
     } else if (!nextKpiId) {
       setKpiTargetValue("");
       setKpiAchievedValue("");
@@ -831,9 +897,13 @@ export function LogbookEntryDialog({
       !isFormulaKpi && !isBasisDrivenKpi && kpiAchievedValue
         ? Number(kpiAchievedValue)
         : null;
-    const target =
-      (liveQuarterTarget && liveQuarterTarget > 0 ? liveQuarterTarget : null) ||
-      (kpiTargetValue ? Number(kpiTargetValue) : null);
+    const parsedTargetInput =
+      kpiTargetValue.trim() !== "" ? Number(kpiTargetValue) : null;
+    const target = selectedKpi
+      ? liveQuarterTarget
+      : parsedTargetInput !== null && Number.isFinite(parsedTargetInput)
+        ? parsedTargetInput
+        : null;
     const basisAvailable =
       actualBasisSource === "ENTER_ACTUAL_BASIS"
         ? Number(kpiActualBasisExact) > 0
@@ -873,7 +943,7 @@ export function LogbookEntryDialog({
       }
       const invalidSource = metricSources.find((source) => {
         const value =
-          metricObservationValues[source.metricDefinitionId] ?? "";
+          effectiveMetricObservationValues[source.metricDefinitionId] ?? "";
         return normalizeMetricObservationValue(value) === null;
       });
       if (invalidSource) {
@@ -913,7 +983,8 @@ export function LogbookEntryDialog({
               const val =
                 isDenominator && resolvedQuarterDenominator
                   ? resolvedQuarterDenominator
-                  : (metricObservationValues[source.metricDefinitionId] ?? "");
+                  : (effectiveMetricObservationValues[source.metricDefinitionId] ??
+                    "");
               return {
                 metricDefinitionId: source.metricDefinitionId,
                 value: normalizeMetricObservationValue(val)!,
@@ -1046,9 +1117,22 @@ export function LogbookEntryDialog({
             )}
             {/* Entry Date & Time */}
             <div className="space-y-2">
-              <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                Entry Date & Time <span className="text-red-500">*</span>
-              </Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Entry Date & Time <span className="text-red-500">*</span>
+                </Label>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                  <span>Q{currentQuarterNumber}</span>
+                  <span className="text-indigo-400 dark:text-indigo-500">·</span>
+                  <span>
+                    {getFiscalQuarterRangeLabel(
+                      (currentQuarterNumber >= 1 && currentQuarterNumber <= 4
+                        ? currentQuarterNumber
+                        : 1) as FiscalQuarterNumber,
+                    )}
+                  </span>
+                </span>
+              </div>
               <div className="flex gap-2">
                 {/* modal: inside a modal Dialog the portalled popover otherwise inherits pointer-events:none, so mouse clicks fall through to the form beneath (keyboard still works). */}
                 <Popover modal open={isRejectedEntry ? false : dateOpen} onOpenChange={(o) => !isRejectedEntry && setDateOpen(o)}>
@@ -1116,6 +1200,48 @@ export function LogbookEntryDialog({
                     />
                   </PopoverContent>
                 </Popover>
+              </div>
+              {/* 1-click Fiscal Quarter Switcher */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] font-medium text-muted-foreground mr-1">
+                  Quarter:
+                </span>
+                {quarterOptions.map((q) => (
+                  <button
+                    key={q.quarterNumber}
+                    type="button"
+                    disabled={isRejectedEntry || !q.isSelectable}
+                    onClick={() => {
+                      setEntryDate(q.targetDate);
+                      setDateOpen(false);
+                    }}
+                    title={
+                      q.isSelectable
+                        ? `Switch entry date to ${q.label} (${q.rangeLabel})`
+                        : `${q.label} (${q.rangeLabel}) has not started yet`
+                    }
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition-colors",
+                      q.quarterNumber === currentQuarterNumber
+                        ? "border-indigo-600 bg-indigo-600 text-white shadow-xs dark:border-indigo-500 dark:bg-indigo-500"
+                        : q.isSelectable && !isRejectedEntry
+                          ? "border-gray-200 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+                          : "cursor-not-allowed border-gray-200 bg-gray-50 text-gray-400 opacity-60 dark:border-gray-800 dark:bg-gray-900/40 dark:text-gray-600",
+                    )}
+                  >
+                    <span>{q.label}</span>
+                    <span
+                      className={cn(
+                        "text-[10px]",
+                        q.quarterNumber === currentQuarterNumber
+                          ? "text-indigo-100"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {q.rangeLabel}
+                    </span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1231,6 +1357,7 @@ export function LogbookEntryDialog({
                   quarterNumber={currentQuarterNumber}
                   quarterTarget={liveQuarterTarget}
                   annualTarget={liveAnnualTarget}
+                  quarterTargets={quarterTargetSchedule}
                   impact={liveImpact}
                   unitType={selectedKpi.unitType}
                   measurementUnit={selectedKpi.measurementUnit}
@@ -1267,10 +1394,22 @@ export function LogbookEntryDialog({
                       {formulaSources.map((source) => {
                         const isDenominator =
                           source.side === "DENOMINATOR" ||
-                          (selectedKpi?.calculationType === "RATIO_FORMULA" &&
+                          (!boundFormula?.expressionTerms?.length &&
+                            selectedKpi?.calculationType === "RATIO_FORMULA" &&
                             source.position === 2);
+                        const isLockedMetricFormulaDenominator = Boolean(
+                          source.sourceType === "METRIC" &&
+                            lockedFormulaDenominatorMetricId &&
+                            lockedFormulaDenominatorExact &&
+                            source.metricDefinitionId ===
+                              lockedFormulaDenominatorMetricId,
+                        );
                         const isLockedDenominator =
-                          Boolean(isDenominator && resolvedQuarterDenominator);
+                          Boolean(isDenominator && resolvedQuarterDenominator) ||
+                          isLockedMetricFormulaDenominator;
+                        const lockedDisplayValue = isLockedMetricFormulaDenominator
+                          ? lockedFormulaDenominatorExact ?? ""
+                          : resolvedQuarterDenominator ?? "";
 
                         return (
                           <div
@@ -1316,8 +1455,8 @@ export function LogbookEntryDialog({
                                   autoComplete="off"
                                   value={
                                     isLockedDenominator
-                                      ? resolvedQuarterDenominator
-                                      : (metricObservationValues[
+                                      ? lockedDisplayValue
+                                      : (effectiveMetricObservationValues[
                                           source.metricDefinitionId
                                         ] || "")
                                   }
@@ -1332,7 +1471,7 @@ export function LogbookEntryDialog({
                                   currency={
                                     source.metricDefinition?.unitType === "CURRENCY"
                                   }
-                                  placeholder={isLockedDenominator ? resolvedQuarterDenominator : "Exact decimal value"}
+                                  placeholder={isLockedDenominator ? lockedDisplayValue : "Exact decimal value"}
                                   className={cn(
                                     "h-10 font-mono text-sm",
                                     isLockedDenominator
@@ -1344,10 +1483,15 @@ export function LogbookEntryDialog({
                                   <div className="space-y-1">
                                     <div className="flex items-center gap-1.5 rounded bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 border border-blue-200">
                                       <span className="inline-block h-2 w-2 rounded-full bg-blue-600" />
-                                      Locked: Approved quarterly quota locked: {resolvedQuarterDenominator} {selectedKpi?.basisUnitType || selectedKpi?.denominatorLabel || "deliverables"}.
+                                      Locked:{" "}
+                                      {isLockedMetricFormulaDenominator
+                                        ? `Cascaded quarterly denominator locked: ${lockedDisplayValue} (${logbookFormulaSourceName(source)}).`
+                                        : `Approved quarterly quota locked: ${lockedDisplayValue} ${selectedKpi?.basisUnitType || selectedKpi?.denominatorLabel || "deliverables"}.`}
                                     </div>
                                     <p className="text-[11px] text-gray-500">
-                                      Users can no longer enter arbitrary denominator numbers that skew quarterly rates.
+                                      {isLockedMetricFormulaDenominator
+                                        ? "Uses the cascaded quarterly denominator from this KPI's formula plan and sums across entries."
+                                        : "Users can no longer enter arbitrary denominator numbers that skew quarterly rates."}
                                     </p>
                                   </div>
                                 ) : (
@@ -1373,7 +1517,6 @@ export function LogbookEntryDialog({
                           </div>
                         );
                       })}
-
                     </div>
                   ) : (
                     <p className="text-sm text-red-600">
@@ -1446,7 +1589,7 @@ export function LogbookEntryDialog({
                       }}
                       multiplier={boundFormula?.multiplier}
                       unitType={selectedKpi?.unitType || undefined}
-                      targetValue={liveQuarterTarget || parseFloat(kpiTargetValue) || selectedKpi?.targetValue || undefined}
+                      targetValue={resolvedSectionTarget}
                       readOnlyDenominator={Boolean(resolvedQuarterDenominator)}
                       approvedQuotaMessage={
                         resolvedQuarterDenominator
@@ -1464,7 +1607,9 @@ export function LogbookEntryDialog({
                     <DirectValueInputSection
                       value={kpiAchievedValue}
                       onChange={setKpiAchievedValue}
-                      targetValue={liveQuarterTarget || parseFloat(kpiTargetValue) || selectedKpi?.targetValue || undefined}
+                      targetValue={resolvedSectionTarget}
+                      quarterNumber={currentQuarterNumber}
+                      annualTargetValue={liveAnnualTarget}
                       unitType={selectedKpi?.unitType || undefined}
                       measurementUnit={selectedKpi?.measurementUnit || undefined}
                       label="Achievement Value"

@@ -175,6 +175,8 @@ export const GET_KPI_RESULT_ENTRY_CONTEXT = gql`
       basisAvailable
       message
       isRetiredForQuarter
+      lockedFormulaDenominatorMetricId
+      lockedFormulaDenominatorExact
     }
   }
 `;

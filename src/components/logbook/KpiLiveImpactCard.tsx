@@ -19,6 +19,7 @@ interface KpiLiveImpactCardProps {
   quarterNumber: number;
   quarterTarget: number;
   annualTarget: number;
+  quarterTargets?: Array<{ quarterNumber: number; target: number }>;
   impact?: LiveKpiImpactSummary;
   deliveredPriorQuarter?: number;
   deliveredPriorAnnual?: number;
@@ -33,6 +34,7 @@ export function KpiLiveImpactCard({
   quarterNumber,
   quarterTarget,
   annualTarget,
+  quarterTargets,
   impact,
   deliveredPriorQuarter = 0,
   deliveredPriorAnnual = 0,
@@ -137,13 +139,32 @@ export function KpiLiveImpactCard({
 
         {/* Zero quarter target notification */}
         {isZeroQuarterTarget ? (
-          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-100/70 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
-            <Info className="h-4 w-4 shrink-0 text-slate-500" />
-            <span>
-              <strong>No planned target this quarter (0 target).</strong> Any
-              activity entered will count towards annual aggregation and
-              non-quota operational records.
-            </span>
+          <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-100/70 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+            <Info className="h-4 w-4 shrink-0 text-slate-500 mt-0.5" />
+            <div className="space-y-1">
+              <span>
+                <strong>No planned target this quarter (0 target).</strong> Any
+                activity entered will count towards annual aggregation and
+                non-quota operational records.
+              </span>
+              {quarterTargets && quarterTargets.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  <span>Planned quotas:</span>
+                  {quarterTargets.map((qt) => (
+                    <span
+                      key={qt.quarterNumber}
+                      className={`rounded px-1.5 py-0.5 ${
+                        qt.quarterNumber === quarterNumber
+                          ? "bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-100"
+                          : "bg-white/80 text-slate-700 dark:bg-slate-900/60 dark:text-slate-300"
+                      }`}
+                    >
+                      Q{qt.quarterNumber}: {formatVal(qt.target)}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           /* Quarterly Live Impact Section */
@@ -175,7 +196,7 @@ export function KpiLiveImpactCard({
             {/* Progress bar */}
             <div className="space-y-1">
               <Progress
-                value={Math.min(quarterAchievementPct, 100)}
+                value={Math.max(0, Math.min(quarterAchievementPct, 100))}
                 className="h-2.5 bg-slate-200 dark:bg-slate-800"
               />
               <div className="flex justify-between items-center text-[11px] text-slate-500 dark:text-slate-400">
@@ -234,7 +255,7 @@ export function KpiLiveImpactCard({
 
             <div className="space-y-1">
               <Progress
-                value={Math.min(annualAchievementPct, 100)}
+                value={Math.max(0, Math.min(annualAchievementPct, 100))}
                 className="h-1.5 bg-slate-200 dark:bg-slate-800"
               />
               <div className="flex justify-between items-center text-[11px] text-slate-500 dark:text-slate-400">
@@ -252,6 +273,26 @@ export function KpiLiveImpactCard({
                   </strong>
                 </span>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Warning: Negative Result */}
+        {hasEnteredValue && !isZeroQuarterTarget && newDeliveredQuarter < 0 && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200 animate-in fade-in">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-semibold text-red-800 dark:text-red-300">
+                Negative KPI Result ({quarterAchievementPct.toFixed(1)}% Achievement)
+              </p>
+              <p className="text-[11px] leading-relaxed text-red-700 dark:text-red-400">
+                Your entered values produce a negative Q{quarterNumber} actual of{" "}
+                <strong>
+                  {formatVal(newDeliveredQuarter)}
+                  {displayUnit}
+                </strong>
+                . Double-check your inputs before submitting (for example, if deducted cost exceeds revenue).
+              </p>
             </div>
           </div>
         )}
