@@ -155,6 +155,80 @@ describe("KPI edit form unit change", () => {
     ]);
     expect(client.cache.evict).toHaveBeenCalled();
   });
+
+  it("allows updating annualTarget and quarterly sum on a standalone KPI even when assignedTargetValue mirrors the old target", async () => {
+    updateKpi.mockResolvedValue({ kpiMode: "DIRECT", cascadedChildCount: 0 });
+    kpiRef.current = {
+      ...numberKpi(),
+      kpiMode: "DIRECT",
+      parent: null,
+      assignedTargetValue: 4,
+      targetValue: 4,
+      objective: {
+        type: "PERSONNEL",
+        strategicPeriod: { startDate: "2026-01-01", endDate: "2026-12-31" },
+      },
+      targets: [
+        { timeline: "2026-Q1", target: 0 },
+        { timeline: "2026-Q2", target: 0 },
+        { timeline: "2026-Q3", target: 2 },
+        { timeline: "2026-Q4", target: 2 },
+      ],
+    };
+
+    const { result } = renderHook(() => useUpdateKPIState({ kpiId: "kpi-1" }));
+    const key = result.current.strategicTimeline;
+
+    act(() => {
+      result.current.handleAnnualTargetChange("6");
+      result.current.setYearlyQuarters((prev) => ({
+        ...prev,
+        [key]: { ...prev[key], q1: "0", q2: "0", q3: "3", q4: "3" },
+      }));
+    });
+
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    const input = updateKpi.mock.calls[0][0].input;
+    expect(input.targetValue).toBe(6);
+    expect(input.targets.map((t: { target: number }) => t.target)).toEqual([
+      0, 0, 3, 3,
+    ]);
+  });
+
+  it("still enforces assignedTargetValue on cascaded KPIs with a parent", async () => {
+    kpiRef.current = {
+      ...numberKpi(),
+      kpiMode: "DIRECT",
+      parent: { kpiId: "parent-1" },
+      assignedTargetValue: 4,
+      targetValue: 4,
+      targets: [
+        { timeline: "2026-Q1", target: 0 },
+        { timeline: "2026-Q2", target: 0 },
+        { timeline: "2026-Q3", target: 2 },
+        { timeline: "2026-Q4", target: 2 },
+      ],
+    };
+
+    const { result } = renderHook(() => useUpdateKPIState({ kpiId: "kpi-1" }));
+    const key = result.current.strategicTimeline;
+
+    act(() => {
+      result.current.handleAnnualTargetChange("6");
+      result.current.setYearlyQuarters((prev) => ({
+        ...prev,
+        [key]: { ...prev[key], q1: "0", q2: "0", q3: "3", q4: "3" },
+      }));
+    });
+
+    await expect(result.current.handleSubmit()).rejects.toThrow(
+      /Quarterly sum \(6\.00\) must match the annual target \(4\)/,
+    );
+    expect(updateKpi).not.toHaveBeenCalled();
+  });
 });
 
 describe("validateTargetsForUnit", () => {

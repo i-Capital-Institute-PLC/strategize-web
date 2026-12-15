@@ -950,10 +950,21 @@ export function useUpdateKPIState({
           "At least one applicable quarter must have a target value greater than zero",
         );
       }
+      const hasParent = !isSupport && Boolean(kpi.parent?.kpiId);
+      const isFormulaKpi =
+        kpi.calculationType === "RATIO_FORMULA" ||
+        kpi.calculationType === "SCALAR_FORMULA" ||
+        kpi.calculationType === "WEIGHTED_INDEX";
+      const useLockedAssignedTarget =
+        hasParent && !isFormulaKpi && !unitChanged;
       const annualValueBase =
-        !isSupport && kpi.assignedTargetValue != null && kpi.assignedTargetValue >= 0
+        useLockedAssignedTarget &&
+        kpi.assignedTargetValue != null &&
+        kpi.assignedTargetValue >= 0
           ? kpi.assignedTargetValue
-          : !isSupport && assignedAnnualTarget && assignedAnnualTarget > 0
+          : useLockedAssignedTarget &&
+              assignedAnnualTarget &&
+              assignedAnnualTarget > 0
             ? assignedAnnualTarget
             : Number(annualTarget);
       const total = applicableEntries.reduce(
@@ -976,10 +987,6 @@ export function useUpdateKPIState({
       // is whatever the newly entered quarters add up to.
       const annualValue =
         unitChanged && plannedAnnual !== null ? plannedAnnual : annualValueBase;
-      const isFormulaKpi =
-        kpi.calculationType === "RATIO_FORMULA" ||
-        kpi.calculationType === "SCALAR_FORMULA" ||
-        kpi.calculationType === "WEIGHTED_INDEX";
       if (
         !Number.isFinite(annualValue) ||
         annualValue <= 0 ||
@@ -1038,6 +1045,7 @@ export function useUpdateKPIState({
       // assignedTargetValue as the targetValue. The backend's assignedTargetValue resolver
       // falls through to kpi.targetValue for DIVISION/DEPARTMENT/PERSONNEL KPIs, so overwriting
       // it with a quarterly value (e.g., 24) would corrupt the assigned target (e.g., 96).
+      const hasParent = !isSupport && Boolean(kpi.parent?.kpiId);
       let calculatedTargetValue: number;
       if (isCorporate || isSupport) {
         calculatedTargetValue = parseFloat(annualTarget) || 0;
@@ -1050,15 +1058,23 @@ export function useUpdateKPIState({
         // its own result and reconciles it from exact source components.
         calculatedTargetValue = Number(annualTarget);
       } else if (
+        hasParent &&
         !unitChanged &&
         kpi.assignedTargetValue != null &&
         kpi.assignedTargetValue >= 0
       ) {
-        // Preserve the original assigned target value — quarterly breakdown is in the targets array
+        // Preserve the original assigned target value for cascaded child KPIs
         calculatedTargetValue = kpi.assignedTargetValue;
-      } else if (assignedAnnualTarget && assignedAnnualTarget > 0) {
+      } else if (
+        hasParent &&
+        !unitChanged &&
+        assignedAnnualTarget &&
+        assignedAnnualTarget > 0
+      ) {
         // Preserve any resolved assigned target from parent/cascading
         calculatedTargetValue = assignedAnnualTarget;
+      } else if (Number.isFinite(Number(annualTarget)) && Number(annualTarget) > 0) {
+        calculatedTargetValue = Number(annualTarget);
       } else {
         const applicableTargets = targets.filter((target) => target.isApplicable !== false);
         const total = applicableTargets.reduce((sum, target) => sum + target.target, 0);
