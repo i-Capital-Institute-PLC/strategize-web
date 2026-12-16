@@ -12,6 +12,7 @@ import {
   ChevronUpIcon,
   CalendarIcon,
   AlertTriangleIcon,
+  Loader2,
   SendIcon,
 } from "lucide-react";
 import { useMutation } from "@apollo/client";
@@ -454,7 +455,12 @@ export function CheckInTableCard({
                       : "Submit this revised or midweek draft for planning approval"
                   }
                 >
-                  <SendIcon className="w-4 h-4" /> Submit for approval
+                  {submittingTaskForApproval ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <SendIcon className="w-4 h-4" />
+                  )}{" "}
+                  {submittingTaskForApproval ? "Submitting..." : "Submit for approval"}
                 </Button>
               )}
               <Button

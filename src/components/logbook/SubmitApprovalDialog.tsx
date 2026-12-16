@@ -23,6 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import {
   AlertCircle,
+  Loader2,
   XIcon,
   PlusIcon,
   TrashIcon,
@@ -996,7 +997,7 @@ export function SubmitApprovalDialog({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-gray-200 dark:border-gray-700">
+        <div className="flex flex-col-reverse gap-2 border-t border-gray-200 px-6 py-4 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-end sm:gap-3">
           <Button
             variant="outline"
             onClick={() => onOpenChange(false)}
@@ -1023,6 +1024,7 @@ export function SubmitApprovalDialog({
             }
             className="bg-[#3838EC] hover:bg-[#2d2dbd] text-white px-8"
           >
+            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {isSubmitting ? "Uploading evidence and submitting..." : "Submit"}
           </Button>
         </div>

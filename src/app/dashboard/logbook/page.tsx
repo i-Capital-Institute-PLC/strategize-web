@@ -12,10 +12,18 @@ import { GET_ME } from "@/lib/graphql/queries/auth";
 import { GET_MY_TRANSFER_HISTORY } from "@/lib/graphql/queries/target-rebalancing";
 import { LogbookTable } from "@/components/logbook/LogbookTable";
 import { getLogbookEntryPermissions } from "@/components/logbook/logbookPermissions";
+import { filterPersonalLogbookEntries } from "@/components/logbook/logbook-submission-readiness";
 import { LogbookEntryDialog } from "@/components/logbook/LogbookEntryDialog";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import SyncButton from "@/components/shared/SyncButton";
-import { PlusIcon, SearchIcon, FilterIcon } from "lucide-react";
+import { PlusIcon, SearchIcon, FilterXIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { FrontendLogbookItem } from "@/types/logbook";
@@ -93,6 +101,7 @@ export default function LogbookPage() {
 
 function PersonalLogbookPage() {
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [isAddEntryOpen, setIsAddEntryOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<FrontendLogbookItem | null>(
@@ -124,23 +133,33 @@ function PersonalLogbookPage() {
   });
 
   // Map entries to frontend format
-  const entries = useMemo(() => {
+  const entries = useMemo<FrontendLogbookItem[]>(() => {
     if (!data?.logbookEntries?.items) return [];
     return data.logbookEntries.items.map(mapEntryToFrontend);
   }, [data]);
 
-  // Filter data based on search
-  const filteredData = useMemo(() => {
-    if (!searchQuery) return entries;
+  // Filter data based on search and status
+  const filteredData = useMemo(
+    () => filterPersonalLogbookEntries(entries, searchQuery, statusFilter),
+    [entries, searchQuery, statusFilter],
+  );
+  const hasActiveFilters = searchQuery.trim() !== "" || statusFilter !== "ALL";
 
-    const query = searchQuery.toLowerCase();
-    return entries.filter(
-      (item: any) =>
-        item.activity.toLowerCase().includes(query) ||
-        item.description?.toLowerCase().includes(query) ||
-        item.outcome?.toLowerCase().includes(query),
-    );
-  }, [entries, searchQuery]);
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
+
+  const handleStatusFilterChange = (value: string) => {
+    setStatusFilter(value);
+    setCurrentPage(1);
+  };
+
+  const handleClearFilters = () => {
+    setSearchQuery("");
+    setStatusFilter("ALL");
+    setCurrentPage(1);
+  };
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -218,7 +237,7 @@ function PersonalLogbookPage() {
       )}
 
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
             Logbook
@@ -227,7 +246,7 @@ function PersonalLogbookPage() {
             Track your fulfilled tasks and achievements
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <SyncButton onSync={handleSyncLogbook} label="Sync" />
           <Button
             type="button"
@@ -344,20 +363,46 @@ function PersonalLogbookPage() {
                 {filteredData.length === 1 ? "entry" : "entries"} found
               </div>
 
-              <div className="flex items-center gap-3">
-                <div className="relative flex-1 md:w-64">
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                <div className="relative w-full sm:w-64">
                   <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                   <Input
-                    placeholder="Search activities..."
+                    placeholder="Search activities or KPIs..."
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => handleSearchChange(e.target.value)}
                     className="pl-10 h-9"
                   />
                 </div>
-                <Button variant="outline" size="sm" className="gap-2">
-                  <FilterIcon className="w-4 h-4" />
-                  Filter
-                </Button>
+                <Select
+                  value={statusFilter}
+                  onValueChange={handleStatusFilterChange}
+                >
+                  <SelectTrigger
+                    aria-label="Filter logbook entries by status"
+                    className="h-9 w-full sm:w-[175px]"
+                  >
+                    <SelectValue placeholder="All Statuses" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Statuses</SelectItem>
+                    <SelectItem value="DRAFT">Draft</SelectItem>
+                    <SelectItem value="SUBMITTED">Pending Approval</SelectItem>
+                    <SelectItem value="APPROVED">Approved</SelectItem>
+                    <SelectItem value="REJECTED">Rejected</SelectItem>
+                  </SelectContent>
+                </Select>
+                {hasActiveFilters && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleClearFilters}
+                    className="h-9 gap-1.5 text-xs text-muted-foreground"
+                  >
+                    <FilterXIcon className="w-4 h-4" />
+                    Clear
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -376,12 +421,12 @@ function PersonalLogbookPage() {
           {/* Pagination */}
           {totalPages > 1 && (
             <div className="bg-white dark:bg-gray-800 rounded-b-lg border border-t-0 border-gray-200 dark:border-gray-700 px-4 py-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="text-sm text-gray-500">
                   Showing Page {currentPage} of {totalPages}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"

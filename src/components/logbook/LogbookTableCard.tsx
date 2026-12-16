@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   ChevronDownIcon,
@@ -15,6 +16,10 @@ import type { FrontendLogbookItem } from "@/types/logbook";
 import { AttachmentList } from "@/components/files/AttachmentTrigger";
 import { useAuthStore } from "@/stores";
 import { getLogbookEntryPermissions } from "./logbookPermissions";
+import {
+  getLogbookKpiResultSummary,
+  getLogbookStatusBadgeMeta,
+} from "./logbook-submission-readiness";
 
 interface LogbookTableCardProps {
   item: FrontendLogbookItem;
@@ -52,6 +57,11 @@ export function LogbookTableCard({
     canEdit,
     canSelect,
   } = getLogbookEntryPermissions(item, { isOffboarded, latestTransferAt });
+  const statusBadge = getLogbookStatusBadgeMeta(
+    normalizedStatus,
+    evidencePending,
+  );
+  const kpiResultSummary = getLogbookKpiResultSummary(item);
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
@@ -81,13 +91,19 @@ export function LogbookTableCard({
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                <span className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                  {evidencePending
-                    ? "Evidence Review Pending"
-                    : normalizedStatus === "SUBMITTED"
-                    ? "Pending Approval"
-                    : normalizedStatus}
-                </span>
+                <Badge className={statusBadge.className}>{statusBadge.label}</Badge>
+                {kpiResultSummary.hasLinkedKpi && (
+                  <Badge
+                    variant="outline"
+                    className={
+                      kpiResultSummary.hasResult
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                        : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200"
+                    }
+                  >
+                    {kpiResultSummary.label}
+                  </Badge>
+                )}
                 {isHistoricalReadOnly && (
                   <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
                     Previous Dept · Read-only
@@ -106,6 +122,7 @@ export function LogbookTableCard({
             variant="ghost"
             size="icon"
             onClick={() => setIsExpanded(!isExpanded)}
+            aria-label={isExpanded ? "Collapse details" : "Expand details"}
             className="ml-2 h-9 w-9 min-h-9 min-w-9 shrink-0 touch-manipulation"
           >
             {isExpanded ? (

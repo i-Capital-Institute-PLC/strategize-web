@@ -17,6 +17,10 @@ import { calculateKpiResultPreview } from "@/utils/basisCalculation";
 import { AttachmentList } from "@/components/files/AttachmentTrigger";
 import { useAuthStore } from "@/stores";
 import { getLogbookEntryPermissions } from "./logbookPermissions";
+import {
+  getLogbookKpiResultSummary,
+  getLogbookStatusBadgeMeta,
+} from "./logbook-submission-readiness";
 
 interface LogbookTableRowProps {
   item: FrontendLogbookItem;
@@ -73,26 +77,11 @@ export function LogbookTableRow({
       })
     : null;
 
-  const getStatusBadge = () => {
-    if (evidencePending) {
-      return (
-        <Badge className="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-          Evidence Review Pending
-        </Badge>
-      );
-    }
-    const status = normalizedStatus;
-    const classes: Record<string, string> = {
-      DRAFT: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
-      SUBMITTED:
-        "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300",
-      APPROVED:
-        "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300",
-      REJECTED: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300",
-    };
-    const label = status === "SUBMITTED" ? "Pending Approval" : status;
-    return <Badge className={classes[status] || classes.DRAFT}>{label}</Badge>;
-  };
+  const statusBadge = getLogbookStatusBadgeMeta(
+    normalizedStatus,
+    evidencePending,
+  );
+  const kpiResultSummary = getLogbookKpiResultSummary(item);
 
   return (
     <>
@@ -134,7 +123,19 @@ export function LogbookTableRow({
               </div>
             )}
             <div className="flex flex-wrap items-center gap-1.5">
-              {getStatusBadge()}
+              <Badge className={statusBadge.className}>{statusBadge.label}</Badge>
+              {kpiResultSummary.hasLinkedKpi && (
+                <Badge
+                  variant="outline"
+                  className={
+                    kpiResultSummary.hasResult
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                      : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200"
+                  }
+                >
+                  {kpiResultSummary.label}
+                </Badge>
+              )}
               {isHistoricalReadOnly && (
                 <Badge
                   variant="outline"
@@ -209,6 +210,7 @@ export function LogbookTableRow({
               onClick={() => setIsExpanded(!isExpanded)}
               className="h-9 w-9 min-h-9 min-w-9 touch-manipulation text-gray-600 hover:text-gray-700"
               title={isExpanded ? "Collapse" : "Expand"}
+              aria-label={isExpanded ? "Collapse details" : "Expand details"}
             >
               {isExpanded ? (
                 <ChevronUpIcon className="w-4 h-4" />
@@ -300,20 +302,20 @@ export function LogbookTableRow({
                   </p>
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-4 pt-2 border-t border-gray-200 dark:border-gray-700">
+              <div className="grid grid-cols-1 gap-3 border-t border-gray-200 pt-2 dark:border-gray-700 sm:grid-cols-2 sm:gap-4">
                 <div>
                   <span className="font-medium text-gray-700 dark:text-gray-300">
-                    Created:
+                    Created:{" "}
                   </span>
-                  <span className="ml-2 text-gray-600 dark:text-gray-400">
+                  <span className="text-gray-600 dark:text-gray-400">
                     {format(new Date(item.createdAt), "MMM d, yyyy h:mm a")}
                   </span>
                 </div>
                 <div>
                   <span className="font-medium text-gray-700 dark:text-gray-300">
-                    Last Updated:
+                    Last Updated:{" "}
                   </span>
-                  <span className="ml-2 text-gray-600 dark:text-gray-400">
+                  <span className="text-gray-600 dark:text-gray-400">
                     {format(new Date(item.updatedAt), "MMM d, yyyy h:mm a")}
                   </span>
                 </div>

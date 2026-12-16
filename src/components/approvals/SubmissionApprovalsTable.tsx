@@ -10,7 +10,7 @@ import { useSubmissionApprovalMutations } from "@/hooks/submissions/useSubmissio
 import { useAuthStore } from "@/stores";
 import { useObjectives } from "@/hooks/objectives/useObjectives";
 import { toast } from "sonner";
-import { CheckCircle, XCircle } from "lucide-react";
+import { CheckCircle, Loader2, XCircle } from "lucide-react";
 import type {
   GroupedSubmission,
   SubmissionListMode,
@@ -577,27 +577,29 @@ export default function SubmissionApprovalsTable({
           </Select>
 
           {/* Clear Filters */}
-          <Button
-            onClick={handleClearFilters}
-            variant="outline"
-            size="sm"
-            className="flex items-center gap-2"
-          >
-            <svg
-              className="h-4 w-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+          {(searchTerm.trim() !== "" || statusFilter !== "all") && (
+            <Button
+              onClick={handleClearFilters}
+              variant="outline"
+              size="sm"
+              className="flex items-center gap-2"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-            Clear Filters
-          </Button>
+              <svg
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M6 18L18 6M6 6l12 12"
+                />
+              </svg>
+              Clear Filters
+            </Button>
+          )}
         </div>
 
         {/* Selected Count */}
@@ -609,7 +611,7 @@ export default function SubmissionApprovalsTable({
       </div>
 
       {/* Summary and Actions */}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-sm text-gray-600">
             Showing{" "}
@@ -620,7 +622,7 @@ export default function SubmissionApprovalsTable({
             of {meta?.totalItems || 0} objective submissions
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {!readOnly && selected.length > 0 && (
             <>
               <Button
@@ -628,7 +630,11 @@ export default function SubmissionApprovalsTable({
                 disabled={mutationLoading}
                 className="bg-green-600 hover:bg-green-700 text-white flex items-center gap-2"
               >
-                <CheckCircle className="h-4 w-4" />
+                {mutationLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle className="h-4 w-4" />
+                )}
                 {mutationLoading
                   ? "Processing..."
                   : `Approve ${selected.length}`}
@@ -639,7 +645,11 @@ export default function SubmissionApprovalsTable({
                 variant="outline"
                 className="border-red-600 text-red-600 hover:bg-red-50 flex items-center gap-2"
               >
-                <XCircle className="h-4 w-4" />
+                {mutationLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <XCircle className="h-4 w-4" />
+                )}
                 {mutationLoading
                   ? "Processing..."
                   : `Reject ${selected.length}`}

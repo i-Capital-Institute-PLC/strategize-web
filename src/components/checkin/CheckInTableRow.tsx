@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { tableIconButtonClassName } from "@/components/ui/table";
 import {
   AlertTriangleIcon,
+  Loader2,
   LockIcon,
   PencilIcon,
   SendIcon,
@@ -335,8 +336,12 @@ export function CheckInTableRow({
                       : "Submit this revised or midweek draft for planning approval"
                   }
                 >
-                  <SendIcon className="h-3.5 w-3.5" />
-                  Submit
+                  {submittingTaskForApproval ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <SendIcon className="h-3.5 w-3.5" />
+                  )}
+                  {submittingTaskForApproval ? "Submitting..." : "Submit"}
                 </Button>
               )}
               <Button
