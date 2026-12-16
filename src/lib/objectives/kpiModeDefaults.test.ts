@@ -84,5 +84,21 @@ describe("kpiModeDefaults", () => {
         calculationBasisSource: "NONE",
       }),
     ).toBe("SIMPLE_AVERAGE");
+    expect(
+      normalizeAggregationMethodForMode({
+        method: "DENOMINATOR_WEIGHTED_AVERAGE",
+        kpiMode: "DIRECT",
+        calculationBasisSource: "NONE",
+        hasWeightingBasisKpi: false,
+      }),
+    ).toBe("SUM");
+    expect(
+      normalizeAggregationMethodForMode({
+        method: "DENOMINATOR_WEIGHTED_AVERAGE",
+        kpiMode: "AGGREGATED",
+        calculationBasisSource: "NONE",
+        hasWeightingBasisKpi: false,
+      }),
+    ).toBe("DENOMINATOR_WEIGHTED_AVERAGE");
   });
 });

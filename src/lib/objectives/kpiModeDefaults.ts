@@ -60,15 +60,28 @@ export function normalizeAggregationMethodForMode({
   method,
   kpiMode,
   calculationBasisSource = "NONE",
+  calculationType,
+  hasWeightingBasisKpi = false,
 }: {
   method: KpiAggregationMethod;
   kpiMode: string;
   calculationBasisSource?: KpiCalculationBasisSource;
+  calculationType?: string | null;
+  hasWeightingBasisKpi?: boolean;
 }): KpiAggregationMethod {
   if (kpiMode !== "AGGREGATED" && method === "SIMPLE_AVERAGE") {
     return calculationBasisSource !== "NONE"
       ? "DENOMINATOR_WEIGHTED_AVERAGE"
       : "SUM";
+  }
+  if (
+    kpiMode === "DIRECT" &&
+    method === "DENOMINATOR_WEIGHTED_AVERAGE" &&
+    calculationBasisSource === "NONE" &&
+    calculationType !== "RATIO_FORMULA" &&
+    !hasWeightingBasisKpi
+  ) {
+    return "SUM";
   }
   return method;
 }

@@ -852,6 +852,8 @@ export interface Kpi {
     kpiId: string;
     name?: string;
     unitType?: KpiUnitType | null;
+    calculationBasisSource?: KpiCalculationBasisSource | null;
+    calculationType?: KpiCalculationType | null;
   } | null;
   objective: Objective | null;
   createdAt: string;

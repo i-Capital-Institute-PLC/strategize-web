@@ -324,6 +324,7 @@ export function useCreateKPIForm({
         method: formData.aggregationMethod,
         kpiMode: effectiveKpiMode,
         calculationBasisSource: basisSource,
+        hasWeightingBasisKpi: Boolean(formData.weightingBasisKpiId),
       });
 
       if (

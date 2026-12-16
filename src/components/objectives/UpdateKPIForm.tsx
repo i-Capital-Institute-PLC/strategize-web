@@ -23,6 +23,7 @@ import {
   isPersonnelKpi,
   resolveEffectiveKpiMode,
 } from "@/lib/objectives/kpiModeDefaults";
+import { resolveBasisSourceUpdate } from "@/lib/objectives/kpiAggregationOptions";
 import { KpiModeSelector } from "@/components/objectives/KpiModeSelector";
 import { KpiAggregationSelector } from "@/components/objectives/KpiAggregationSelector";
 import { BasisCalculationCard } from "@/components/objectives/BasisCalculationCard";
@@ -181,18 +182,25 @@ export default function UpdateKPIForm({
   );
 
   const handleBasisSourceChange = (source: KpiCalculationBasisSource) => {
-    updateField("calculationBasisSource", source);
-    if (
-      source !== "LINKED_KPI" &&
-      formData.actualBasisSource === "LINKED_KPI_ACTUAL"
-    ) {
-      updateField("actualBasisSource", "USE_APPROVED_BASIS");
+    const patch = resolveBasisSourceUpdate({
+      source,
+      actualBasisSource: formData.actualBasisSource,
+      aggregationMethod: formData.aggregationMethod,
+      weightingBasisKpiId: formData.weightingBasisKpiId,
+    });
+    updateField("calculationBasisSource", patch.calculationBasisSource);
+    if (patch.actualBasisSource) {
+      updateField("actualBasisSource", patch.actualBasisSource);
     }
-    if (source === "DIRECT_VALUE" || source === "LINKED_KPI") {
-      updateField("aggregationMethod", "DENOMINATOR_WEIGHTED_AVERAGE");
-      updateField("carryPolicy", "NONE");
+    if (patch.aggregationMethod) {
+      updateField("aggregationMethod", patch.aggregationMethod);
     }
-    if (source === "DIRECT_VALUE") updateField("weightingBasisKpiId", "");
+    if (patch.carryPolicy) {
+      updateField("carryPolicy", patch.carryPolicy);
+    }
+    if (patch.weightingBasisKpiId !== undefined) {
+      updateField("weightingBasisKpiId", patch.weightingBasisKpiId);
+    }
   };
 
   // Early return checks - MUST come after all hooks

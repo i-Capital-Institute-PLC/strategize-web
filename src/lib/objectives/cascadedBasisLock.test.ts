@@ -69,4 +69,35 @@ describe("isCascadedBasisLockedFor", () => {
       isCascadedBasisLockedFor(dept, { employeeId: "manager", role: "MANAGER" }),
     ).toBe(false);
   });
+
+  it("does not lock the assignee when the parent KPI uses NONE / MANUAL_VALUE", () => {
+    const user = { employeeId: "employee", role: "NORMAL" };
+    expect(
+      isCascadedBasisLockedFor(
+        {
+          ...cascaded,
+          parent: {
+            kpiId: "parent",
+            calculationBasisSource: "NONE",
+            calculationType: "MANUAL_VALUE",
+          },
+        },
+        user,
+      ),
+    ).toBe(false);
+    expect(
+      isCascadedBasisLockedFor(cascaded, user, {
+        kpiId: "parent",
+        calculationBasisSource: "NONE",
+        calculationType: "MANUAL_VALUE",
+      }),
+    ).toBe(false);
+    expect(
+      isCascadedBasisLockedFor(cascaded, user, {
+        kpiId: "parent",
+        calculationBasisSource: "DIRECT_VALUE",
+        calculationType: "MANUAL_VALUE",
+      }),
+    ).toBe(true);
+  });
 });

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KpiCarryPolicy } from "@/types/graphql";
 import { KpiAggregationSelector } from "./KpiAggregationSelector";
+import { resolveBasisSourceUpdate } from "@/lib/objectives/kpiAggregationOptions";
 
 type SelectorProps = React.ComponentProps<typeof KpiAggregationSelector>;
 
@@ -55,5 +56,20 @@ describe("Quarter carry-forward", () => {
     const control = screen.getByRole("combobox", { name: "Quarter carry-forward" });
     expect(control).toHaveProperty("disabled", true);
     expect(screen.getByText(reason).id).toBe(control.getAttribute("aria-describedby"));
+  });
+
+  it("resets denominator-weighted aggregation to SUM when switching basis source back to NONE", () => {
+    expect(
+      resolveBasisSourceUpdate({
+        source: "NONE",
+        actualBasisSource: "USE_APPROVED_BASIS",
+        aggregationMethod: "DENOMINATOR_WEIGHTED_AVERAGE",
+        weightingBasisKpiId: "basis-kpi-1",
+      }),
+    ).toEqual({
+      calculationBasisSource: "NONE",
+      aggregationMethod: "SUM",
+      weightingBasisKpiId: "",
+    });
   });
 });

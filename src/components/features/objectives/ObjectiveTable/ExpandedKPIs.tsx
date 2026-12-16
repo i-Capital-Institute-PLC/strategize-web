@@ -1,8 +1,15 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { TableRow, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
 import { Objective, Kpi } from "@/types/graphql";
 import KPIList from "../KPIList";
+import UpdateKPIForm from "@/components/objectives/UpdateKPIForm";
 
 interface ExpandedKPIsProps {
     objective: Objective;
@@ -13,6 +20,8 @@ interface ExpandedKPIsProps {
     childQuartersByParentId?: Record<string, Record<string, { q1?: number; q2?: number; q3?: number; q4?: number }>>;
     allKpis: Kpi[];
     enableSorting?: boolean;
+    readOnly?: boolean;
+    onEditKpi?: (kpiId: string) => void;
     onRefresh?: () => void;
 }
 
@@ -32,8 +41,25 @@ const ExpandedKPIs: React.FC<ExpandedKPIsProps> = ({
     childQuartersByParentId,
     allKpis,
     enableSorting = false,
+    readOnly = false,
+    onEditKpi,
     onRefresh,
 }) => {
+    const [editingKpiId, setEditingKpiId] = useState<string | null>(null);
+    const existingKPIsForWeight = useMemo(
+        () => objectiveKPIs.filter((k) => k.status !== "REJECTED"),
+        [objectiveKPIs],
+    );
+
+    const handleEditKpi = (kpiId: string) => {
+        if (readOnly) return;
+        if (onEditKpi) {
+            onEditKpi(kpiId);
+            return;
+        }
+        setEditingKpiId(kpiId);
+    };
+
     return (
         <TableRow className="bg-gray-50/50">
             <TableCell colSpan={totalColumnCount} className="px-3 py-3 max-w-0">
@@ -46,7 +72,7 @@ const ExpandedKPIs: React.FC<ExpandedKPIsProps> = ({
 
                     <KPIList
                         kpis={objectiveKPIs}
-                        onEdit={() => { }} // View mode in expansion usually
+                        onEdit={handleEditKpi}
                         onRefresh={onRefresh || (() => { })}
                         kpiRejectionReasons={kpiRejectionReasons}
                         childQuartersByParentId={childQuartersByParentId}
@@ -55,6 +81,33 @@ const ExpandedKPIs: React.FC<ExpandedKPIsProps> = ({
                         enableSorting={enableSorting}
                     />
                 </div>
+
+                {!readOnly && (
+                    <Dialog
+                        open={Boolean(editingKpiId)}
+                        onOpenChange={(open) => {
+                            if (!open) setEditingKpiId(null);
+                        }}
+                    >
+                        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+                            <DialogHeader>
+                                <DialogTitle className="sr-only">Edit KPI</DialogTitle>
+                            </DialogHeader>
+                            {editingKpiId && (
+                                <UpdateKPIForm
+                                    kpiId={editingKpiId}
+                                    objective={objective}
+                                    existingKPIs={existingKPIsForWeight}
+                                    onSuccess={async () => {
+                                        setEditingKpiId(null);
+                                        await onRefresh?.();
+                                    }}
+                                    onCancel={() => setEditingKpiId(null)}
+                                />
+                            )}
+                        </DialogContent>
+                    </Dialog>
+                )}
             </TableCell>
         </TableRow>
     );

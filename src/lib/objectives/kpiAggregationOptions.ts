@@ -2,6 +2,7 @@ import type {
   KpiAggregationMethod,
   KpiCalculationBasisSource,
   KpiCalculationType,
+  KpiCarryPolicy,
   KpiQuarterlyAggregationMethod,
   KpiUnitType,
 } from "@/types/graphql";
@@ -114,6 +115,55 @@ export function isComponentRatioKpi(
     unitType === "RATIO" ||
     (unitType === "PERCENT" && calculationBasisSource !== "NONE")
   );
+}
+
+export function resolveBasisSourceUpdate({
+  source,
+  actualBasisSource,
+  aggregationMethod,
+  weightingBasisKpiId,
+}: {
+  source: KpiCalculationBasisSource;
+  actualBasisSource?: string | null;
+  aggregationMethod: KpiAggregationMethod;
+  weightingBasisKpiId?: string | null;
+}): {
+  calculationBasisSource: KpiCalculationBasisSource;
+  actualBasisSource?: "USE_APPROVED_BASIS";
+  aggregationMethod?: KpiAggregationMethod;
+  carryPolicy?: KpiCarryPolicy;
+  weightingBasisKpiId?: string;
+} {
+  const patch: {
+    calculationBasisSource: KpiCalculationBasisSource;
+    actualBasisSource?: "USE_APPROVED_BASIS";
+    aggregationMethod?: KpiAggregationMethod;
+    carryPolicy?: KpiCarryPolicy;
+    weightingBasisKpiId?: string;
+  } = {
+    calculationBasisSource: source,
+  };
+
+  if (source !== "LINKED_KPI" && actualBasisSource === "LINKED_KPI_ACTUAL") {
+    patch.actualBasisSource = "USE_APPROVED_BASIS";
+  }
+
+  if (source === "DIRECT_VALUE" || source === "LINKED_KPI") {
+    patch.aggregationMethod = "DENOMINATOR_WEIGHTED_AVERAGE";
+    patch.carryPolicy = "NONE";
+    if (source === "DIRECT_VALUE") {
+      patch.weightingBasisKpiId = "";
+    }
+  } else if (source === "NONE") {
+    if (aggregationMethod === "DENOMINATOR_WEIGHTED_AVERAGE") {
+      patch.aggregationMethod = "SUM";
+    }
+    if (weightingBasisKpiId) {
+      patch.weightingBasisKpiId = "";
+    }
+  }
+
+  return patch;
 }
 
 export function isAggregationMethodAllowed({

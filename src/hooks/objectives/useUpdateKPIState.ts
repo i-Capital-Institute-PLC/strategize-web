@@ -117,7 +117,7 @@ export function useUpdateKPIState({
   const isCorporate = usesAnnualOnlyKpiTargetsForKpi(kpi);
   // The assignee of a cascaded numerator/denominator KPI cannot edit its
   // target, numerator or denominator (enforced again by the API).
-  const isCascadedBasisLocked = isCascadedBasisLockedFor(kpi, user);
+  const isCascadedBasisLocked = isCascadedBasisLockedFor(kpi, user, parentKpi);
   const isSupport =
     objectiveOverride?.cascadeType === "SUPPORT" ||
     (kpi?.objective as any)?.cascadeType === "SUPPORT" ||
@@ -241,6 +241,8 @@ export function useUpdateKPIState({
         }),
         kpiMode: loadedKpiMode,
         calculationBasisSource: loadedBasisSource,
+        calculationType: kpi.calculationType,
+        hasWeightingBasisKpi: Boolean(kpi.weightingBasisKpiId),
       });
 
       // A (re)loaded KPI is the new source of truth: drop any unsaved unit-change state.
@@ -1113,6 +1115,8 @@ export function useUpdateKPIState({
         }),
         kpiMode: effectiveKpiMode,
         calculationBasisSource: basisSource,
+        calculationType: kpi.calculationType,
+        hasWeightingBasisKpi: Boolean(formData.weightingBasisKpiId),
       });
       if (basisSource !== "NONE" && (!formData.numeratorLabel.trim() || !formData.denominatorLabel.trim())) {
         throw new Error("Numerator and denominator labels are required");

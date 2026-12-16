@@ -65,12 +65,19 @@ const KPIActions: React.FC<KPIActionsProps> = ({
   // Check if this is an unassigned KPI
   const isUnassignedKpi = !(kpi as any).assigneeId;
 
-  // SUPER_ADMIN can edit unassigned KPIs even if approved
+  // SUPER_ADMIN can edit unassigned KPIs even if approved, and can always edit
+  // non-approved cascaded KPIs (mirrors backend cascaded-basis-lock.ts).
   const isSuperAdmin = role === "SUPER_ADMIN";
   const canSuperAdminEdit = isSuperAdmin && isUnassignedKpi;
+  const isAssigner = Boolean(
+    currentUser?.employeeId &&
+      (kpi as { assignerId?: string | null }).assignerId ===
+        currentUser.employeeId,
+  );
 
   // Approved KPIs/objectives are locked, except for SUPER_ADMIN on unassigned KPIs
   const isReadOnly = (isKpiApproved || isObjectiveApproved) && !canSuperAdminEdit;
+  const canEditCascaded = !isReadOnly && (isSuperAdmin || isAssigner);
 
   // Owners of the objective (personnel assignee, or manager of the assigned
   // division/department) may always edit its KPIs — mirrors ObjectiveActions.
@@ -237,13 +244,15 @@ const KPIActions: React.FC<KPIActionsProps> = ({
               <Edit className="mr-2 h-4 w-4 text-blue-500" />
               <span>Edit KPI</span>
             </DropdownMenuItem>
-          ) : canSuperAdminEdit && isCascaded ? (
+          ) : (canSuperAdminEdit || canEditCascaded) && isCascaded ? (
             <DropdownMenuItem
               onClick={() => onEdit(kpi.kpiId)}
               className="cursor-pointer"
             >
               <Edit className="mr-2 h-4 w-4 text-blue-500" />
-              <span>Edit KPI (Super Admin)</span>
+              <span>
+                {isSuperAdmin ? "Edit KPI (Super Admin)" : "Edit KPI"}
+              </span>
             </DropdownMenuItem>
           ) : (
             <div className="px-2 py-1.5 text-xs text-gray-400 italic">

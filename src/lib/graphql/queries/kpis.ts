@@ -257,6 +257,8 @@ export const GET_KPI = gql`
         measurementUnit
         unitType
         quarterlyAggregationMethod
+        calculationBasisSource
+        calculationType
         baseline
         weight
         targets {

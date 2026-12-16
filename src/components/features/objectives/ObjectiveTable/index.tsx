@@ -427,7 +427,7 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
                     {expanded === obj.objectiveId && (
                       <ExpandedKPIs
                         objective={obj}
-                        objectiveKPIs={
+                        objectiveKPIs={(
                           obj.kpis && obj.kpis.length > 0
                             ? (obj.kpis as Kpi[])
                             : kpis.filter(
@@ -435,7 +435,7 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
                                   k.objective?.objectiveId === obj.objectiveId ||
                                   (k as any).strategicObjectiveId === obj.objectiveId,
                               )
-                        }
+                        ).map((k) => (k.objective ? k : { ...k, objective: obj }))}
                         totalColumnCount={totalColumnCount}
                         showReasonColumn={
                           !objectives.every((o) => o.type === "CORPORATE") &&
@@ -445,6 +445,7 @@ const ObjectiveTable: React.FC<ObjectiveTableProps> = (props) => {
                         childQuartersByParentId={childQuartersByParentId}
                         allKpis={kpis}
                         enableSorting={enableSorting && !readOnly}
+                        readOnly={readOnly}
                         onRefresh={onEditSuccess}
                       />
                     )}
