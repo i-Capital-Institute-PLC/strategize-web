@@ -1,4 +1,5 @@
 "use client";
+import { isPublicPagePath } from "@/lib/public-paths";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMutation, useApolloClient } from "@apollo/client";
@@ -71,7 +72,10 @@ export const useAuth = ({ bootstrap = false }: UseAuthOptions = {}) => {
             authStore.setUser(null);
             authStore.setLoading(false);
             setTokenExpiresIn(null);
-            if (window.location.pathname !== "/auth") {
+            if (
+              window.location.pathname !== "/auth" &&
+              !isPublicPagePath(window.location.pathname)
+            ) {
               router.push("/auth?expired=true");
             }
             return;
@@ -135,7 +139,10 @@ export const useAuth = ({ bootstrap = false }: UseAuthOptions = {}) => {
           authStore.setUser(null);
           authStore.setLoading(false);
           setTokenExpiresIn(null);
-          if (window.location.pathname !== "/auth") {
+          if (
+            window.location.pathname !== "/auth" &&
+            !isPublicPagePath(window.location.pathname)
+          ) {
             router.push("/auth");
           }
         }

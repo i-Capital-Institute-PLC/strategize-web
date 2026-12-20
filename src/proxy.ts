@@ -18,6 +18,8 @@ const PUBLIC_ROUTES = [
   '/auth/reset-password',
   '/auth/email-sent',
   '/auth/reset-success',
+  '/privacy',
+  '/terms',
 ];
 
 // Routes that require specific roles
