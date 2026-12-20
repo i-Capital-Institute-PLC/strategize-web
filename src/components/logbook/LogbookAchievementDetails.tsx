@@ -1,6 +1,7 @@
 "use client";
 
 import { AttachmentTrigger } from "@/components/files/AttachmentTrigger";
+import { LogbookEvidenceHistory } from "./LogbookEvidenceHistory";
 import { Badge } from "@/components/ui/badge";
 import type { LogbookApprovalAchievementEntry } from "@/types/logbook";
 import { exactValueToDecimal } from "@/utils/basisCalculation";
@@ -243,6 +244,10 @@ export function LogbookAchievementDetails({
             </div>
           </div>
         )}
+
+      {!summaryOnly && entry.logbookEntryId && (
+        <LogbookEvidenceHistory logbookEntryId={entry.logbookEntryId} />
+      )}
     </div>
   );
 }

@@ -130,6 +130,10 @@ export function toProxiedStorageUrl(url: string): string {
 
   // Already same-origin proxied
   if (url.startsWith("/api/storage/")) return url;
+  if (url.startsWith("/api/logbook-evidence/")) return url;
+
+  // Drive-backed logbook evidence
+  if (url.startsWith("/logbook-evidence/files/")) return `/api${url}`;
 
   // API-relative storage path from upload response
   if (url.startsWith("/storage/")) {
@@ -153,7 +157,12 @@ export function toProxiedStorageUrl(url: string): string {
 
 export function isAppStorageUrl(url: string): boolean {
   if (!url) return false;
-  if (url.startsWith("/storage/") || url.startsWith("/api/storage/")) {
+  if (
+    url.startsWith("/storage/") ||
+    url.startsWith("/api/storage/") ||
+    url.startsWith("/logbook-evidence/files/") ||
+    url.startsWith("/api/logbook-evidence/files/")
+  ) {
     return true;
   }
   try {

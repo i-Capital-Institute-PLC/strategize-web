@@ -20,7 +20,7 @@ import {
 } from "./live-kpi-impact";
 import { normalizeMetricObservationValue } from "./metric-observation-value";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useMutation, useQuery } from "@apollo/client";
 import { invalidateLogbookScorecardCaches } from "@/lib/graphql/cache-invalidation";
 import {
@@ -67,8 +67,11 @@ import {
   type LogbookKpiOption,
   type LogbookMetricFormulaSource,
 } from "@/types/logbook";
-import { useOrgUnitStore, useStrategicPeriodStore, useUser } from "@/stores";
-import { getAccessToken } from "@/lib/auth-utils";
+import { useStrategicPeriodStore, useUser } from "@/stores";
+import {
+  uploadLogbookEvidence,
+  type DriveEvidenceUpload,
+} from "@/utils/logbookEvidenceUpload";
 import {
   Select,
   SelectContent,
@@ -96,42 +99,6 @@ interface LogbookEntryDialogProps {
 
 type TimeValue = { hour: string; minute: string; period: "AM" | "PM" };
 
-const getApiBaseUrl = () => {
-  const graphqlUrl =
-    process.env.NEXT_PUBLIC_GRAPHQL_URL || "http://localhost:3000/graphql";
-  return graphqlUrl.replace(/\/graphql\/?$/, "");
-};
-
-const uploadLogbookFile = async (
-  file: File,
-  employeeId?: string | null,
-  divisionId?: string | null,
-): Promise<string> => {
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("category", "Logbook");
-  if (divisionId) {
-    formData.append("divisionId", divisionId);
-  }
-  if (employeeId) {
-    formData.append("employeeId", employeeId);
-  }
-
-  const token = getAccessToken();
-  const response = await fetch(`${getApiBaseUrl()}/upload`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    body: formData,
-  });
-
-  if (!response.ok) {
-    throw new Error("File upload failed");
-  }
-
-  const result = await response.json();
-  return result.url || `${getApiBaseUrl()}/storage/${result.filename}`;
-};
-
 export function LogbookEntryDialog({
   open,
   onOpenChange,
@@ -139,12 +106,6 @@ export function LogbookEntryDialog({
   editingEntry,
 }: LogbookEntryDialogProps) {
   const currentUser = useUser();
-  const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
-  const uploadDivisionId =
-    selectedUnit?.type === "division"
-      ? selectedUnit.id
-      : (currentUser?.departments?.[0] as { division?: { divisionId?: string } } | undefined)
-          ?.division?.divisionId;
   const selectedPeriod = useStrategicPeriodStore(
     (state) => state.selectedPeriod,
   );
@@ -204,6 +165,11 @@ export function LogbookEntryDialog({
   const [description, setDescription] = useState("");
   const [outcome, setOutcome] = useState("");
   const [attachment, setAttachment] = useState<File | null>(null);
+  const uploadedAttachmentRef = useRef<{
+    file: File;
+    kpiId: string;
+    upload: DriveEvidenceUpload;
+  } | null>(null);
   const [linkedKpiId, setLinkedKpiId] = useState("");
   const [kpiAchievedValue, setKpiAchievedValue] = useState("");
   const [kpiResultInputMode, setKpiResultInputMode] =
@@ -955,9 +921,42 @@ export function LogbookEntryDialog({
     }
 
     try {
-      let evidenceUrl = editingEntry?.attachmentUrl || null;
+      // Evidence is stored in the corporate Google Drive and is permanent once
+      // the logbook is submitted. Links are no longer accepted.
+      let newEvidenceItems: Array<Record<string, unknown>> | undefined;
       if (attachment) {
-        evidenceUrl = await uploadLogbookFile(attachment, currentUser?.employeeId, uploadDivisionId);
+        if (!linkedKpiId) {
+          toast.error("Select a KPI before attaching evidence.");
+          return;
+        }
+        // Reuse a completed upload if saving failed, so a retry does not hit
+        // the "file name already exists" rule for the same file.
+        const cached = uploadedAttachmentRef.current;
+        const uploaded =
+          cached && cached.file === attachment && cached.kpiId === linkedKpiId
+            ? cached.upload
+            : await uploadLogbookEvidence(attachment, linkedKpiId);
+        uploadedAttachmentRef.current = {
+          file: attachment,
+          kpiId: linkedKpiId,
+          upload: uploaded,
+        };
+        newEvidenceItems = [
+          ...(editingEntry?.evidenceItems ?? []).map((evidence) => ({
+            type: evidence.type,
+            value: evidence.value,
+            name: evidence.name ?? undefined,
+            mimeType: evidence.mimeType ?? undefined,
+            size: evidence.size ?? undefined,
+          })),
+          {
+            type: attachment.type.startsWith("image/") ? "IMAGE" : "FILE",
+            value: uploaded.url,
+            name: uploaded.name,
+            mimeType: uploaded.mimeType ?? undefined,
+            size: uploaded.size,
+          },
+        ];
       }
 
       const entryData: Record<string, unknown> = {
@@ -970,7 +969,7 @@ export function LogbookEntryDialog({
         evidenceDescription: description.trim() || null,
         decisionsMade: outcome.trim() || null,
         entryDate: buildDateTime(entryDate, entryTime).toISOString(),
-        evidenceUrl,
+        ...(newEvidenceItems ? { evidenceItems: newEvidenceItems } : {}),
         linkedKpiId: linkedKpiId || null,
         kpiTargetValue: target,
         contributionUnit: contributionUnit.trim() || null,
@@ -1665,7 +1664,7 @@ export function LogbookEntryDialog({
             {/* Attachment */}
             <div className="space-y-2">
               <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                Attachment (Optional)
+                Evidence file (Optional)
               </Label>
               <label
                 htmlFor="file-upload-logbook"
@@ -1687,7 +1686,7 @@ export function LogbookEntryDialog({
                   <UploadIcon className="w-5 h-5 text-gray-400" />
                 </div>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                  Click or drag here to upload
+                  Click or drag here to upload. Stored permanently in Google Drive; cannot be removed after submission.
                 </span>
               </label>
               {attachment && (

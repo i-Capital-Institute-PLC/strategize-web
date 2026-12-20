@@ -9,7 +9,10 @@ import {
   GET_LOGBOOK_FORMULA_FOR_CONTEXT,
   GET_ELIGIBLE_EVIDENCE_APPROVERS,
 } from "@/lib/graphql/queries/logbook";
-import { getAccessToken } from "@/lib/auth-utils";
+import {
+  isDriveEvidenceValue,
+  uploadLogbookEvidence,
+} from "@/utils/logbookEvidenceUpload";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -39,63 +42,11 @@ import {
   type LogbookFormulaForContextQueryData,
   type LogbookFormulaForContextQueryVariables,
 } from "@/types/logbook";
-import { useOrgUnitStore, useUser } from "@/stores";
+import { useUser } from "@/stores";
 import {
   getQuarterPlanSubmissionBlock,
   isQuarterPlanSubmissionError,
 } from "./logbook-submission-readiness";
-
-const getApiBaseUrl = () => {
-  const graphqlUrl =
-    process.env.NEXT_PUBLIC_GRAPHQL_URL || "http://localhost:3000/graphql";
-  return graphqlUrl.replace(/\/graphql\/?$/, "");
-};
-
-interface UploadedEvidenceFile {
-  url: string;
-  filename: string;
-  originalname: string;
-  size: number;
-  type: string;
-}
-
-const uploadEvidenceFile = async (
-  file: File,
-  employeeId?: string | null,
-  divisionId?: string | null,
-): Promise<UploadedEvidenceFile> => {
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("category", "Logbook");
-  if (divisionId) {
-    formData.append("divisionId", divisionId);
-  }
-  if (employeeId) {
-    formData.append("employeeId", employeeId);
-  }
-
-  const token = getAccessToken();
-  const response = await fetch(`${getApiBaseUrl()}/upload`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    body: formData,
-  });
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new Error(body?.message || `File upload failed (${response.status})`);
-  }
-
-  const result = (await response.json()) as UploadedEvidenceFile;
-  const url =
-    typeof result.url === "string" && /^https?:\/\//i.test(result.url)
-      ? result.url
-      : typeof result.url === "string" && result.url.startsWith("/")
-        ? `${getApiBaseUrl()}${result.url}`
-        : `${getApiBaseUrl()}/storage/${result.filename}`;
-
-  return { ...result, url };
-};
 
 type EvidenceItemType =
   | "file"
@@ -145,6 +96,9 @@ const isHttpUrl = (value: string): boolean => {
   }
 };
 
+const isStoredEvidenceValue = (value: string): boolean =>
+  isHttpUrl(value) || isDriveEvidenceValue(value);
+
 interface SubmitApprovalDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -161,12 +115,6 @@ export function SubmitApprovalDialog({
   onEditAchievement,
 }: SubmitApprovalDialogProps) {
   const currentUser = useUser();
-  const selectedUnit = useOrgUnitStore((state) => state.selectedUnit);
-  const uploadDivisionId =
-    selectedUnit?.type === "division"
-      ? selectedUnit.id
-      : (currentUser?.departments?.[0] as { division?: { divisionId?: string } } | undefined)
-          ?.division?.divisionId;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [description, setDescription] = useState(
     item.description || item.activity || "",
@@ -262,14 +210,6 @@ export function SubmitApprovalDialog({
       mimeType: evidence.mimeType || undefined,
       size: evidence.size || undefined,
     }));
-    if (existingEvidence.length === 0 && item.attachmentUrl) {
-      existingEvidence.push({
-        id: crypto.randomUUID(),
-        type: "link",
-        value: item.attachmentUrl,
-        name: "Existing evidence",
-      });
-    }
     // Dialog-local form state intentionally mirrors the selected draft.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setEvidenceItems(
@@ -279,7 +219,6 @@ export function SubmitApprovalDialog({
     );
     setEvidenceApproverId("");
   }, [
-    item.attachmentUrl,
     item.evidenceItems,
     item.id,
     open,
@@ -381,39 +320,60 @@ export function SubmitApprovalDialog({
       return;
     }
 
-    const invalidEvidenceIndex = evidenceItems.findIndex((evidence) => {
-      if (evidence.type === "email") return !evidence.value.trim();
-      if (evidence.type === "link") return !isHttpUrl(evidence.value.trim());
-      return !evidence.file && !isHttpUrl(evidence.value.trim());
-    });
+    if (!contextKpiId) {
+      toast.error("Link this logbook entry to a KPI before uploading evidence.");
+      return;
+    }
+
+    const invalidEvidenceIndex = evidenceItems.findIndex(
+      (evidence) =>
+        !evidence.file && !isStoredEvidenceValue(evidence.value.trim()),
+    );
     if (invalidEvidenceIndex >= 0) {
       toast.error(
-        `Complete evidence item ${invalidEvidenceIndex + 1} with a valid file, image, link, certificate, or email reference.`,
+        `Choose a file for evidence item ${invalidEvidenceIndex + 1}. Links and email notes are no longer accepted.`,
       );
+      return;
+    }
+
+    if (
+      !window.confirm(
+        "Uploaded evidence files are stored permanently in the corporate Google Drive. After you submit, nobody (including you, your supervisor and the evidence approver) can remove or change them. Continue?",
+      )
+    ) {
       return;
     }
 
     setIsSubmitting(true);
 
     try {
-      const uploadedEvidence = await Promise.all(
-        evidenceItems.map(async (evidence) => {
-          if (
-            ["file", "image", "certificate"].includes(evidence.type) &&
-            evidence.file
-          ) {
-            const uploaded = await uploadEvidenceFile(evidence.file, currentUser?.employeeId, uploadDivisionId);
-            return {
-              ...evidence,
-              value: uploaded.url,
-              name: uploaded.originalname || evidence.file.name,
-              mimeType: uploaded.type || evidence.file.type,
-              size: uploaded.size || evidence.file.size,
-            };
-          }
-          return evidence;
-        }),
-      );
+      const uploadedEvidence: EvidenceItem[] = [];
+      for (const evidence of evidenceItems) {
+        if (evidence.file) {
+          const uploaded = await uploadLogbookEvidence(
+            evidence.file,
+            contextKpiId,
+          );
+          const stored: EvidenceItem = {
+            id: evidence.id,
+            type: evidence.type,
+            value: uploaded.url,
+            name: uploaded.name,
+            mimeType: uploaded.mimeType || evidence.file.type,
+            size: uploaded.size,
+          };
+          uploadedEvidence.push(stored);
+          // Keep the stored file so a retry after a later failure reuses it
+          // instead of re-uploading the same file name.
+          setEvidenceItems((items) =>
+            items.map((candidate) =>
+              candidate.id === evidence.id ? stored : candidate,
+            ),
+          );
+        } else {
+          uploadedEvidence.push(evidence);
+        }
+      }
 
       const structuredEvidence = uploadedEvidence.map((evidence) => ({
         type: API_EVIDENCE_TYPE[evidence.type],
@@ -431,12 +391,6 @@ export function SubmitApprovalDialog({
         decisionsMade: remark.trim() || null,
         evidenceApproverId: evidenceApproverId || null,
       };
-
-      const firstEvidenceUrl = structuredEvidence.find(
-        (evidence) => evidence.type !== "EMAIL" && isHttpUrl(evidence.value),
-      )?.value;
-
-      if (firstEvidenceUrl) input.evidenceUrl = firstEvidenceUrl;
 
       const result = await updateLogbookEntry({
         variables: { input },
@@ -524,7 +478,7 @@ export function SubmitApprovalDialog({
                   <TrashIcon className="w-4 h-4" />
                 </button>
               </div>
-            ) : isHttpUrl(evidence.value) ? (
+            ) : isStoredEvidenceValue(evidence.value) ? (
               <AttachmentTrigger
                 url={evidence.value}
                 name={evidence.name || evidence.value}
@@ -536,26 +490,15 @@ export function SubmitApprovalDialog({
         );
 
       case "email":
-        return (
-          <Input
-            placeholder="Enter email date and subject"
-            value={evidence.value}
-            onChange={(e) =>
-              updateEvidenceItem(evidence.id, "value", e.target.value)
-            }
-          />
-        );
-
       case "link":
+        // Legacy items only: new links and email notes are not accepted.
         return (
-          <Input
-            type="url"
-            placeholder="Enter an HTTPS link"
-            value={evidence.value}
-            onChange={(e) =>
-              updateEvidenceItem(evidence.id, "value", e.target.value)
-            }
-          />
+          <p className="text-sm text-gray-600 dark:text-gray-400 break-all">
+            {evidence.value}{" "}
+            <span className="text-xs text-amber-600">
+              (legacy {evidence.type} — upload a file instead)
+            </span>
+          </p>
         );
 
       case "certificate":
@@ -576,7 +519,7 @@ export function SubmitApprovalDialog({
               <p className="text-xs text-gray-500">
                 Selected: {evidence.file.name}
               </p>
-            ) : isHttpUrl(evidence.value) ? (
+            ) : isStoredEvidenceValue(evidence.value) ? (
               <AttachmentTrigger
                 url={evidence.value}
                 name={evidence.name || evidence.value}
@@ -763,8 +706,6 @@ export function SubmitApprovalDialog({
                         [
                           ["file", "File"],
                           ["image", "Image"],
-                          ["link", "Link"],
-                          ["email", "Email"],
                           ["certificate", "Certificate"],
                         ] as Array<[EvidenceItemType, string]>
                       ).map(([type, label]) => (
