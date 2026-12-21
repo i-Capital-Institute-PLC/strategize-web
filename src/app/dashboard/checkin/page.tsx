@@ -71,6 +71,7 @@ import {
   getCorporateSupervisedSessions,
   groupCheckinoutSessionsByWeek,
   hasCheckinSuperAdminAccess,
+  hasCorporateCheckinAccess,
   type CheckinoutSessionLike,
 } from "@/utils/checkin-session-groups";
 import {
@@ -366,7 +367,8 @@ function EmployeeTaskCard({
             canReview={
               !isCurrentUser &&
               (isManagerOfThisEmployee ||
-                hasCheckinSuperAdminAccess(currentUser?.role))
+                hasCheckinSuperAdminAccess(currentUser?.role) ||
+                hasCorporateCheckinAccess(currentUser?.role))
             }
           />
 
@@ -500,6 +502,8 @@ export default function CheckInPage() {
   // Get current user from auth store (no redundant GET_ME API call)
   const currentUser = useAuthStore((state) => state.user);
   const hasSuperAdminAccess = hasCheckinSuperAdminAccess(currentUser?.role);
+  const canAccessCorporateView =
+    hasSuperAdminAccess || hasCorporateCheckinAccess(currentUser?.role);
 
   const [createMySession, { loading: creatingMySession }] = useMutation(
     CREATE_CHECKINOUT_SESSION,
@@ -533,7 +537,7 @@ export default function CheckInPage() {
     skip: !currentUser?.employeeId,
   });
 
-  // Super Admin shared list: used for list navigation, not opened-week participants.
+  // Super Admin / DCEO shared list: used for corporate check-in sessions (direct CEO reports).
   const {
     data: allSessionsData,
     loading: allSessionsLoading,
@@ -542,7 +546,7 @@ export default function CheckInPage() {
     // Corporate check-in screen: only sessions of direct CEO reports
     // (division/department screens use their own queries without this flag).
     variables: { limit: 200, page: 1, corporateOnly: true },
-    skip: !hasSuperAdminAccess,
+    skip: !canAccessCorporateView,
     fetchPolicy: "cache-first",
     nextFetchPolicy: "cache-first",
   });
@@ -575,9 +579,9 @@ export default function CheckInPage() {
       deduplicateCheckinoutSessions([
         ...employeeSessions,
         ...supervisedSessions,
-        ...(hasSuperAdminAccess ? organizationSessions : []),
+        ...(canAccessCorporateView ? organizationSessions : []),
       ]),
-    [employeeSessions, hasSuperAdminAccess, organizationSessions, supervisedSessions],
+    [employeeSessions, canAccessCorporateView, organizationSessions, supervisedSessions],
   );
 
   // Anchor the opened session even when it falls outside list pagination
@@ -620,7 +624,7 @@ export default function CheckInPage() {
     view === "detail" &&
       weekScope &&
       currentUser?.employeeId &&
-      (hasSuperAdminAccess ||
+      (canAccessCorporateView ||
         weekScope.supervisorUserId === currentUser.employeeId),
   );
 
@@ -628,7 +632,7 @@ export default function CheckInPage() {
     data: weekSessionsData,
     refetch: refetchWeekSessions,
   } = useQuery(GET_CHECKINOUT_SESSIONS, {
-    variables: buildWeekParticipantsQueryVariables(weekScope, hasSuperAdminAccess),
+    variables: buildWeekParticipantsQueryVariables(weekScope, canAccessCorporateView),
     skip: !canLoadWeekParticipants,
     fetchPolicy: "cache-and-network",
     nextFetchPolicy: "cache-first",
@@ -671,10 +675,10 @@ export default function CheckInPage() {
     // A self-supervised session is still the employee's own detail view.
     return (
       currentSession.employee?.employeeId !== currentUser.employeeId &&
-      (hasSuperAdminAccess ||
+      (canAccessCorporateView ||
         currentSession.supervisor?.employeeId === currentUser.employeeId)
     );
-  }, [currentSession, currentUser, hasSuperAdminAccess]);
+  }, [currentSession, currentUser, canAccessCorporateView]);
 
   const [weekTaskTypeSummary, setWeekTaskTypeSummary] =
     useState<TaskTypeSummary | null>(null);
@@ -696,7 +700,7 @@ export default function CheckInPage() {
       currentSession.supervisor?.employeeId === currentUser.employeeId;
 
     if (isManagerMode && weekParticipantSessions.length > 0) {
-      if (hasSuperAdminAccess) {
+      if (canAccessCorporateView) {
         return getCorporateSupervisedSessions(weekParticipantSessions).filter(
           (session) =>
             session.employee?.employeeId !== currentUser.employeeId,
@@ -705,8 +709,8 @@ export default function CheckInPage() {
       return weekParticipantSessions;
     }
 
-    // Super admins and SMEAL share corporate-supervised groups, not division team groups.
-    if (hasSuperAdminAccess) {
+    // Super admins, DCEO and SMEAL share corporate-supervised groups, not division team groups.
+    if (canAccessCorporateView) {
       const selectedWeekKey = getCheckinoutSessionWeekKey(currentSession);
       return leadershipSessions.filter(
         (candidate) =>
@@ -734,7 +738,7 @@ export default function CheckInPage() {
     currentSession,
     currentUser,
     isManagerMode,
-    hasSuperAdminAccess,
+    canAccessCorporateView,
     leadershipSessions,
     weekParticipantSessions,
   ]);
@@ -806,7 +810,7 @@ export default function CheckInPage() {
     () =>
       groupCheckinoutSessionsByWeek(
         isManagerMode
-          ? hasSuperAdminAccess
+          ? canAccessCorporateView
             ? leadershipSessions
             : supervisedSessions
           : employeeSessions,
@@ -814,7 +818,7 @@ export default function CheckInPage() {
     [
       employeeSessions,
       isManagerMode,
-      hasSuperAdminAccess,
+      canAccessCorporateView,
       leadershipSessions,
       supervisedSessions,
     ],
@@ -898,7 +902,7 @@ export default function CheckInPage() {
       
       const supervisorResult = await refetchSupervisorSessions();
       console.log("✅ [CHECKIN PAGE] Supervisor sessions refetched:", supervisorResult.data?.checkinoutSessions?.items?.length || 0);
-      if (hasSuperAdminAccess) await refetchAllSessions();
+      if (canAccessCorporateView) await refetchAllSessions();
       if (canLoadWeekParticipants) await refetchWeekSessions();
       if (isManagerMode) await loadWeekTaskTypeSummary();
     } catch (error) {
@@ -1495,7 +1499,7 @@ export default function CheckInPage() {
         </div>
       </div>
 
-      {employeeLoading || supervisorLoading || (hasSuperAdminAccess && allSessionsLoading) ? (
+      {employeeLoading || supervisorLoading || (canAccessCorporateView && allSessionsLoading) ? (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-gray-500">Loading...</div>
         </div>
@@ -1957,9 +1961,9 @@ export default function CheckInPage() {
               <TaskPlanningApprovalQueue
                 sessionId={currentSession?.checkinoutSessionId || ""}
                 canReview={Boolean(
-                  currentUser?.employeeId && 
-                  (hasSuperAdminAccess || 
-                   currentUser?.role === "ADMIN" || 
+                  currentUser?.employeeId &&
+                  (canAccessCorporateView ||
+                   currentUser?.role === "ADMIN" ||
                    (currentSession?.supervisor?.employeeId === currentUser?.employeeId))
                 )}
                 onReviewComplete={() => {
