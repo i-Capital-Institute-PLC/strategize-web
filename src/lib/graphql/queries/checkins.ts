@@ -207,6 +207,8 @@ export const GET_CHECKINOUT_TASKS = gql`
           title
         }
         plannedDescription
+        leadershipTaskTemplateId
+        leadershipTemplateValues
         achievedDescription
         taskStatus
         evidenceUrl
@@ -294,6 +296,8 @@ export const GET_CHECKINOUT_TASK = gql`
         title
       }
       plannedDescription
+      leadershipTaskTemplateId
+      leadershipTemplateValues
       achievedDescription
       taskStatus
       evidenceUrl
@@ -357,6 +361,8 @@ export const GET_PENDING_TASK_PLANNING_APPROVALS = gql`
       taskTitle
       taskLinkType
       plannedDescription
+      leadershipTaskTemplateId
+      leadershipTemplateValues
       taskStatus
       submissionStatus
       createdAt

@@ -84,6 +84,8 @@ const mapTaskToFrontend = (task: any) => ({
   taskType: task.taskLinkType,
   task: task.taskTitle,
   description: task.plannedDescription || "",
+  leadershipTaskTemplateId: task.leadershipTaskTemplateId || null,
+  leadershipTemplateValues: task.leadershipTemplateValues || null,
   relatedTo: task.relatedTo?.fullName || "",
   relatedToEmployeeId: task.relatedTo?.employeeId || "",
   linkedKpiId: task.linkedKpiId || "",

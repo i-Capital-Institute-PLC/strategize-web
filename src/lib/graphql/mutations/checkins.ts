@@ -17,6 +17,8 @@ const TASK_PLANNING_MUTATION_FIELDS = gql`
     }
     relatedToEmployeeId
     plannedDescription
+    leadershipTaskTemplateId
+    leadershipTemplateValues
     achievedDescription
     taskStatus
     evidenceUrl
@@ -170,6 +172,8 @@ export const CREATE_CHECKINOUT_TASK = gql`
       }
       relatedToEmployeeId
       plannedDescription
+      leadershipTaskTemplateId
+      leadershipTemplateValues
       achievedDescription
       taskStatus
       evidenceUrl
@@ -234,6 +238,8 @@ export const UPDATE_CHECKINOUT_TASK = gql`
       }
       relatedToEmployeeId
       plannedDescription
+      leadershipTaskTemplateId
+      leadershipTemplateValues
       achievedDescription
       taskStatus
       evidenceUrl

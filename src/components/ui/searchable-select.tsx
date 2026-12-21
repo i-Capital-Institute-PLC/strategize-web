@@ -149,7 +149,13 @@ export function SearchableSelect({
         </div>
 
         {/* Options list */}
-        <div className="max-h-60 overflow-y-auto py-1 pointer-events-auto">
+        {/* The popover is portaled outside any open Dialog, whose scroll lock would
+            otherwise swallow wheel and touchpad scrolling. Keep those events here. */}
+        <div
+          className="max-h-60 overflow-y-auto overscroll-contain py-1 pointer-events-auto"
+          onWheel={(event) => event.stopPropagation()}
+          onTouchMove={(event) => event.stopPropagation()}
+        >
           {customContent && (
             <div className="border-b pb-1 mb-1 relative z-10 pointer-events-auto">
               {customContent}

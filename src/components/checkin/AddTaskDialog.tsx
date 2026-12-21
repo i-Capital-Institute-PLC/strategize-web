@@ -10,6 +10,7 @@ import {
 import { linkedKpiLabel, useLinkedKpis } from "@/hooks/kpis/useLinkedKpis";
 import { GET_INITIATIVES } from "@/lib/graphql/queries/initiatives";
 import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
+import { GET_LEADERSHIP_TASK_CATALOG } from "@/lib/graphql/queries/leadership-task-catalog";
 import { useAuthStore, useOrgUnitStore, useStrategicPeriodStore } from "@/stores";
 import {
   Dialog,
@@ -67,6 +68,15 @@ import {
   validateTaskTimeRange,
 } from "./task-schedule-validation";
 import { upsertCheckinTask } from "./checkin-cache";
+import {
+  LeadershipTaskPicker,
+  type LeadershipPickerState,
+} from "./LeadershipTaskPicker";
+import {
+  type LeadershipKpiTemplate,
+  type LeadershipTaskTemplate,
+  parseStoredValues,
+} from "./leadership-template";
 
 interface AddTaskDialogProps {
   open: boolean;
@@ -212,6 +222,20 @@ export function AddTaskDialog({
     skip: !open,
   });
 
+  // Corporate leaders plan KPI tasks from a fixed catalog (CEO office guide).
+  const { data: leadershipCatalogData } = useQuery(GET_LEADERSHIP_TASK_CATALOG, {
+    skip: !open || !isPlanningForm,
+    fetchPolicy: "cache-first",
+  });
+  const leadershipCatalog = leadershipCatalogData?.leadershipTaskCatalog as
+    | {
+        isLeader: boolean;
+        unitCodes: string[];
+        kpis: LeadershipKpiTemplate[];
+      }
+    | undefined;
+  const isLeader = Boolean(leadershipCatalog?.isLeader);
+
   const today = new Date();
 
   const [taskType, setTaskType] = useState<TaskType>(DEFAULT_TASK_TYPE);
@@ -219,6 +243,40 @@ export function AddTaskDialog({
   const [description, setDescription] = useState("");
   const [relatedTo, setRelatedTo] = useState("");
   const [collaborationMessage, setCollaborationMessage] = useState("");
+  const [entryMode, setEntryMode] = useState<"template" | "free">("template");
+  const [leadership, setLeadership] = useState<LeadershipPickerState | null>(null);
+  const [leadershipShowErrors, setLeadershipShowErrors] = useState(false);
+  // Remember what we filled in automatically so we never overwrite the leader's own choice.
+  const autoCollaboratorRef = useRef<string | null>(null);
+  const autoKpiRef = useRef<string | null>(null);
+  // Logbook-triggering tasks the leader switched to Unmet; they cannot go back to Fulfilled.
+  const [unmetLockedTemplateIds, setUnmetLockedTemplateIds] = useState<string[]>([]);
+  const useTemplate = isLeader && isPlanningForm && entryMode === "template";
+  const taskFieldsLocked = !isPlanningForm || useTemplate;
+  const triggerTemplateId =
+    useTemplate && leadership?.template.isLogbookTrigger
+      ? leadership.template.leadershipTaskTemplateId
+      : null;
+  // A saved draft that is already Unmet stays Unmet for a logbook-triggering stage.
+  const fulfilledBlocked =
+    Boolean(triggerTemplateId) &&
+    (unmetLockedTemplateIds.includes(triggerTemplateId as string) ||
+      (editingTask?.taskType === "KPI_UNMET" &&
+        editingTask?.leadershipTaskTemplateId === triggerTemplateId));
+
+  // The preselected unit leader must stay visible even if the employee list is paged.
+  const collaboratorOptions = useMemo(() => {
+    const employees: Array<{ employeeId: string; fullName: string }> =
+      employeesData?.employees?.items ?? [];
+    const options = employees
+      .filter((emp) => emp.employeeId !== user?.employeeId)
+      .map((emp) => ({ value: emp.employeeId, label: emp.fullName }));
+    const suggested = leadership?.template.defaultCollaborator;
+    if (suggested && !options.some((o) => o.value === suggested.employeeId)) {
+      options.unshift({ value: suggested.employeeId, label: suggested.fullName });
+    }
+    return options;
+  }, [employeesData, user?.employeeId, leadership]);
   const [linkedKpi, setLinkedKpi] = useState("");
   const [linkedInitiative, setLinkedInitiative] = useState("");
   const [startDate, setStartDate] = useState<Date>(today);
@@ -315,6 +373,12 @@ export function AddTaskDialog({
     setRemark("");
     setIsMidWeekTask(initialIsMidWeek);
     setScheduleError(null);
+    setEntryMode("template");
+    setLeadership(null);
+    setLeadershipShowErrors(false);
+    setUnmetLockedTemplateIds([]);
+    autoCollaboratorRef.current = null;
+    autoKpiRef.current = null;
   }
 
   // Ensure initial task date falls within valid bounds when opening for new task
@@ -377,8 +441,61 @@ export function AddTaskDialog({
     }
   }, [editingTask, initialIsMidWeek, open]);
 
+  // An existing draft keeps the mode it was created in; new tasks start from the catalog.
+  useEffect(() => {
+    if (!open) return;
+    setEntryMode(
+      editingTask && !editingTask.leadershipTaskTemplateId ? "free" : "template",
+    );
+  }, [open, editingTask]);
+
+  // The title and description come from the template while it is in use.
+  useEffect(() => {
+    if (!useTemplate || !leadership) return;
+    setTask(leadership.title);
+    setDescription(leadership.description);
+  }, [useTemplate, leadership]);
+
+  const handleSelectTemplate = (
+    _kpi: LeadershipKpiTemplate,
+    template: LeadershipTaskTemplate,
+    matchedKpiId: string | null,
+  ) => {
+    // The logbook-triggering stage starts as KPI Fulfilled unless the leader
+    // already chose Unmet for it (then it stays Unmet).
+    const nextType: TaskType =
+      template.isLogbookTrigger &&
+      !unmetLockedTemplateIds.includes(template.leadershipTaskTemplateId)
+        ? "KPI_FULFILLED"
+        : "KPI_UNMET";
+    setTaskType(nextType);
+    setCheckoutStatus((currentStatus) =>
+      getStatusAfterTaskTypeChange(taskType, nextType, currentStatus),
+    );
+
+    const previousKpi = autoKpiRef.current;
+    autoKpiRef.current = matchedKpiId;
+    setLinkedKpi((current) =>
+      matchedKpiId ? matchedKpiId : current === previousKpi ? "" : current,
+    );
+
+    // Tasks owned by another unit start with that unit's leader as collaborator.
+    const nextCollaborator = template.defaultCollaborator?.employeeId ?? "";
+    const previousCollaborator = autoCollaboratorRef.current;
+    autoCollaboratorRef.current = nextCollaborator || null;
+    setRelatedTo((current) =>
+      !current || current === previousCollaborator ? nextCollaborator : current,
+    );
+  };
+
   const handleTaskTypeChange = (nextTaskType: TaskType) => {
     if (!isPlanningForm) return;
+    if (nextTaskType === "KPI_FULFILLED" && fulfilledBlocked) return;
+    if (nextTaskType === "KPI_UNMET" && triggerTemplateId) {
+      setUnmetLockedTemplateIds((ids) =>
+        ids.includes(triggerTemplateId) ? ids : [...ids, triggerTemplateId],
+      );
+    }
     setTaskType(nextTaskType);
     setCheckoutStatus((currentStatus) =>
       getStatusAfterTaskTypeChange(taskType, nextTaskType, currentStatus),
@@ -569,13 +686,29 @@ export function AddTaskDialog({
       'capture', 'retain', 'activate',
     ];
     
+    if (isPlanningForm && useTemplate) {
+      if (!leadership) {
+        toast.error("Select a priority KPI and one of its qualifying tasks.");
+        return;
+      }
+      if (!leadership.isValid) {
+        setLeadershipShowErrors(true);
+        toast.error(
+          Object.values(leadership.errors)[0] ||
+            "Complete the highlighted task details.",
+        );
+        return;
+      }
+    }
+
     if (isPlanningForm && (!task || !startDate || !endDate)) {
       console.error("❌ [TASK CREATION] Validation failed: Missing required fields");
       toast.error("Please fill in all required fields");
       return;
     }
 
-    if (isPlanningForm) {
+    // Catalog tasks use the CEO office wording, so the free-text verb rule is skipped.
+    if (isPlanningForm && !useTemplate) {
       const words = task.trim().split(/\s+/);
       const firstWord = words[0].toLowerCase();
       const firstTwoWords = words.length >= 2 ? `${words[0]} ${words[1]}`.toLowerCase() : '';
@@ -724,6 +857,17 @@ export function AddTaskDialog({
       return;
     }
 
+    const templateFields =
+      useTemplate && leadership
+        ? {
+            leadershipTaskTemplateId:
+              leadership.template.leadershipTaskTemplateId,
+            leadershipTemplateValues: JSON.stringify(leadership.values),
+          }
+        : editingTask?.leadershipTaskTemplateId
+          ? { leadershipTaskTemplateId: null, leadershipTemplateValues: null }
+          : {};
+
     try {
       const taskData = {
         taskTitle: task.trim(),
@@ -743,6 +887,7 @@ export function AddTaskDialog({
           ? getPlanningCollaborationFields(editingTask, relatedTo, collaborationMessage)
           : {}),
         plannedDescription: description.trim(),
+        ...(isPlanningForm ? templateFields : {}),
         taskStartDate: taskStartDateTime.toISOString(),
         taskEndDate: taskEndDateTime.toISOString(),
         taskStatus: normalizedCheckoutStatus,
@@ -845,6 +990,56 @@ export function AddTaskDialog({
         </DialogHeader>
 
         <div className="max-h-[min(70dvh,720px)] overflow-y-auto px-4 py-6 sm:px-6">
+          {isLeader && isPlanningForm && leadershipCatalog && (
+            <div className="mb-6 space-y-3">
+              <div
+                role="group"
+                aria-label="How to add this task"
+                className="inline-flex rounded-md border border-gray-200 p-0.5 dark:border-gray-700"
+              >
+                {(
+                  [
+                    ["template", "KPI Qualifying Task"],
+                    ["free", "Other Task"],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={entryMode === mode}
+                    onClick={() => setEntryMode(mode)}
+                    className={cn(
+                      "rounded px-3 py-1.5 text-sm transition-colors",
+                      entryMode === mode
+                        ? "bg-[#3838EC] text-white"
+                        : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {entryMode === "template" && (
+                <LeadershipTaskPicker
+                  key={editingTask?.id ?? "new-task"}
+                  kpis={leadershipCatalog.kpis}
+                  callerUnits={leadershipCatalog.unitCodes}
+                  assignedKpis={assignedKpis}
+                  known={{
+                    sbuName: selectedUnit?.name,
+                    planYear: selectedPeriod?.name,
+                  }}
+                  initialTemplateId={editingTask?.leadershipTaskTemplateId}
+                  initialValues={parseStoredValues(
+                    editingTask?.leadershipTemplateValues,
+                  )}
+                  showErrors={leadershipShowErrors}
+                  onSelectTemplate={handleSelectTemplate}
+                  onChange={setLeadership}
+                />
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-5">
             {/* Task Type */}
             <div className="space-y-3">
@@ -852,7 +1047,12 @@ export function AddTaskDialog({
                 Task Type
               </Label>
               <div className="space-y-2">
-                {TASK_TYPES.map((type) => (
+                {TASK_TYPES.filter(
+                  (type) =>
+                    !useTemplate ||
+                    type.value === "KPI_UNMET" ||
+                    type.value === "KPI_FULFILLED",
+                ).map((type) => (
                   <label
                     key={type.value}
                     className={cn(
@@ -870,7 +1070,10 @@ export function AddTaskDialog({
                       onChange={(e) =>
                         handleTaskTypeChange(e.target.value as TaskType)
                       }
-                      disabled={!isPlanningForm}
+                      disabled={
+                        !isPlanningForm ||
+                        (type.value === "KPI_FULFILLED" && fulfilledBlocked)
+                      }
                       className="w-4 h-4 text-[#3838EC] border-gray-300 focus:ring-[#3838EC] disabled:cursor-not-allowed"
                     />
                     <span className="text-sm text-gray-700 dark:text-gray-300">
@@ -920,6 +1123,13 @@ export function AddTaskDialog({
                 </div>
               )}
 
+              {fulfilledBlocked && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  This logbook-triggering task is Unmet, so it can no longer be
+                  changed to KPI Fulfilled.
+                </p>
+              )}
+
               {taskType === "KPI_FULFILLED" && (
                 <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
                   KPI Fulfilled starts as <strong>Done Pending</strong> and only
@@ -958,7 +1168,7 @@ export function AddTaskDialog({
                 htmlFor="task"
                 className="text-sm font-medium text-gray-700 dark:text-gray-300"
               >
-                Task — start with an action verb{" "}
+                {useTemplate ? "Task (from the selected KPI task)" : "Task — start with an action verb"}{" "}
                 <span className="text-red-500">*</span>
               </Label>
               <Input
@@ -967,15 +1177,17 @@ export function AddTaskDialog({
                 value={task}
                 onChange={(e) => setTask(e.target.value)}
                 required
-                disabled={!isPlanningForm}
+                disabled={taskFieldsLocked}
                 className={cn(
                   "h-10 text-sm",
-                  !isPlanningForm &&
+                  taskFieldsLocked &&
                     "bg-gray-50 cursor-not-allowed opacity-60",
                 )}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                💡 Start with an action verb: Develop, Code, Refactor, Deploy, Review, Prepare, Test, etc.
+                {useTemplate
+                  ? "Filled in automatically from the KPI task and the details above."
+                  : "💡 Start with an action verb: Develop, Code, Refactor, Deploy, Review, Prepare, Test, etc."}
               </p>
 
               {/* Mid-Week Task Checkbox */}
@@ -1015,10 +1227,10 @@ export function AddTaskDialog({
                 onChange={(e) => setDescription(e.target.value)}
                 required
                 minLength={10}
-                disabled={!isPlanningForm}
+                disabled={taskFieldsLocked}
                 className={cn(
                   "min-h-[100px] text-sm resize-none",
-                  !isPlanningForm &&
+                  taskFieldsLocked &&
                     "bg-gray-50 cursor-not-allowed opacity-60",
                 )}
               />
@@ -1033,14 +1245,7 @@ export function AddTaskDialog({
                 Invite a Collaborator (Optional)
               </Label>
               <CheckboxSelect
-                options={
-                  employeesData?.employees?.items
-                    ?.filter((emp: any) => emp.employeeId !== user?.employeeId)
-                    .map((emp: any) => ({
-                      value: emp.employeeId,
-                      label: emp.fullName,
-                    })) || []
-                }
+                options={collaboratorOptions}
                 value={relatedTo ? [relatedTo] : []}
                 onChange={(vals) => setRelatedTo(vals[0] || "")}
                 placeholder="Search a person..."
@@ -1331,7 +1536,8 @@ export function AddTaskDialog({
               </div>
             )}
 
-            {/* Attachment */}
+            {/* Attachment: hidden while planning, shown at check-out */}
+            {!isPlanningForm && (
             <div className="space-y-2">
               <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
                 {checkoutEvidenceRequired ? "Evidence" : "Attachment"}{" "}
@@ -1453,6 +1659,7 @@ export function AddTaskDialog({
                 )}
               </div>
             </div>
+            )}
 
             {/* Checkout Status - only shown while editing an existing task */}
             {editingTask && (
@@ -1484,7 +1691,8 @@ export function AddTaskDialog({
               </div>
             )}
 
-            {/* Remark */}
+            {/* Remark: hidden while planning, shown at check-out */}
+            {!isPlanningForm && (
             <div className="space-y-2 sm:col-span-2 lg:col-span-1">
               <Label className="text-sm font-medium text-gray-700 dark:text-gray-300">
                 Remark {isCheckoutOnlyEdit && <span className="text-red-500">*</span>}
@@ -1508,6 +1716,7 @@ export function AddTaskDialog({
                 </p>
               )}
             </div>
+            )}
           </div>
         </div>
 

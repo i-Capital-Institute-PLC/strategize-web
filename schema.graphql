@@ -117,6 +117,7 @@ enum AssigneeType {
   DEPARTMENT
   DIVISION
   PERSONNEL
+  UNIT
 }
 
 enum AuditAction {
@@ -141,20 +142,37 @@ enum CascadeStatus {
   SUBMITTED_FOR_APPROVAL
 }
 
+enum CheckinoutScheduleWeekCoverageType {
+  LEGACY_COVERAGE
+}
+
 enum CheckinoutStatus {
   APPROVED
+  CLOSED
+  DRAFT
   OPEN
   REJECTED
   REVIEWED
   SUBMITTED
 }
 
+enum DepartureClearanceStatus {
+  APPROVED
+  CANCELLED
+  PENDING
+  REJECTED
+}
+
 enum EmployeeRole {
   ADMIN
+  CEO
   COORDINATOR
+  DCEO
   DIRECTOR
+  HR
   MANAGER
   NORMAL
+  SMEAL
   SUPER_ADMIN
 }
 
@@ -185,12 +203,107 @@ enum EvaluationStatus {
   SUBMITTED
 }
 
+enum EvidenceApprovalStatus {
+  APPROVED
+  CANCELLED
+  PENDING
+  REJECTED
+}
+
+enum InitiativeScopeType {
+  DEPARTMENT
+  DIVISION
+  ORGANIZATION
+  PERSONNEL
+}
+
 enum InitiativeStatus {
   ACTIVE
   CANCELLED
   COMPLETED
   DRAFT
   ON_HOLD
+}
+
+enum KpiActualBasisSource {
+  ENTER_ACTUAL_BASIS
+  LINKED_KPI_ACTUAL
+  USE_APPROVED_BASIS
+}
+
+enum KpiAggregationMethod {
+  DENOMINATOR_WEIGHTED_AVERAGE
+  SIMPLE_AVERAGE
+  SUM
+}
+
+enum KpiAggregationWeightSource {
+  APPROVED_ACTUAL
+  PLANNED_TARGET
+}
+
+enum KpiCalculationBasisSource {
+  DIRECT_VALUE
+  LINKED_KPI
+  NONE
+}
+
+enum KpiCalculationType {
+  MANUAL_VALUE
+  RATIO_FORMULA
+  SCALAR_FORMULA
+  WEIGHTED_INDEX
+}
+
+enum KpiCarryPolicy {
+  ADDITIVE
+  NONE
+}
+
+enum KpiCategoryFilter {
+  ALL
+  FINANCIAL
+  NON_FINANCIAL
+}
+
+enum KpiContributionRelationship {
+  SUPPORT
+}
+
+enum KpiFormulaDefinitionStatus {
+  APPROVED
+  ARCHIVED
+  DRAFT
+}
+
+enum KpiFormulaExpressionOperator {
+  ADD
+  SUBTRACT
+}
+
+enum KpiFormulaExpressionSide {
+  DENOMINATOR
+  NUMERATOR
+  SCALAR
+}
+
+enum KpiFormulaQuarterCalculationStatus {
+  CALCULATED
+  NOT_CALCULABLE
+  ZERO_RESULT
+}
+
+enum KpiFormulaQuarterReconciliationStatus {
+  INVALID
+  LOCKED
+  PENDING_INPUT
+  VALID
+}
+
+enum KpiFormulaSourceType {
+  CONSTANT
+  KPI
+  METRIC
 }
 
 enum KpiFrequency {
@@ -201,13 +314,25 @@ enum KpiFrequency {
   WEEKLY
 }
 
+enum KpiLinkPurpose {
+  LOGBOOK
+  TASK
+}
+
 enum KpiMeasurementUnit {
   BOOLEAN
   CURRENCY
   CUSTOM
+  HOUR
   NUMBER
   PERCENTAGE
   RATING
+}
+
+enum KpiMode {
+  AGGREGATED
+  DIRECT
+  HYBRID
 }
 
 enum KpiProgressStatus {
@@ -218,11 +343,66 @@ enum KpiProgressStatus {
   ON_TRACK
 }
 
+enum KpiQuarterPlanSource {
+  LEGACY_BACKFILL
+  MANUAL
+  SYSTEM
+}
+
+enum KpiQuarterPlanStatus {
+  APPROVED
+  DRAFT
+  LOCKED
+  PENDING
+  REJECTED
+}
+
+enum KpiQuarterReportLevel {
+  CORPORATE
+  DEPARTMENT
+  DIVISION
+  INDIVIDUAL
+  UNIT
+}
+
+enum KpiQuarterReportScope {
+  DEPARTMENT
+  DIVISION
+  ORGANIZATION
+  SELF
+}
+
+enum KpiQuarterResultStatus {
+  FINAL
+  PROVISIONAL
+}
+
+enum KpiQuarterlyAggregationMethod {
+  AVERAGE
+  SUM
+}
+
+enum KpiResultDirection {
+  HIGHER_IS_BETTER
+  LOWER_IS_BETTER
+  TARGET_RANGE
+}
+
+enum KpiResultInputMode {
+  NUMERATOR
+  RATE_AND_BASIS
+}
+
 enum KpiStatus {
   APPROVED
   NOT_SUBMITTED
   PENDING
   REJECTED
+}
+
+enum KpiTargetRangeOutsidePolicy {
+  NEAREST_BOUND_RATIO
+  ZERO_OUTSIDE
 }
 
 enum KpiTargetStatus {
@@ -232,14 +412,36 @@ enum KpiTargetStatus {
   REJECTED
 }
 
+enum KpiTemporalRollupMethod {
+  AVERAGE
+  COHORT
+  LATEST_APPROVED
+  PERIOD_END_SNAPSHOT
+  PERIOD_START_SNAPSHOT
+  SUM
+  SUM_COMPONENTS_THEN_DIVIDE
+  WEIGHTED_INDEX
+}
+
 enum KpiType {
   INDIVIDUAL
   SHARED
 }
 
 enum KpiUnitType {
+  COUNT
+  CURRENCY
+  HOUR
   NUMBER
   PERCENT
+  PERCENTAGE_POINTS
+  RATIO
+}
+
+enum KpiZeroDenominatorPolicy {
+  BLOCK
+  NOT_CALCULABLE
+  ZERO
 }
 
 enum LogbookEntryStatus {
@@ -247,6 +449,14 @@ enum LogbookEntryStatus {
   DRAFT
   REJECTED
   SUBMITTED
+}
+
+enum LogbookEvidenceType {
+  CERTIFICATE
+  EMAIL
+  FILE
+  IMAGE
+  LINK
 }
 
 enum NotificationStatus {
@@ -266,6 +476,11 @@ enum NotificationType {
   KPI_UPDATE
   OVERDUE_ALERT
   SYSTEM_ALERT
+}
+
+enum ObjectiveCascadeType {
+  SUPPORT
+  TARGET_ALLOCATION
 }
 
 enum ObjectiveLevel {
@@ -293,6 +508,7 @@ enum ObjectiveType {
   DEPARTMENT
   DIVISION
   PERSONNEL
+  UNIT
 }
 
 enum PermissionAction {
@@ -319,6 +535,27 @@ enum PermissionScope {
   TEAM
 }
 
+enum ScheduleSessionDisposition {
+  ADOPTABLE
+  CONFLICT
+  COVERED_BY_LEGACY
+  MISSING
+  PARTIAL_OVERLAP
+  PERIOD_MISMATCH
+}
+
+enum ScorecardLevel {
+  CORPORATE
+  DEPARTMENT
+  DIVISION
+  INDIVIDUAL
+}
+
+enum SmealPortal {
+  CORPORATE
+  MANAGER
+}
+
 enum StrategicPeriodStatus {
   ACTIVE
   ARCHIVED
@@ -339,6 +576,7 @@ enum SubmissionLevel {
   DEPARTMENT
   DIVISION
   PERSONNEL
+  UNIT
 }
 
 enum SubmissionStatus {
@@ -350,6 +588,13 @@ enum SubmissionStatus {
 enum SubmissionType {
   KPI
   OBJECTIVE
+}
+
+enum SupportPerformanceReadinessStatus {
+  NO_LOCAL_KPI
+  PENDING_APPROVAL
+  PLANNING_INCOMPLETE
+  READY
 }
 
 enum SystemModule {
@@ -373,20 +618,109 @@ enum SystemModule {
   USER_MANAGEMENT
 }
 
+enum TargetAdjustmentType {
+  DEMOTION_REALLOCATE
+  DEPARTURE_SWEEP
+  DEPT_TO_DIVISION_SURRENDER
+  DIVISION_CASCADE_RESERVE
+  DIVISION_SWEEP
+  DIVISION_TO_DEPT_ALLOCATE
+  INTERNAL_TRANSFER
+  NEW_HIRE_ALLOCATION
+  PEER_REBALANCE
+  PROMOTION_NEW_KPI_ALLOCATE
+  PROMOTION_OLD_KPI_CLOSE
+}
+
+enum TaskCollaborationRequestStatus {
+  ACCEPTED
+  CANCELLED
+  EXPIRED
+  PENDING
+  REJECTED
+}
+
+enum TaskCompletionPeriodType {
+  DAILY
+  MONTHLY
+  WEEKLY
+}
+
+enum TaskCompletionSortDirection {
+  ASC
+  DESC
+}
+
+enum TaskCompletionSortField {
+  COMPLETED_TASKS
+  COMPLETION_RATE
+  EMPLOYEE_NAME
+  PERIOD_START
+  STATUS
+  TOTAL_TASKS
+}
+
+enum TaskCompletionStatus {
+  CRITICAL
+  EXCELLENT
+  GOOD
+  LOW
+  NO_DATA
+  WATCH
+}
+
 enum TaskLinkType {
   INITIATIVE_FULFILLED
   INITIATIVE_UNMET
   KPI_FULFILLED
-  KPI_UNMATE
-  SELF_DEVELOPMENT
+  KPI_UNMET
+  SELF_DEVELOPMENT_FULFILLED
+  SELF_DEVELOPMENT_UNMET
   UNLINKED
+}
+
+enum TaskPlanningReviewDecision {
+  APPROVED
+  PENDING
+  REJECTED
 }
 
 enum TaskStatus {
   CANCELLED
   DONE
+  DONE_PENDING
   NOT_DONE
   POSTPONED
+}
+
+enum TaskSubmissionStatus {
+  APPROVED
+  DRAFT
+  PENDING_APPROVAL
+  PERSONAL_TODO
+  SUBMITTED
+}
+
+input ApproveDepartureClearanceInput {
+  departureClearanceRequestId: ID!
+  notes: String
+}
+
+input ApproveKpiFormulaDefinitionInput {
+  id: ID!
+  organizationId: ID!
+}
+
+input ApproveObjectiveWithKpisInput {
+  kpiSubmissionIds: [ID!]
+  objectiveSubmissionId: ID!
+  reason: String
+}
+
+input AssignEvaluatorItem {
+  evaluatorUserId: ID!
+  relationType: EvaluationRelationType!
+  weightPercent: Float!
 }
 
 input AssignObjectiveInput {
@@ -395,6 +729,126 @@ input AssignObjectiveInput {
   assignerId: ID!
   kpis: [ID!]!
   objectiveId: ID!
+}
+
+input AssignSharedKPIInput {
+  assignedBy: String!
+  assignedWeight: Float!
+  employeeId: String!
+  organizationId: String!
+  semiAnnualPeriodId: String!
+  sharedKpiId: String!
+}
+
+input BulkAssignEvaluatorsInput {
+  assignments: [BulkEvaluatorAssignment!]!
+  evaluationCycleId: ID!
+  overrideExisting: Boolean
+}
+
+input BulkAssignKpiToDepartmentsInput {
+  assignedById: ID
+  cap: Float
+  departments: [DepartmentAssignmentInput!]!
+  distributionMethod: String!
+  divisionKpiAssignmentId: ID!
+  strategicPeriodId: ID!
+}
+
+input BulkAssignKpiToDivisionsInput {
+  assignedById: ID
+  cap: Float
+  corporateKpiAssignmentId: ID!
+  distributionMethod: String!
+  divisions: [DivisionAssignmentInput!]!
+  strategicPeriodId: ID!
+}
+
+input BulkAssignKpiToEmployeesInput {
+  assignedById: ID
+  cap: Float
+  departmentKpiAssignmentId: ID!
+  distributionMethod: String!
+  employees: [EmployeeAssignmentInput!]!
+  strategicPeriodId: ID!
+}
+
+input BulkAssignSharedKPIInput {
+  assignedBy: String!
+  assignedWeight: Float!
+  employeeIds: [String!]!
+  organizationId: String!
+  semiAnnualPeriodId: String!
+  sharedKpiId: String!
+}
+
+input BulkEvaluatorAssignment {
+  evaluateeUserId: ID!
+  evaluators: [AssignEvaluatorItem!]!
+}
+
+input BulkUpdateWeightsInput {
+  evaluationCycleId: ID!
+  weights: [EvaluatorWeightInput!]!
+}
+
+input CascadeKpiAllocationInput {
+  assigneeId: ID!
+  directBasisTargets: [KpiDirectBasisTargetInput!]
+  directBasisValue: String
+  formulaQuarterInputs: [KpiFormulaQuarterMetricInput!]
+  kpiId: ID!
+  targetValue: Float
+  targets: [KpiTargetInput!]
+}
+
+input CascadeObjectiveInput {
+  assigneeIds: [ID!]!
+  assigneeType: AssigneeType!
+  assignerId: ID!
+  kpiAllocations: [CascadeKpiAllocationInput!]
+  kpiIds: [ID!]
+  objectiveId: ID!
+}
+
+input CascadeObjectiveRecipientInput {
+  assigneeId: ID!
+  assigneeType: AssigneeType!
+  kpiAllocations: [CascadeRecipientKpiAllocationInput!]!
+}
+
+input CascadeObjectiveV2Input {
+  assignerId: ID!
+  objectiveId: ID!
+  recipients: [CascadeObjectiveRecipientInput!]!
+}
+
+input CascadeRecipientKpiAllocationInput {
+  directBasisTargets: [KpiDirectBasisTargetInput!]
+  directBasisValue: String
+  formulaQuarterInputs: [KpiFormulaQuarterMetricInput!]
+  kpiId: ID!
+  targetValue: Float
+  targets: [KpiTargetInput!]
+}
+
+input CeoMonthlyReportFiltersInput {
+  monthInQuarter: Int!
+  quarter: Int!
+  year: Int!
+}
+
+input ChangePasswordInput {
+  newPassword: String!
+  oldPassword: String!
+}
+
+input CheckinoutScheduleInput {
+  participantEmployeeIds: [ID!]!
+  rangeEndDate: String!
+  rangeStartDate: String!
+  strategicPlanId: ID!
+  title: String
 }
 
 input CreateActivityInput {
@@ -444,7 +898,6 @@ input CreateApprovalWorkflowInput {
   entityId: ID!
   entityType: String!
   organizationId: ID!
-  submittedById: ID
 }
 
 input CreateAssessmentResponseInput {
@@ -470,6 +923,16 @@ input CreateAuditLogInput {
   userId: ID
 }
 
+input CreateCascadeMappingInput {
+  sourceEntityId: ID!
+  sourceKpiId: ID!
+  sourceLevel: ScorecardLevel!
+  strategicPeriodId: ID!
+  targetEntityId: ID!
+  targetKpiId: ID!
+  targetLevel: ScorecardLevel!
+}
+
 input CreateCheckinoutSessionInput {
   employeeUserId: ID!
   organizationId: ID
@@ -483,14 +946,18 @@ input CreateCheckinoutSessionInput {
 input CreateCheckinoutTaskInput {
   achievedDescription: String
   challenges: String
+  collaborationRequestMessage: String
   evidenceUrl: String
+  isMidWeekTask: Boolean
+  kpiAchievedValue: Float
+  leadershipTaskTemplateId: ID
+  leadershipTemplateValues: String
   linkedInitiativeId: ID
   linkedKpiId: ID
   linkedObjectiveId: ID
   nextSteps: String
-  plannedDescription: String
+  plannedDescription: String!
   relatedToEmployeeId: ID
-  requiresApproval: Boolean
   sessionId: ID!
   taskEndDate: DateTime!
   taskLinkType: TaskLinkType!
@@ -504,6 +971,7 @@ input CreateCompetencyAssessmentInput {
   evaluationCycleId: ID!
   evaluatorUserId: ID!
   relationType: EvaluationRelationType!
+  weightPercent: Float!
 }
 
 input CreateCompetencyIndicatorInput {
@@ -553,6 +1021,8 @@ input CreateDivisionInput {
 input CreateEmployeeInput {
   email: String!
   fullName: String!
+  managerId: ID
+  organizationId: ID
   password: String!
   phoneNumber: String!
   picture: String!
@@ -568,11 +1038,14 @@ input CreateEvaluationCycleInput {
   name: String!
   organizationId: ID!
   startDate: String!
+  status: EvaluationCycleStatus
   strategicPeriodId: ID
+  totalEvaluationWeight: Float
 }
 
 input CreateEvaluationWeightConfigInput {
   evaluationCycleId: ID!
+  isEnabled: Boolean
   relationType: EvaluationRelationType!
   weightPercent: Float!
 }
@@ -595,16 +1068,30 @@ input CreateInitiativeInput {
   dueDate: String
   organizationId: ID!
   ownerUserId: ID
+  scopeId: ID!
+  scopeType: InitiativeScopeType!
   startDate: String
   status: InitiativeStatus
   strategicObjectiveId: ID!
   title: String!
 }
 
+input CreateKpiAssignmentCorporateInput {
+  assignedById: ID
+  cap: Float
+  kpiId: ID!
+  organizationId: ID!
+  strategicPeriodId: ID!
+  targetValue: Float
+  weight: Float
+}
+
 input CreateKpiAssignmentDepartmentInput {
   assignedById: ID
+  cap: Float
   departmentId: ID!
   kpiId: ID!
+  parentWeightAllocation: Float
   strategicPeriodId: ID!
   targetValue: Float
   weight: Float
@@ -612,8 +1099,10 @@ input CreateKpiAssignmentDepartmentInput {
 
 input CreateKpiAssignmentDivisionInput {
   assignedById: ID
+  cap: Float
   divisionId: ID!
   kpiId: ID!
+  parentWeightAllocation: Float
   strategicPeriodId: ID!
   targetValue: Float
   weight: Float
@@ -621,33 +1110,83 @@ input CreateKpiAssignmentDivisionInput {
 
 input CreateKpiAssignmentEmployeeInput {
   assignedById: ID
+  cap: Float
   kpiId: ID!
+  parentWeightAllocation: Float
   strategicPeriodId: ID!
   targetValue: Float
   userId: ID!
   weight: Float
 }
 
+input CreateKpiContributionLinkInput {
+  expectedImpact: String
+  instruction: String
+  sourceKpiId: ID!
+  supportingKpiId: ID!
+}
+
+input CreateKpiFormulaDefinitionInput {
+  calculationType: KpiCalculationType!
+  components: [KpiFormulaComponentInput!]
+  denominatorKpiId: ID
+  denominatorMetricDefinitionId: ID
+  denominatorSourceType: KpiFormulaSourceType
+  denominatorTerms: [KpiFormulaExpressionTermInput!]
+  effectiveFrom: DateTime
+  effectiveTo: DateTime
+  kpiId: ID!
+  multiplier: Float
+  numeratorKpiId: ID
+  numeratorMetricDefinitionId: ID
+  numeratorSourceType: KpiFormulaSourceType
+  numeratorTerms: [KpiFormulaExpressionTermInput!]
+  organizationId: ID!
+  resultDirection: KpiResultDirection!
+  scalarTerm: KpiFormulaExpressionTermInput
+  targetRangeMax: String
+  targetRangeMin: String
+  targetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy
+  temporalRollupMethod: KpiTemporalRollupMethod!
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy
+}
+
 input CreateKpiInput {
+  actualBasisSource: KpiActualBasisSource
+  aggregationMethod: KpiAggregationMethod
+  aggregationWeightSource: KpiAggregationWeightSource
   assigneeId: ID
   assigneeType: AssigneeType
   assignerId: ID
   baseline: Float
   baselineValue: Float
+  basisUnitType: KpiUnitType
+  calculationBasisSource: KpiCalculationBasisSource
+  carryPolicy: KpiCarryPolicy
   customUnitLabel: String
+  denominatorLabel: String
   description: String
+  directBasisTargets: [KpiDirectBasisTargetInput!]
+  directBasisValue: String
   frequency: KpiFrequency!
   initiativeId: ID
+  isSupervisoryMode: Boolean
+  kpiMode: KpiMode
   kpiType: KpiType
+  managerRetentionPercent: Float
   measurementUnit: KpiMeasurementUnit!
   name: String!
+  numeratorLabel: String
   organizationId: ID!
   parentId: ID
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod
   strategicObjectiveId: ID
   targetValue: Float!
   targets: [KpiTargetInput!]
   unitType: KpiUnitType
   weight: Float
+  weightingBasisKpiId: ID
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy
 }
 
 input CreateKpiUpdateInput {
@@ -663,21 +1202,39 @@ input CreateKpiUpdateInput {
 
 input CreateLogbookEntryInput {
   activityDescription: String!
-  checkinoutTaskId: ID
+  contributionUnit: String
   decisionsMade: String
   entryDate: String!
   evidenceDescription: String
+  evidenceItems: [LogbookEvidenceInput!]
   evidenceUrl: String
   kpiAchievedValue: Float
+  kpiActualBasisExact: String
+  kpiActualDenominator: Float
+  kpiActualNumeratorExact: String
+  kpiActualRateExact: String
   kpiCompletionPercent: Float
+  kpiResultInputMode: KpiResultInputMode
   kpiTargetValue: Float
   lessonsLearned: String
   linkedInitiativeId: ID
   linkedKpiId: ID
   linkedObjectiveId: ID
+  metricObservations: [MetricObservationInput!]
   organizationId: ID!
   risksIssues: String
   strategicPeriodId: ID!
+}
+
+input CreateMetricDefinitionInput {
+  code: String!
+  description: String
+  isActive: Boolean
+  measurementUnit: KpiMeasurementUnit!
+  name: String!
+  organizationId: ID!
+  temporalRollupMethod: KpiTemporalRollupMethod!
+  unitType: KpiUnitType!
 }
 
 input CreateNodeTypeInput {
@@ -719,6 +1276,13 @@ input CreateObjectiveInput {
   weight: Float
 }
 
+input CreateObjectiveSupportSourceInput {
+  expectedImpact: String
+  instruction: String
+  sourceCorporateKpiId: ID!
+  supportObjectiveId: ID!
+}
+
 input CreateOrganizationInput {
   address: String
   city: String
@@ -734,12 +1298,28 @@ input CreateOrganizationInput {
   website: String
 }
 
-input CreatePerformanceWeightConfigInput {
-  competencyWeight: Float!
-  individualKpiWeight: Float!
+input CreateOrganizationKpiFormulaTemplateInput {
+  calculationType: KpiCalculationType!
+  denominatorMetricDefinitionId: ID
+  description: String
+  isActive: Boolean
+  multiplier: Float
+  name: String!
+  numeratorMetricDefinitionId: ID
   organizationId: ID!
-  sharedKpiWeight: Float!
-  strategicPeriodId: ID!
+  resultDirection: KpiResultDirection!
+  targetRangeMax: String
+  targetRangeMin: String
+  targetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy
+  temporalRollupMethod: KpiTemporalRollupMethod!
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy!
+}
+
+input CreatePerformanceConfigInput {
+  createdBy: String!
+  organizationId: String!
+  ownPerformanceWeight: Float!
+  semiAnnualPeriodId: String!
 }
 
 input CreatePermissionDefinitionInput {
@@ -787,6 +1367,24 @@ input CreateRolePermissionInput {
   roleId: ID!
 }
 
+input CreateSemiAnnualPeriodInput {
+  endDate: String!
+  name: String!
+  organizationId: String!
+  semester: String!
+  startDate: String!
+  strategicPeriodId: String!
+}
+
+input CreateSharedKPIInput {
+  achievementScore: Float!
+  description: String
+  kpiId: String
+  name: String!
+  organizationId: String!
+  semiAnnualPeriodId: String!
+}
+
 input CreateSharedKpiParticipantInput {
   assignedById: ID
   contributionWeight: Float
@@ -827,12 +1425,58 @@ input CreateSubmissionInput {
   type: SubmissionType!
 }
 
+input CreateSupportKpiInput {
+  actualBasisSource: KpiActualBasisSource
+  aggregationMethod: KpiAggregationMethod
+  aggregationWeightSource: KpiAggregationWeightSource
+  baseline: Float
+  baselineValue: Float
+  basisUnitType: KpiUnitType
+  calculationBasisSource: KpiCalculationBasisSource
+  carryPolicy: KpiCarryPolicy
+  customUnitLabel: String
+  denominatorLabel: String
+  description: String
+  directBasisTargets: [KpiDirectBasisTargetInput!]
+  directBasisValue: String
+  frequency: KpiFrequency!
+  isSupervisoryMode: Boolean
+  kpiMode: KpiMode
+  kpiType: KpiType
+  managerRetentionPercent: Float
+  measurementUnit: KpiMeasurementUnit!
+  name: String!
+  numeratorLabel: String
+  objectiveId: ID!
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod
+  sourceCorporateKpiIds: [ID!]!
+  targetValue: Float!
+  targets: [KpiTargetInput!]!
+  unitType: KpiUnitType
+  weight: Float!
+  weightingBasisKpiId: ID
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy
+}
+
+input CreateSupportObjectiveAssignmentInput {
+  assigneeId: ID!
+  assigneeType: AssigneeType!
+  description: String
+  parentObjectiveId: ID!
+  sources: [SupportObjectiveAssignmentSourceInput!]!
+  title: String
+}
+
 input CreateSystemConfigurationInput {
   checkinDayOfWeek: Int
   checkoutDayOfWeek: Int
+  defaultKpiResultDirection: KpiResultDirection
+  defaultKpiTargetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy
+  defaultKpiZeroDenominatorPolicy: KpiZeroDenominatorPolicy
   defaultRatingScaleMax: Int
   defaultRatingScaleMin: Int
   enableEmailNotifications: Boolean
+  enableFormulaKpis: Boolean
   enableLogbookAttachments: Boolean
   enableSharedKpis: Boolean
   fiscalYearStartMonth: Int
@@ -843,9 +1487,20 @@ input CreateSystemConfigurationInput {
 input CreateTeamInput {
   departmentId: ID
   description: String
+  divisionId: ID
   name: String!
   organizationId: ID!
   teamLeadUserId: ID
+}
+
+input CreateUnitInput {
+  departmentId: ID
+  description: String
+  divisionId: ID
+  memberIds: [ID!]
+  name: String!
+  organizationId: ID!
+  unitLeadUserId: ID
 }
 
 input CreateUserPermissionOverrideInput {
@@ -874,25 +1529,347 @@ input CreateUserSessionInput {
   userId: ID!
 }
 
+input CreateWeightConfigInput {
+  activityWeight: Float!
+  competencyWeight: Float!
+  kpiWeight: Float!
+  notes: String
+  organizationId: String!
+  strategicPeriodId: String
+}
+
+input DepartmentAssignmentInput {
+  customParentWeightAllocation: Float
+  departmentId: ID!
+  targetValue: Float!
+}
+
+input DistributeHoldingPoolQuotaInput {
+  allocations: [QuotaAllocationItemInput!]!
+  annualStrategicPeriodId: ID!
+  departmentId: ID!
+  parentKpiId: ID!
+  quarterNumber: Int!
+  reason: String
+}
+
+input DivisionAssignmentInput {
+  customParentWeightAllocation: Float
+  divisionId: ID!
+  targetValue: Float!
+}
+
+input EmployeeAssignmentInput {
+  customParentWeightAllocation: Float
+  targetValue: Float!
+  userId: ID!
+}
+
+input EvaluatorWeightInput {
+  isEnabled: Boolean!
+  relationType: EvaluationRelationType!
+  weightPercent: Float!
+}
+
+input HierarchyTaskCompletionAnalyticsInput {
+  departmentId: ID
+  divisionId: ID
+  employeeId: ID
+  endDate: String!
+  limit: Int!
+  page: Int!
+  periodType: TaskCompletionPeriodType!
+  sortBy: TaskCompletionSortField!
+  sortDirection: TaskCompletionSortDirection!
+  startDate: String!
+  status: TaskCompletionStatus
+  strategicPeriodId: ID
+}
+
+input KpiDirectBasisTargetInput {
+  timeline: String!
+  value: String!
+}
+
+input KpiFormulaComponentInput {
+  metricDefinitionId: ID
+  position: Int!
+  sourceKpiId: ID
+  sourceType: KpiFormulaSourceType!
+  weight: String!
+}
+
+input KpiFormulaExpressionTermInput {
+  constantValueExact: String
+  factorExact: String
+  metricDefinitionId: ID
+  operator: KpiFormulaExpressionOperator
+  position: Int!
+  sourceKpiId: ID
+  sourceType: KpiFormulaSourceType!
+}
+
+input KpiFormulaQuarterComponentInput {
+  formulaComponentId: ID!
+  plannedValue: String
+  quarterNumber: Int!
+}
+
+input KpiFormulaQuarterExpressionTermInput {
+  formulaExpressionTermId: ID!
+  plannedValue: String
+}
+
+input KpiFormulaQuarterMetricInput {
+  denominatorPlannedValue: String
+  expressionTerms: [KpiFormulaQuarterExpressionTermInput!]
+  numeratorPlannedValue: String
+  quarterNumber: Int!
+}
+
+input KpiQuarterReportFiltersInput {
+  annualStrategicPeriodId: ID!
+  cascadeType: ObjectiveCascadeType
+  departmentId: ID
+  divisionId: ID
+  employeeId: ID
+  includeHistorical: Boolean
+  kpiCategory: KpiCategoryFilter
+  kpiIds: [ID!]
+  kpiMode: KpiMode
+  level: ScorecardLevel
+  limit: Int!
+  page: Int!
+  planStatus: KpiQuarterPlanStatus
+  quarterNumber: Int
+  resultStatus: KpiQuarterResultStatus
+  search: String
+  unitId: ID
+}
+
 input KpiTargetInput {
+  isApplicable: Boolean
   target: Float!
   timeline: String!
 }
 
+input LogbookEvidenceInput {
+  mimeType: String
+  name: String
+  size: Int
+  type: LogbookEvidenceType!
+  value: String!
+}
+
 input LoginEmployeeInput {
+  chooseSmealPortal: Boolean
   email: String!
   password: String!
+}
+
+input MetricObservationInput {
+  metricDefinitionId: ID!
+  observedAt: String
+  value: String!
+}
+
+input NewRoleKpiAllocationInput {
+  measurementUnit: String!
+  name: String!
+  parentKpiId: ID!
+  quarterlyTargets: [Float!]!
+  unitType: String!
+  weight: Float!
 }
 
 input OrgChartNodeInput {
   children: [OrgChartNodeInput!]!
   color: String
   id: ID!
+  legacyId: String
   level: Int!
   name: String!
   nodeTypeId: ID
   parentId: ID
   subtitle: String
+}
+
+input PerformanceReportFilters {
+  departmentId: ID
+  divisionId: ID
+  endDate: String
+  objectiveLevel: ObjectiveLevel
+  organizationId: ID!
+  startDate: String
+  strategicPeriodId: ID!
+  teamId: ID
+  userId: ID
+}
+
+input PersonalTaskCompletionAnalyticsInput {
+  endDate: String!
+  limit: Int!
+  page: Int!
+  periodType: TaskCompletionPeriodType!
+  sortBy: TaskCompletionSortField!
+  sortDirection: TaskCompletionSortDirection!
+  startDate: String!
+  status: TaskCompletionStatus
+  strategicPeriodId: ID
+}
+
+input ProcessInternalTransferInput {
+  annualStrategicPeriodId: ID
+  assignAsHead: Boolean
+  effectiveDate: String!
+  employeeId: ID!
+  fromDepartmentId: ID!
+  reason: String!
+  toDepartmentId: ID!
+}
+
+input ProcessRoleTransitionInput {
+  annualStrategicPeriodId: ID!
+  closeOldKpiIds: [ID!]!
+  departmentId: ID!
+  effectiveQuarter: Int!
+  employeeId: ID!
+  newKpiAllocations: [NewRoleKpiAllocationInput!]!
+  newRole: EmployeeRole
+  newTitle: String!
+  reason: String!
+  transitionType: String!
+}
+
+input QuotaAllocationItemInput {
+  childKpiId: ID
+  employeeId: ID!
+  notes: String
+  prorationDays: Int
+  targetDelta: Float!
+  totalQuarterDays: Int
+}
+
+input ReallocateDivisionPoolInput {
+  amount: Float!
+  annualStrategicPeriodId: ID!
+  destinationDepartmentId: ID!
+  divisionId: ID!
+  kpiId: ID!
+  quarterNumber: Int!
+  reason: String!
+}
+
+input RejectDepartureClearanceInput {
+  departureClearanceRequestId: ID!
+  reason: String!
+}
+
+input ReorderKpiInput {
+  kpiId: ID!
+  order: Int!
+}
+
+input ReorderObjectiveInput {
+  objectiveId: ID!
+  order: Int!
+}
+
+input RequestDepartureClearanceInput {
+  annualStrategicPeriodId: ID
+  departmentId: ID!
+  effectiveDate: String!
+  employeeId: ID!
+  reason: String!
+}
+
+input RescheduleCheckinoutSessionsInput {
+  checkinoutSessionIds: [ID!]!
+  weekEndDate: String!
+  weekStartDate: String!
+}
+
+input ReserveDivisionPoolInput {
+  amount: Float!
+  annualStrategicPeriodId: ID!
+  divisionId: ID!
+  kpiId: ID!
+  quarterNumber: Int!
+  reason: String!
+}
+
+input RespondTaskCollaborationInput {
+  requestId: ID!
+  responseMessage: String
+}
+
+input ReviewLogbookEvidenceInput {
+  decision: EvidenceApprovalStatus!
+  logbookEvidenceApprovalId: ID!
+  rejectionReason: String
+}
+
+input ReviewTaskPlanningInput {
+  decision: TaskPlanningReviewDecision!
+  reason: String
+  taskId: ID!
+}
+
+input SetKpiFormulaQuarterComponentInputsInput {
+  annualPeriodId: ID!
+  inputs: [KpiFormulaQuarterComponentInput!]!
+  kpiId: ID!
+  organizationId: ID!
+}
+
+input SetKpiFormulaQuarterMetricInputsInput {
+  annualPeriodId: ID!
+  inputs: [KpiFormulaQuarterMetricInput!]!
+  kpiId: ID!
+  organizationId: ID!
+}
+
+input SupportObjectiveAssignmentSourceInput {
+  expectedImpact: String
+  instruction: String
+  sourceCorporateKpiId: ID!
+}
+
+input SupportPerformanceReportFiltersInput {
+  annualStrategicPeriodId: ID!
+  departmentId: ID
+  divisionId: ID
+  includeHistorical: Boolean
+  limit: Int!
+  page: Int!
+  quarterNumber: Int
+  sourceCorporateKpiId: ID
+}
+
+input SurrenderDeptToDivisionInput {
+  amount: Float!
+  annualStrategicPeriodId: ID!
+  departmentId: ID!
+  divisionId: ID!
+  kpiId: ID!
+  quarterNumber: Int!
+  reason: String!
+}
+
+input SweepDepartureInput {
+  annualStrategicPeriodId: ID!
+  effectiveDate: String!
+  employeeId: ID!
+  reason: String!
+}
+
+input UnifiedPerformanceFilters {
+  departmentId: ID
+  divisionId: ID
+  employeeId: ID
+  includeInactive: Boolean
+  organizationId: ID!
+  strategicPeriodId: ID
 }
 
 input UpdateActivityInput {
@@ -925,8 +1902,6 @@ input UpdateApprovalWorkflowInput {
   action: ApprovalAction
   approvalWorkflowId: ID!
   comments: String
-  reviewedAt: DateTime
-  reviewedById: ID
 }
 
 input UpdateAssessmentResponseInput {
@@ -940,6 +1915,7 @@ input UpdateCheckinoutSessionInput {
   checkinoutSessionId: ID!
   checkoutSubmittedAt: DateTime
   employeeUserId: ID
+  isLocked: Boolean
   organizationId: ID
   overallRating: Float
   overallStatus: CheckinoutStatus
@@ -956,14 +1932,18 @@ input UpdateCheckinoutTaskInput {
   achievedDescription: String
   challenges: String
   checkinoutTaskId: ID!
+  collaborationRequestMessage: String
   evidenceUrl: String
+  isMidWeekTask: Boolean
+  kpiAchievedValue: Float
+  leadershipTaskTemplateId: ID
+  leadershipTemplateValues: String
   linkedInitiativeId: ID
   linkedKpiId: ID
   linkedObjectiveId: ID
   nextSteps: String
   plannedDescription: String
   relatedToEmployeeId: ID
-  requiresApproval: Boolean
   sessionId: ID
   taskEndDate: DateTime
   taskLinkType: TaskLinkType
@@ -1033,6 +2013,8 @@ input UpdateEmployeeInput {
   email: String
   employeeId: ID!
   fullName: String
+  managerId: ID
+  organizationId: ID
   password: String
   phoneNumber: String
   picture: String
@@ -1051,11 +2033,13 @@ input UpdateEvaluationCycleInput {
   startDate: String
   status: EvaluationCycleStatus
   strategicPeriodId: ID
+  totalEvaluationWeight: Float
 }
 
 input UpdateEvaluationWeightConfigInput {
   evaluationCycleId: ID
   evaluationWeightConfigId: ID!
+  isEnabled: Boolean
   relationType: EvaluationRelationType
   weightPercent: Float
 }
@@ -1074,17 +2058,32 @@ input UpdateInitiativeInput {
   initiativeId: ID!
   organizationId: ID
   ownerUserId: ID
+  scopeId: ID
+  scopeType: InitiativeScopeType
   startDate: String
   status: InitiativeStatus
   strategicObjectiveId: ID
   title: String
 }
 
+input UpdateKpiAssignmentCorporateInput {
+  assignedById: ID
+  cap: Float
+  kpiAssignmentCorporateId: ID!
+  kpiId: ID
+  organizationId: ID
+  strategicPeriodId: ID
+  targetValue: Float
+  weight: Float
+}
+
 input UpdateKpiAssignmentDepartmentInput {
   assignedById: ID
+  cap: Float
   departmentId: ID
   kpiAssignmentDepartmentId: ID!
   kpiId: ID
+  parentWeightAllocation: Float
   strategicPeriodId: ID
   targetValue: Float
   weight: Float
@@ -1092,9 +2091,11 @@ input UpdateKpiAssignmentDepartmentInput {
 
 input UpdateKpiAssignmentDivisionInput {
   assignedById: ID
+  cap: Float
   divisionId: ID
   kpiAssignmentDivisionId: ID!
   kpiId: ID
+  parentWeightAllocation: Float
   strategicPeriodId: ID
   targetValue: Float
   weight: Float
@@ -1102,31 +2103,69 @@ input UpdateKpiAssignmentDivisionInput {
 
 input UpdateKpiAssignmentEmployeeInput {
   assignedById: ID
+  cap: Float
   kpiAssignmentEmployeeId: ID!
   kpiId: ID
+  parentWeightAllocation: Float
   strategicPeriodId: ID
   targetValue: Float
   userId: ID
   weight: Float
 }
 
+input UpdateKpiFormulaDefinitionInput {
+  calculationType: KpiCalculationType
+  denominatorKpiId: ID
+  denominatorMetricDefinitionId: ID
+  denominatorSourceType: KpiFormulaSourceType
+  effectiveFrom: DateTime
+  effectiveTo: DateTime
+  id: ID!
+  multiplier: Float
+  numeratorKpiId: ID
+  numeratorMetricDefinitionId: ID
+  numeratorSourceType: KpiFormulaSourceType
+  organizationId: ID!
+  resultDirection: KpiResultDirection
+  status: KpiFormulaDefinitionStatus
+  targetRangeMax: String
+  targetRangeMin: String
+  targetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy
+  temporalRollupMethod: KpiTemporalRollupMethod
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy
+}
+
 input UpdateKpiInput {
+  actualBasisSource: KpiActualBasisSource
+  aggregationMethod: KpiAggregationMethod
+  aggregationWeightSource: KpiAggregationWeightSource
   assigneeId: ID
   assigneeType: AssigneeType
   assignerId: ID
   baseline: Float
   baselineValue: Float
+  basisUnitType: KpiUnitType
+  calculationBasisSource: KpiCalculationBasisSource
+  carryPolicy: KpiCarryPolicy
   customUnitLabel: String
+  denominatorLabel: String
   description: String
+  directBasisTargets: [KpiDirectBasisTargetInput!]
+  directBasisValue: String
   frequency: KpiFrequency
   initiativeId: ID
+  isSupervisoryMode: Boolean
   kpiId: ID!
+  kpiMode: KpiMode
   kpiType: KpiType
+  managerRetentionPercent: Float
   measurementUnit: KpiMeasurementUnit
   name: String
+  numeratorLabel: String
   order: Int
   organizationId: ID
   parentId: ID
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod
   status: KpiStatus
   strategicObjectiveId: ID
   targetStatus: KpiTargetStatus
@@ -1134,6 +2173,8 @@ input UpdateKpiInput {
   targets: [KpiTargetInput!]
   unitType: KpiUnitType
   weight: Float
+  weightingBasisKpiId: ID
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy
 }
 
 input UpdateKpiUpdateInput {
@@ -1152,26 +2193,44 @@ input UpdateKpiUpdateInput {
 
 input UpdateLogbookEntryInput {
   activityDescription: String
-  approvedAt: DateTime
-  checkinoutTaskId: ID
+  contributionUnit: String
   decisionsMade: String
   entryDate: String
   entryStatus: LogbookEntryStatus
+  evidenceApproverId: ID
   evidenceDescription: String
+  evidenceItems: [LogbookEvidenceInput!]
   evidenceUrl: String
   kpiAchievedValue: Float
+  kpiActualBasisExact: String
+  kpiActualDenominator: Float
+  kpiActualNumeratorExact: String
+  kpiActualRateExact: String
   kpiCompletionPercent: Float
+  kpiResultInputMode: KpiResultInputMode
   kpiTargetValue: Float
   lessonsLearned: String
   linkedInitiativeId: ID
   linkedKpiId: ID
   linkedObjectiveId: ID
   logbookEntryId: ID!
+  metricObservations: [MetricObservationInput!]
   organizationId: ID
   rejectionReason: String
   risksIssues: String
   strategicPeriodId: ID
-  submittedAt: DateTime
+}
+
+input UpdateMetricDefinitionInput {
+  code: String
+  description: String
+  id: ID!
+  isActive: Boolean
+  measurementUnit: KpiMeasurementUnit
+  name: String
+  organizationId: ID!
+  temporalRollupMethod: KpiTemporalRollupMethod
+  unitType: KpiUnitType
 }
 
 input UpdateNodeTypeInput {
@@ -1225,13 +2284,22 @@ input UpdateOrganizationInput {
   website: String
 }
 
-input UpdatePerformanceWeightConfigInput {
-  competencyWeight: Float
-  individualKpiWeight: Float
-  organizationId: ID
-  performanceWeightConfigId: ID!
-  sharedKpiWeight: Float
-  strategicPeriodId: ID
+input UpdateOrganizationKpiFormulaTemplateInput {
+  calculationType: KpiCalculationType
+  denominatorMetricDefinitionId: ID
+  description: String
+  id: ID!
+  isActive: Boolean
+  multiplier: Float
+  name: String
+  numeratorMetricDefinitionId: ID
+  organizationId: ID!
+  resultDirection: KpiResultDirection
+  targetRangeMax: String
+  targetRangeMin: String
+  targetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy
+  temporalRollupMethod: KpiTemporalRollupMethod
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy
 }
 
 input UpdatePermissionDefinitionInput {
@@ -1322,9 +2390,13 @@ input UpdateSubmissionInput {
 input UpdateSystemConfigurationInput {
   checkinDayOfWeek: Int
   checkoutDayOfWeek: Int
+  defaultKpiResultDirection: KpiResultDirection
+  defaultKpiTargetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy
+  defaultKpiZeroDenominatorPolicy: KpiZeroDenominatorPolicy
   defaultRatingScaleMax: Int
   defaultRatingScaleMin: Int
   enableEmailNotifications: Boolean
+  enableFormulaKpis: Boolean
   enableLogbookAttachments: Boolean
   enableSharedKpis: Boolean
   fiscalYearStartMonth: Int
@@ -1335,11 +2407,24 @@ input UpdateSystemConfigurationInput {
 input UpdateTeamInput {
   departmentId: ID
   description: String
+  divisionId: ID
   isActive: Boolean
   name: String
   organizationId: ID
   teamId: ID!
   teamLeadUserId: ID
+}
+
+input UpdateUnitInput {
+  departmentId: ID
+  description: String
+  divisionId: ID
+  isActive: Boolean
+  memberIds: [ID!]
+  name: String
+  organizationId: ID
+  unitId: ID!
+  unitLeadUserId: ID
 }
 
 input UpdateUserPermissionOverrideInput {
@@ -1357,6 +2442,15 @@ input UpdateUserRoleAssignmentInput {
   revokedAt: DateTime
   revokedById: ID
   userRoleAssignmentId: ID!
+}
+
+input UpdateWeightConfigInput {
+  activityWeight: Float
+  competencyWeight: Float
+  isActive: Boolean
+  kpiWeight: Float
+  notes: String
+  unifiedPerformanceWeightConfigId: String!
 }
 
 type Activity {
@@ -1406,7 +2500,38 @@ type AggregatePerformanceResult {
   strategicPeriod: StrategicPeriod!
   updatedAt: DateTime!
   user: Employee!
-  weightConfig: PerformanceWeightConfig!
+  weightConfig: OldPerformanceWeightConfig!
+}
+
+type AggregatedKpiScore {
+  achievementRate: Float!
+  actualAvailable: Boolean
+  actualValue: Float!
+  aggregatedKpiScoreId: ID!
+  calculatedAt: DateTime!
+  cap: Float!
+  cappedRate: Float!
+  createdAt: DateTime!
+  department: Department
+  division: Division
+  employee: Employee
+  isNotDue: Boolean
+  kpi: Kpi!
+  level: ScorecardLevel!
+  managerAchievementRate: Float
+  managerActual: Float
+  managerTarget: Float
+  organization: Organization
+  reportingBasis: String
+  resultAvailable: Boolean
+  score: Float!
+  strategicPeriod: StrategicPeriod!
+  targetValue: Float!
+  teamAchievementRate: Float
+  teamActual: Float
+  teamTarget: Float
+  updatedAt: DateTime!
+  weight: Float!
 }
 
 type ApprovalWorkflow {
@@ -1433,6 +2558,14 @@ type AssessmentResponse {
   updatedAt: DateTime!
 }
 
+type AssignedFormulaQuarterInput {
+  denominator: String
+  numerator: String
+  quarterNumber: Int!
+  sharePercent: String!
+  source: String!
+}
+
 type AuditLog {
   action: AuditAction!
   auditLogId: ID!
@@ -1449,14 +2582,197 @@ type AuthPayload {
   refreshToken: String!
 }
 
+type BulkAssignResult {
+  errors: [String!]
+  success: Boolean!
+  totalCreated: Int!
+  totalErrors: Int!
+  totalSkipped: Int!
+}
+
+type BulkUpdateWeightsResult {
+  configs: [EvaluationWeightConfig!]!
+  isValid: Boolean!
+  message: String
+  totalWeight: Float!
+}
+
+type CarryOverIncompleteTasksResult {
+  createdCount: Int!
+  nextSessionId: ID!
+  skippedCount: Int!
+}
+
+type CascadeObjectivePayload {
+  children: [Objective!]!
+  createdCount: Int!
+  parentObjective: Objective!
+  updatedCount: Int!
+}
+
+type CeoMonthlyPerformanceReport {
+  calendarMonth: String!
+  fiscalYear: Int!
+  items: [CeoMonthlyPerformanceReportItem!]!
+  monthInQuarter: Int!
+  periodName: String!
+  quarterNumber: Int!
+}
+
+type CeoMonthlyPerformanceReportItem {
+  achievementPercentage: Float!
+  adjustedAchievement: Float!
+  annualTarget: Float!
+  assigneeType: String!
+  closingDeviation: Float!
+  currentMonthActual: Float!
+  kpiId: ID!
+  kpiName: String!
+  monthlyTarget: Float!
+  previousMonthDeviation: Float!
+  quarterBasePlan: Float!
+  strategicObjective: String!
+  unitName: String!
+  unitType: String!
+}
+
+type ChangePasswordPayload {
+  message: String!
+  success: Boolean!
+}
+
+type CheckinTaskMetrics {
+  approvalRate: Float!
+  approvedTasks: Int!
+  completedTasks: Int!
+  completionRate: Float!
+  inProgressTasks: Int!
+  notDoneTasks: Int!
+  pendingApprovalTasks: Int!
+  rejectedTasks: Int!
+  tasksRequiringApproval: Int!
+  totalTasks: Int!
+}
+
+type CheckinoutSchedule {
+  createdAt: DateTime!
+  createdBy: Employee!
+  participants: [CheckinoutScheduleParticipant!]!
+  rangeEndDate: String!
+  rangeStartDate: String!
+  scheduleId: ID!
+  status: CheckinoutStatus!
+  strategicPeriod: StrategicPeriod
+  strategicPlan: StrategicPlan!
+  title: String
+  updatedAt: DateTime!
+  weeks: [CheckinoutScheduleWeek!]!
+}
+
+type CheckinoutScheduleParticipant {
+  createdAt: DateTime!
+  employee: Employee!
+  schedule: CheckinoutSchedule!
+  scheduleParticipantId: ID!
+  sessions: [CheckinoutSession!]!
+}
+
+type CheckinoutSchedulePreview {
+  adoptableCount: Int!
+  conflictCount: Int!
+  legacyCoveredCount: Int!
+  missingCount: Int!
+  partialOverlapCount: Int!
+  periodMismatchCount: Int!
+  sessionCount: Int!
+  weeks: [CheckinoutSchedulePreviewWeek!]!
+  windowCount: Int!
+}
+
+type CheckinoutSchedulePreviewSession {
+  disposition: ScheduleSessionDisposition!
+  employeeId: ID!
+  existingSessionId: ID
+  existingWeekEndDate: String
+  existingWeekStartDate: String
+}
+
+type CheckinoutSchedulePreviewWeek {
+  annualPeriodLabel: String!
+  annualStrategicPeriodId: ID!
+  calendarMonth: Int!
+  calendarYear: Int!
+  fiscalQuarterNumber: Int!
+  fiscalYearLabel: String!
+  fiscalYearStartYear: Int!
+  monthNumber: Int!
+  monthlyPeriodLabel: String
+  monthlyStrategicPeriodId: ID
+  name: String!
+  quarterNumber: Int!
+  quarterlyPeriodLabel: String
+  quarterlyStrategicPeriodId: ID
+  sequence: Int!
+  sessions: [CheckinoutSchedulePreviewSession!]!
+  weekEndDate: String!
+  weekOfMonth: Int!
+  weekStartDate: String!
+}
+
+type CheckinoutScheduleWeek {
+  activatedAt: DateTime
+  activatedBy: Employee
+  annualStrategicPeriod: StrategicPeriod!
+  annualStrategicPeriodId: ID!
+  calendarMonth: Int!
+  calendarYear: Int!
+  coverages: [CheckinoutScheduleWeekCoverage!]!
+  createdAt: DateTime!
+  fiscalQuarterNumber: Int!
+  fiscalYearLabel: String!
+  fiscalYearStartYear: Int!
+  monthNumber: Int!
+  monthlyStrategicPeriod: StrategicPeriod
+  monthlyStrategicPeriodId: ID
+  name: String!
+  quarterNumber: Int!
+  quarterlyStrategicPeriod: StrategicPeriod
+  quarterlyStrategicPeriodId: ID
+  schedule: CheckinoutSchedule!
+  scheduleWeekId: ID!
+  sequence: Int!
+  sessions: [CheckinoutSession!]!
+  status: CheckinoutStatus!
+  updatedAt: DateTime!
+  weekEndDate: String!
+  weekOfMonth: Int!
+  weekStartDate: String!
+}
+
+type CheckinoutScheduleWeekCoverage {
+  coverageType: CheckinoutScheduleWeekCoverageType!
+  createdAt: DateTime!
+  employee: Employee!
+  existingSession: CheckinoutSession!
+  scheduleWeekCoverageId: ID!
+}
+
 type CheckinoutSession {
   checkinSubmittedAt: DateTime
   checkinoutSessionId: ID!
   checkoutSubmittedAt: DateTime
   createdAt: DateTime!
   employee: Employee!
+  hasApprovedTasks: Boolean!
+  isLocked: Boolean!
   overallRating: Float
   overallStatus: CheckinoutStatus!
+  schedule: CheckinoutSchedule
+  scheduleId: ID
+  scheduleParticipant: CheckinoutScheduleParticipant
+  scheduleParticipantId: ID
+  scheduleWeek: CheckinoutScheduleWeek
+  scheduleWeekId: ID
   strategicPeriod: StrategicPeriod!
   supervisor: Employee!
   supervisorComment: String
@@ -1467,20 +2783,58 @@ type CheckinoutSession {
   weekStartDate: String!
 }
 
+type CheckinoutSessionConflict {
+  employeeId: ID!
+  existingSessionId: ID!
+  supervisorId: ID!
+  supervisorName: String
+  weekEndDate: String!
+  weekStartDate: String!
+}
+
 type CheckinoutTask {
   achievedDescription: String
+  approvalEscalatedAt: DateTime
   approvedAt: DateTime
   approvedBy: Employee
   autoRejectedAt: DateTime
+  carriedOverFromTaskId: ID
+  carryoverEscalatedAt: DateTime
+  carryoverGeneration: Int!
+  carryoverPredecessorTaskId: ID
+  carryoverRootTaskId: ID
   challenges: String
   checkinoutTaskId: ID!
+  collaborationRequest: TaskCollaborationRequest
+  collaborationRequestId: ID
   createdAt: DateTime!
   evidenceUrl: String
+  isApprovalOverdue: Boolean!
+  isCarryoverOverdue: Boolean!
+  isCollaborativeTask: Boolean!
+  isMidWeekTask: Boolean!
+  kpiAchievedValue: Float
+  leadershipTaskTemplateId: ID
+  leadershipTemplateValues: String
+  leadershipTemplateVersion: Int
+  linkedInitiative: Initiative
+  linkedInitiativeId: ID
+  linkedKpi: Kpi
+  linkedKpiId: ID
+  linkedObjectiveId: ID
+  logbookStatus: String
   nextSteps: String
-  plannedDescription: String
+  plannedDescription: String!
+  planningReviewHistory: [TaskPlanningReview!]
+  planningRevision: Int!
   relatedTo: Employee
+  relatedToEmployeeId: ID
   requiresApproval: Boolean!
   session: CheckinoutSession!
+  submissionBatch: TaskWeeklySubmission
+  submissionBatchId: ID
+  submissionStatus: TaskSubmissionStatus!
+  submittedAt: DateTime
   taskEndDate: DateTime!
   taskLinkType: TaskLinkType!
   taskStartDate: DateTime!
@@ -1489,9 +2843,20 @@ type CheckinoutTask {
   updatedAt: DateTime!
 }
 
+type CheckinoutWeekTaskTypeSummary {
+  kpiFulfilled: Int!
+  kpiFulfilledPercentage: Float!
+  kpiUnmet: Int!
+  kpiUnmetPercentage: Float!
+  nonKpiTasks: Int!
+  overdueKpiFulfilled: Int!
+  totalKpiTasks: Int!
+  totalTasks: Int!
+}
+
 type Competency {
   competencyId: ID!
-  coreCompetency: CoreCompetency!
+  coreCompetency: CoreCompetency
   createdAt: DateTime!
   description: String
   isActive: Boolean!
@@ -1500,6 +2865,7 @@ type Competency {
 }
 
 type CompetencyAssessment {
+  averageScore: Float
   competencyAssessmentId: ID!
   createdAt: DateTime!
   evaluatee: Employee!
@@ -1510,6 +2876,24 @@ type CompetencyAssessment {
   status: EvaluationStatus!
   submittedAt: DateTime
   updatedAt: DateTime!
+  weightPercent: Float!
+}
+
+type CompetencyAssessmentEvaluatorOptions {
+  peers: [Employee!]!
+  subordinates: [Employee!]!
+  supervisors: [Employee!]!
+}
+
+type CompetencyDefaultWeight {
+  relationType: EvaluationRelationType!
+  weightPercent: Float!
+}
+
+type CompetencyDefaultWeightsResult {
+  enabledRelationTypes: [EvaluationRelationType!]!
+  totalWeight: Float!
+  weights: [CompetencyDefaultWeight!]!
 }
 
 type CompetencyIndicator {
@@ -1531,6 +2915,14 @@ type CompetencyPositionAssignment {
   position: Position!
 }
 
+type ComprehensivePerformanceReport {
+  kpiMetrics: KpiPerformanceMetrics!
+  logbookAnalytics: LogbookAnalytics!
+  objectiveMetrics: ObjectiveCompletionMetrics!
+  taskMetrics: CheckinTaskMetrics!
+  teamPerformance: TeamPerformanceReport
+}
+
 type CoreCompetency {
   coreCompetencyId: ID!
   createdAt: DateTime!
@@ -1548,9 +2940,54 @@ type Department {
   division: Division
   employees: [Employee!]!
   head: Employee
+  headUserId: ID
   isActive: Boolean!
   isDeleted: Boolean!
   name: String!
+  updatedAt: DateTime!
+}
+
+type DepartmentHoldingPoolKpiItem {
+  annualDepartmentTarget: Float!
+  kpiId: ID!
+  kpiName: String!
+  measurementUnit: String!
+  quarters: [DepartmentHoldingPoolQuarterItem!]!
+  unitType: String!
+}
+
+type DepartmentHoldingPoolQuarterItem {
+  assignedActiveTarget: Float!
+  departmentTarget: Float!
+  poolBalance: Float!
+  quarterNumber: Int!
+  totalDistributed: Float!
+  totalHarvested: Float!
+}
+
+type DepartureClearanceRequest {
+  annualStrategicPeriod: StrategicPeriod!
+  annualStrategicPeriodId: ID!
+  createdAt: DateTime!
+  department: Department!
+  departmentId: ID!
+  departureClearanceRequestId: ID!
+  destinationDepartment: Department
+  destinationDepartmentId: ID
+  effectiveDate: String!
+  employee: Employee!
+  employeeId: ID!
+  organizationId: ID!
+  reason: String!
+  rejectionReason: String
+  requestType: String
+  requestedBy: Employee!
+  requestedById: ID!
+  reviewedAt: DateTime
+  reviewedBy: Employee
+  reviewedById: ID
+  status: DepartureClearanceStatus!
+  sweptAmount: Float!
   updatedAt: DateTime!
 }
 
@@ -1560,6 +2997,7 @@ type Division {
   description: String
   divisionId: ID!
   head: Employee
+  headUserId: ID
   isActive: Boolean!
   isDeleted: Boolean!
   name: String!
@@ -1567,16 +3005,43 @@ type Division {
   updatedAt: DateTime!
 }
 
+type DivisionHoldingPoolKpiItem {
+  annualDivisionTarget: Float!
+  kpiId: ID!
+  kpiName: String!
+  measurementUnit: String!
+  quarters: [DivisionHoldingPoolQuarterItem!]!
+  unitType: String!
+}
+
+type DivisionHoldingPoolQuarterItem {
+  assignedDepartmentsTarget: Float!
+  divisionTarget: Float!
+  poolBalance: Float!
+  quarterNumber: Int!
+  totalDistributed: Float!
+  totalHarvested: Float!
+}
+
 type Employee {
+  canViewCorporatePerformance: Boolean!
   createdAt: DateTime!
-  departments: [Department!]!
+  departments: [Department!]
   email: String!
   employeeId: ID!
   fullName: String!
+  isFirstLogin: Boolean!
+  lastPasswordChange: DateTime
   managedDepartmentIds: [ID!]
+  manager: Employee
+  managerId: ID
+  mustChangePassword: Boolean!
+  organizationId: ID
+  organizationalUnit: String
   phoneNumber: String!
   picture: String!
   role: EmployeeRole!
+  smealManagedUnitIds: [ID!]
   startDate: String!
   status: EmployeeStatus!
   title: String!
@@ -1594,6 +3059,28 @@ type EmployeeNodeAssignment {
   updatedAt: DateTime!
 }
 
+type EmployeeSharedKPIAssignment {
+  assignedAt: DateTime!
+  assignedBy: String!
+  assignedWeight: Float!
+  assignmentId: ID!
+  employee: Employee!
+  organizationId: String!
+  semiAnnualPeriod: SemiAnnualPeriod!
+  sharedKPI: SharedKPI!
+  updatedAt: DateTime!
+}
+
+type EmployeeTransferHistoryItem {
+  fromDepartmentId: ID!
+  fromDepartmentName: String!
+  historyScope: String!
+  toDepartmentId: ID
+  toDepartmentName: String
+  transferId: ID!
+  transferredAt: DateTime!
+}
+
 type EvaluationCycle {
   createdAt: DateTime!
   createdBy: Employee!
@@ -1604,7 +3091,18 @@ type EvaluationCycle {
   startDate: String!
   status: EvaluationCycleStatus!
   strategicPeriod: StrategicPeriod
+  totalEvaluationWeight: Float!
   updatedAt: DateTime!
+}
+
+type EvaluationDefaultWeight {
+  relationType: EvaluationRelationType!
+  weightPercent: Float!
+}
+
+type EvaluationDefaultWeightsResult {
+  enabledRelationTypes: [EvaluationRelationType!]!
+  weights: [EvaluationDefaultWeight!]!
 }
 
 type EvaluationWeightConfig {
@@ -1612,8 +3110,32 @@ type EvaluationWeightConfig {
   createdBy: Employee!
   evaluationCycle: EvaluationCycle!
   evaluationWeightConfigId: ID!
+  isEnabled: Boolean!
   relationType: EvaluationRelationType!
   weightPercent: Float!
+}
+
+type EvaluatorCandidate {
+  applicable: Boolean!
+  count: Float!
+  employees: [Employee!]!
+  relationType: EvaluationRelationType!
+}
+
+type EvaluatorCandidatesResult {
+  applicableCategories: [EvaluationRelationType!]!
+  candidates: [EvaluatorCandidate!]!
+  totalApplicableCategories: Float!
+}
+
+type EvidenceApproverAuthorization {
+  configuredBy: Employee!
+  createdAt: DateTime!
+  employee: Employee!
+  evidenceApproverAuthorizationId: ID!
+  isActive: Boolean!
+  revokedAt: DateTime
+  updatedAt: DateTime!
 }
 
 type FileAttachment {
@@ -1630,6 +3152,38 @@ type FileAttachment {
   uploadedBy: Employee!
 }
 
+type HierarchicalKpiBreakdown {
+  achievementPercentage: Float!
+  entityId: String!
+  entityName: String!
+  kpis: [KpiWithContributors!]!
+  level: String!
+  previousPeriodAchievement: Float
+  totalWeightAchieved: Float!
+  totalWeightPossible: Float!
+  trend: Float
+}
+
+type IndividualKpiWeightAchievement {
+  achievementPercentage: Float!
+  kpis: [IndividualKpiWeightItem!]!
+  totalParentContribution: Float!
+  totalWeightAchieved: Float!
+  totalWeightPossible: Float!
+}
+
+type IndividualKpiWeightItem {
+  achievedValue: Float!
+  achievementPercentage: Float!
+  kpiId: String!
+  kpiName: String!
+  localWeight: Float!
+  localWeightAchieved: Float!
+  parentWeightAllocation: Float!
+  parentWeightContribution: Float!
+  targetValue: Float!
+}
+
 type Initiative {
   completionPercentage: Float!
   createdAt: DateTime!
@@ -1638,33 +3192,60 @@ type Initiative {
   dueDate: String
   initiativeId: ID!
   isDeleted: Boolean!
+  objective: Objective
   owner: Employee
+  scopeId: ID!
+  scopeType: InitiativeScopeType!
   startDate: String
   status: InitiativeStatus!
+  strategicObjectiveId: ID
   title: String!
   updatedAt: DateTime!
 }
 
 type Kpi {
+  actualBasisSource: KpiActualBasisSource!
+  aggregationMethod: KpiAggregationMethod!
+  aggregationWeightSource: KpiAggregationWeightSource!
+  assignedTargetValue: Float
   assigneeId: String
   assigneeType: AssigneeType
   assignerId: String
   baseline: Float
   baselineValue: Float
+  basisUnitType: KpiUnitType
+  calculationBasisSource: KpiCalculationBasisSource!
+  calculationType: KpiCalculationType!
+  carryPolicy: KpiCarryPolicy!
+  cascadedChildCount: Int
+  contributionLinks: [KpiContributionLink!]!
   createdAt: DateTime!
   createdBy: Employee!
   customUnitLabel: String
+  denominatorLabel: String
   description: String
+  directBasisTargets: [KpiDirectBasisTarget!]
+  directBasisValue: String
+  formulaDefinitions: [KpiFormulaDefinition!]!
   frequency: KpiFrequency!
   isActive: Boolean!
   isDeleted: Boolean!
+  isSupervisoryMode: Boolean!
   kpiId: ID!
+  kpiMode: KpiMode
   kpiType: KpiType!
+  latestUpdate: KpiUpdate
+  managerRetentionPercent: Float
   measurementUnit: KpiMeasurementUnit!
   name: String!
+  numeratorLabel: String
   objective: Objective
   order: Float!
+  organizationId: ID!
   parent: Kpi
+  quarterPlans: [KpiQuarterPlan!]!
+  quarterResults: [KpiQuarterResult!]!
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod
   status: KpiStatus
   targetStatus: KpiTargetStatus
   targetValue: Float!
@@ -1672,14 +3253,32 @@ type Kpi {
   unitType: KpiUnitType
   updatedAt: DateTime!
   weight: Float
+  weightingBasisKpi: Kpi
+  weightingBasisKpiId: ID
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy!
+}
+
+type KpiAssignmentCorporate {
+  assignedBy: Employee
+  cap: Float!
+  createdAt: DateTime!
+  kpi: Kpi!
+  kpiAssignmentCorporateId: ID!
+  organization: Organization!
+  strategicPeriod: StrategicPeriod!
+  targetValue: Float
+  updatedAt: DateTime!
+  weight: Float
 }
 
 type KpiAssignmentDepartment {
   assignedBy: Employee
+  cap: Float!
   createdAt: DateTime!
-  department: Department!
+  department: Department
   kpi: Kpi!
   kpiAssignmentDepartmentId: ID!
+  parentWeightAllocation: Float
   strategicPeriod: StrategicPeriod!
   targetValue: Float
   updatedAt: DateTime!
@@ -1688,10 +3287,12 @@ type KpiAssignmentDepartment {
 
 type KpiAssignmentDivision {
   assignedBy: Employee
+  cap: Float!
   createdAt: DateTime!
   division: Division!
   kpi: Kpi!
   kpiAssignmentDivisionId: ID!
+  parentWeightAllocation: Float
   strategicPeriod: StrategicPeriod!
   targetValue: Float
   updatedAt: DateTime!
@@ -1700,17 +3301,669 @@ type KpiAssignmentDivision {
 
 type KpiAssignmentEmployee {
   assignedBy: Employee
+  cap: Float!
   createdAt: DateTime!
   employee: Employee!
   kpi: Kpi!
   kpiAssignmentEmployeeId: ID!
+  parentWeightAllocation: Float
   strategicPeriod: StrategicPeriod!
   targetValue: Float
   updatedAt: DateTime!
   weight: Float
 }
 
+type KpiCascadeMapping {
+  createdAt: DateTime!
+  isActive: Boolean!
+  kpiCascadeMappingId: ID!
+  sourceKpi: Kpi!
+  sourceLevel: ScorecardLevel!
+  strategicPeriod: StrategicPeriod!
+  targetKpi: Kpi!
+  targetLevel: ScorecardLevel!
+  updatedAt: DateTime!
+}
+
+type KpiContributionLink {
+  createdAt: DateTime!
+  createdBy: Employee!
+  expectedImpact: String
+  instruction: String
+  kpiContributionLinkId: ID!
+  relationship: KpiContributionRelationship!
+  sourceKpi: Kpi!
+  supportingKpi: Kpi!
+  updatedAt: DateTime!
+}
+
+type KpiContributor {
+  achievedValue: Float!
+  achievementPercentage: Float!
+  contributorId: String!
+  contributorName: String!
+  contributorType: String!
+  parentWeightAllocation: Float!
+  previousPeriodAchievement: Float
+  targetValue: Float!
+  trend: Float
+  weightContribution: Float!
+}
+
+type KpiDirectBasisTarget {
+  timeline: String!
+  value: String!
+}
+
+type KpiFormulaAnnualActual {
+  annualPeriodId: ID!
+  completedQuarterCount: Int!
+  denominatorDecimal: String
+  denominatorExact: String
+  formulaDefinitionIds: [ID!]!
+  kpiId: ID!
+  message: String
+  numeratorDecimal: String
+  numeratorExact: String
+  organizationId: ID!
+  resultDecimal: String
+  resultExact: String
+  status: KpiFormulaQuarterCalculationStatus!
+}
+
+type KpiFormulaComponent {
+  createdAt: DateTime!
+  formulaDefinition: KpiFormulaDefinition!
+  formulaDefinitionId: ID!
+  id: ID!
+  metricDefinition: MetricDefinition
+  metricDefinitionId: ID
+  organizationId: ID!
+  position: Int!
+  sourceKpi: Kpi
+  sourceKpiId: ID
+  sourceType: KpiFormulaSourceType!
+  weight: String!
+}
+
+type KpiFormulaDefinition {
+  approvedAt: DateTime
+  approvedBy: Employee
+  approvedById: ID
+  calculationType: KpiCalculationType!
+  components: [KpiFormulaComponent!]!
+  createdAt: DateTime!
+  createdBy: Employee!
+  createdById: ID!
+  denominatorKpi: Kpi
+  denominatorKpiId: ID
+  denominatorMetricDefinition: MetricDefinition
+  denominatorMetricDefinitionId: ID
+  denominatorSourceType: KpiFormulaSourceType
+  effectiveFrom: DateTime
+  effectiveTo: DateTime
+  expressionTerms: [KpiFormulaExpressionTerm!]!
+  id: ID!
+  inheritedFromFormulaDefinition: KpiFormulaDefinition
+  inheritedFromFormulaDefinitionId: ID
+  kpi: Kpi!
+  kpiId: ID!
+  multiplier: Float!
+  numeratorKpi: Kpi
+  numeratorKpiId: ID
+  numeratorMetricDefinition: MetricDefinition
+  numeratorMetricDefinitionId: ID
+  numeratorSourceType: KpiFormulaSourceType
+  organizationId: ID!
+  resultDirection: KpiResultDirection!
+  status: KpiFormulaDefinitionStatus!
+  targetRangeMax: String
+  targetRangeMin: String
+  targetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy!
+  temporalRollupMethod: KpiTemporalRollupMethod!
+  updatedAt: DateTime!
+  version: Int!
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy!
+}
+
+type KpiFormulaExpressionTerm {
+  constantValueExact: String
+  createdAt: DateTime!
+  factorExact: String!
+  formulaDefinition: KpiFormulaDefinition!
+  formulaDefinitionId: ID!
+  id: ID!
+  metricDefinition: MetricDefinition
+  metricDefinitionId: ID
+  operator: KpiFormulaExpressionOperator!
+  organizationId: ID!
+  position: Int!
+  side: KpiFormulaExpressionSide!
+  sourceKpi: Kpi
+  sourceKpiId: ID
+  sourceType: KpiFormulaSourceType!
+}
+
+type KpiFormulaQuarterCalculation {
+  calculatedAt: DateTime!
+  calculationVersion: Int!
+  createdAt: DateTime!
+  denominatorDecimal: String
+  denominatorExact: String
+  formulaDefinition: KpiFormulaDefinition!
+  formulaDefinitionId: ID!
+  id: ID!
+  kpi: Kpi!
+  kpiId: ID!
+  numeratorDecimal: String
+  numeratorExact: String
+  organizationId: ID!
+  quarterPlan: KpiQuarterPlan!
+  quarterPlanId: ID!
+  resultDecimal: String
+  resultExact: String
+  sourceSnapshot: String!
+  status: KpiFormulaQuarterCalculationStatus!
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy!
+}
+
+type KpiFormulaQuarterComponentPlan {
+  createdAt: DateTime!
+  formulaComponent: KpiFormulaComponent!
+  formulaComponentId: ID!
+  formulaQuarterPlan: KpiFormulaQuarterPlan!
+  formulaQuarterPlanId: ID!
+  id: ID!
+  organizationId: ID!
+  plannedValue: String
+  updatedAt: DateTime!
+}
+
+type KpiFormulaQuarterExpressionTermPlan {
+  createdAt: DateTime!
+  formulaExpressionTerm: KpiFormulaExpressionTerm!
+  formulaExpressionTermId: ID!
+  formulaQuarterPlan: KpiFormulaQuarterPlan!
+  formulaQuarterPlanId: ID!
+  id: ID!
+  organizationId: ID!
+  plannedValue: String
+  updatedAt: DateTime!
+}
+
+type KpiFormulaQuarterPlan {
+  calculatedTargetDecimal: String
+  calculatedTargetExact: String
+  components: [KpiFormulaQuarterComponentPlan!]
+  createdAt: DateTime!
+  denominatorPlannedValue: String
+  expressionTermPlans: [KpiFormulaQuarterExpressionTermPlan!]!
+  formulaDefinition: KpiFormulaDefinition!
+  formulaDefinitionId: ID!
+  id: ID!
+  kpi: Kpi!
+  kpiId: ID!
+  lockedAt: DateTime
+  numeratorPlannedValue: String
+  organizationId: ID!
+  quarterPlan: KpiQuarterPlan!
+  quarterPlanId: ID!
+  reconciliationStatus: KpiFormulaQuarterReconciliationStatus!
+  updatedAt: DateTime!
+  validationMessage: String
+  version: Int!
+}
+
+type KpiPerformanceMetrics {
+  atRiskKpis: Int!
+  averageProgress: Float!
+  completedKpis: Int!
+  completionRate: Float!
+  notStartedKpis: Int!
+  offTrackKpis: Int!
+  onTrackKpis: Int!
+  totalKpis: Int!
+}
+
+type KpiPerformanceTracker {
+  consecutiveUnmetWeeks: Int!
+  createdAt: DateTime!
+  employee: Employee!
+  employeeId: ID!
+  firstUnmetDate: DateTime
+  flaggedAt: DateTime
+  isFlagged: Boolean!
+  kpi: Kpi!
+  kpiId: ID!
+  lastUnmetSession: CheckinoutSession
+  lastUnmetSessionId: ID
+  organizationId: ID
+  resolvedAt: DateTime
+  trackerId: ID!
+  updatedAt: DateTime!
+}
+
+type KpiQuarterPerformanceReport {
+  annualStrategicPeriodId: ID!
+  annualStrategicPeriodName: String!
+  availableFilters: KpiQuarterReportFilterOptions!
+  currentPage: Int!
+  entityKpiRollups: [KpiQuarterReportEntityKpiRollup!]!
+  entityQuarterRollups: [KpiQuarterReportEntityQuarterRollup!]!
+  itemsPerPage: Int!
+  kpiQuarterRollups: [KpiQuarterReportKpiQuarterRollup!]!
+  kpiRollups: [KpiQuarterReportKpiRollup!]!
+  quarterSummaries: [KpiQuarterReportQuarterSummary!]!
+  rollups: [KpiQuarterReportRollup!]!
+  rows: [KpiQuarterReportRow!]!
+  scope: KpiQuarterReportScope!
+  summary: KpiQuarterReportSummary!
+  totalItems: Int!
+  totalPages: Int!
+}
+
+type KpiQuarterPlan {
+  annualStrategicPeriod: StrategicPeriod!
+  annualStrategicPeriodId: ID!
+  approvedAt: DateTime
+  approvedBasisTarget: String
+  approvedBy: Employee
+  approvedById: ID
+  carryIn: Float!
+  createdAt: DateTime!
+  directBasisTarget: String
+  effectiveTarget: Float!
+  isApplicable: Boolean!
+  kpi: Kpi!
+  kpiId: ID!
+  kpiQuarterPlanId: ID!
+  managerCarryIn: Float
+  managerEffectiveTarget: Float
+  managerOriginalTarget: Float
+  organizationId: ID!
+  originalTarget: Float!
+  quarterNumber: Int!
+  quarterStrategicPeriod: StrategicPeriod
+  quarterStrategicPeriodId: ID
+  rejectionReason: String
+  source: KpiQuarterPlanSource!
+  status: KpiQuarterPlanStatus!
+  submittedAt: DateTime
+  submittedBy: Employee
+  submittedById: ID
+  teamCarryIn: Float
+  teamEffectiveTarget: Float
+  teamOriginalTarget: Float
+  timeline: String!
+  updatedAt: DateTime!
+  version: Int!
+}
+
+type KpiQuarterReportEntityKpiRollup {
+  achievedContributionWeight: Float!
+  achievementRate: Float!
+  actual: Float
+  annualTarget: Float!
+  calculationType: KpiCalculationType!
+  cascadeType: ObjectiveCascadeType
+  customUnitLabel: String
+  departmentId: ID
+  departmentName: String
+  divisionId: ID
+  divisionName: String
+  entityId: ID!
+  entityName: String!
+  kpiCategory: String
+  kpiId: ID!
+  kpiName: String!
+  level: KpiQuarterReportLevel!
+  measurementUnit: KpiMeasurementUnit!
+  notDueCount: Int!
+  objectiveId: ID
+  objectiveTitle: String
+  objectiveWeight: Float
+  parentKpiId: ID
+  planCount: Int!
+  plannedContributionWeight: Float!
+  quarterNumber: Int!
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod
+  resultCount: Int!
+  resultCoverageRate: Float!
+  strategicPillarName: String
+  target: Float!
+  unitType: KpiUnitType
+  weight: Float!
+}
+
+type KpiQuarterReportEntityQuarterRollup {
+  achievedContributionWeight: Float!
+  actual: Float!
+  annualContribution: Float!
+  averageAchievementRate: Float!
+  carryIn: Float!
+  carryOut: Float!
+  effectiveTarget: Float!
+  entityId: ID!
+  entityName: String!
+  finalCount: Int!
+  kpiCount: Int!
+  level: KpiQuarterReportLevel!
+  notDueCount: Int!
+  originalTarget: Float!
+  pendingResultCount: Int!
+  plannedContributionWeight: Float!
+  provisionalCount: Int!
+  quarterNumber: Int!
+  resultCoverageRate: Float!
+  rowCount: Int!
+  weightedAchievementRate: Float!
+}
+
+type KpiQuarterReportFilterOption {
+  id: ID!
+  name: String!
+  parentId: ID
+  parentIds: [ID!]!
+}
+
+type KpiQuarterReportFilterOptions {
+  departments: [KpiQuarterReportFilterOption!]!
+  divisions: [KpiQuarterReportFilterOption!]!
+  employees: [KpiQuarterReportFilterOption!]!
+  units: [KpiQuarterReportFilterOption!]
+}
+
+type KpiQuarterReportKpiQuarterRollup {
+  achievedContributionWeight: Float!
+  achievementRate: Float!
+  actual: Float
+  annualTarget: Float!
+  calculationType: KpiCalculationType!
+  cascadeType: ObjectiveCascadeType
+  customUnitLabel: String
+  kpiCategory: String
+  kpiId: ID!
+  kpiName: String!
+  measurementUnit: KpiMeasurementUnit!
+  notDueCount: Int!
+  objectiveId: ID
+  objectiveTitle: String
+  objectiveWeight: Float
+  parentKpiId: ID
+  planCount: Int!
+  plannedContributionWeight: Float!
+  quarterNumber: Int!
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod
+  resultCount: Int!
+  resultCoverageRate: Float!
+  strategicPillarName: String
+  target: Float!
+  unitType: KpiUnitType
+  weight: Float!
+}
+
+type KpiQuarterReportKpiRollup {
+  achievedContributionWeight: Float!
+  achievementRate: Float!
+  actual: Float
+  annualTarget: Float!
+  calculationType: KpiCalculationType!
+  cascadeType: ObjectiveCascadeType
+  customUnitLabel: String
+  kpiCategory: String
+  kpiId: ID!
+  kpiName: String!
+  measurementUnit: KpiMeasurementUnit!
+  notDueCount: Int!
+  objectiveId: ID
+  objectiveTitle: String
+  objectiveWeight: Float
+  parentKpiId: ID
+  planCount: Int!
+  plannedContributionWeight: Float!
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod
+  resultCount: Int!
+  resultCoverageRate: Float!
+  strategicPillarName: String
+  target: Float!
+  unitType: KpiUnitType
+  weight: Float!
+}
+
+type KpiQuarterReportQuarterSummary {
+  achievedContributionWeight: Float!
+  actual: Float!
+  annualContribution: Float!
+  averageAchievementRate: Float!
+  carryIn: Float!
+  carryOut: Float!
+  effectiveTarget: Float!
+  finalCount: Int!
+  kpiCount: Int!
+  notDueCount: Int!
+  originalTarget: Float!
+  pendingResultCount: Int!
+  plannedContributionWeight: Float!
+  provisionalCount: Int!
+  quarterNumber: Int!
+  resultCoverageRate: Float!
+  rowCount: Int!
+  weightedAchievementRate: Float!
+}
+
+type KpiQuarterReportRollup {
+  achievedContributionWeight: Float!
+  actual: Float!
+  annualContribution: Float!
+  averageAchievementRate: Float!
+  carryIn: Float!
+  carryOut: Float!
+  effectiveTarget: Float!
+  entityId: ID!
+  entityName: String!
+  finalCount: Int!
+  kpiCount: Int!
+  level: KpiQuarterReportLevel!
+  notDueCount: Int!
+  originalTarget: Float!
+  pendingResultCount: Int!
+  plannedContributionWeight: Float!
+  provisionalCount: Int!
+  resultCoverageRate: Float!
+  rowCount: Int!
+  weightedAchievementRate: Float!
+}
+
+type KpiQuarterReportRow {
+  achievementRate: Float
+  achievementRateExact: String
+  actual: Float
+  actualBasisSource: KpiActualBasisSource!
+  aggregateAchievementRate: Float
+  aggregateAchievementRateExact: String
+  aggregateActual: Float
+  aggregateActualExact: String
+  aggregationDenominatorExact: String
+  aggregationMethod: KpiAggregationMethod!
+  aggregationNumeratorExact: String
+  annualContribution: Float
+  annualContributionExact: String
+  annualTarget: Float!
+  approvedBasisTarget: String
+  basisUnitType: KpiUnitType
+  calculatedAt: DateTime
+  calculationBasisSource: KpiCalculationBasisSource!
+  calculationStatus: KpiFormulaQuarterCalculationStatus
+  carryIn: Float!
+  carryOut: Float
+  cascadeType: ObjectiveCascadeType
+  customUnitLabel: String
+  denominatorLabel: String
+  departmentId: ID
+  departmentName: String
+  directAchievementRate: Float
+  directAchievementRateExact: String
+  directActual: Float
+  directBasisTarget: String
+  directBasisValue: String
+  directDenominatorExact: String
+  directNumeratorExact: String
+  divisionId: ID
+  divisionName: String
+  effectiveTarget: Float!
+  employeeId: ID
+  employeeName: String
+  employeeStatus: String
+  entityId: ID!
+  entityName: String!
+  finalActualDecimal: String
+  finalActualExact: String
+  finalizedAt: DateTime
+  formulaCalculationStatus: KpiFormulaQuarterCalculationStatus
+  formulaCalculationVersion: Int
+  formulaDenominatorDecimal: String
+  formulaDenominatorExact: String
+  formulaNumeratorDecimal: String
+  formulaNumeratorExact: String
+  formulaResultDecimal: String
+  formulaResultExact: String
+  isNotDue: Boolean!
+  kpiCategory: String
+  kpiId: ID!
+  kpiMode: KpiMode!
+  kpiName: String!
+  kpiQuarterPlanId: ID!
+  level: KpiQuarterReportLevel!
+  managerCarryIn: Float
+  managerCarryOut: Float
+  managerEffectiveTarget: Float
+  managerOriginalTarget: Float
+  measurementUnit: KpiMeasurementUnit!
+  numeratorLabel: String
+  objectiveId: ID
+  objectiveTitle: String
+  objectiveWeight: Float
+  originalTarget: Float!
+  parentKpiId: ID
+  planStatus: KpiQuarterPlanStatus!
+  plannedContributionWeight: Float!
+  quarterNumber: Int!
+  quarterlyAggregationMethod: KpiQuarterlyAggregationMethod
+  resultStatus: KpiQuarterResultStatus
+  rollupDenominatorExact: String
+  rollupNumeratorExact: String
+  strategicPillarName: String
+  teamCarryIn: Float
+  teamCarryOut: Float
+  teamEffectiveTarget: Float
+  teamOriginalTarget: Float
+  timeline: String!
+  unitType: KpiUnitType
+  weight: Float!
+  weightingBasisKpiId: ID
+  weightingBasisKpiName: String
+}
+
+type KpiQuarterReportSummary {
+  achievedContributionWeight: Float!
+  actual: Float!
+  annualContribution: Float!
+  averageAchievementRate: Float!
+  carryIn: Float!
+  carryOut: Float!
+  effectiveTarget: Float!
+  finalCount: Int!
+  kpiCount: Int!
+  notDueCount: Int!
+  originalTarget: Float!
+  pendingResultCount: Int!
+  plannedContributionWeight: Float!
+  provisionalCount: Int!
+  resultCoverageRate: Float!
+  rowCount: Int!
+  weightedAchievementRate: Float!
+}
+
+type KpiQuarterResult {
+  actualBasisSource: KpiActualBasisSource
+  aggregateAchievementRate: Float
+  aggregateAchievementRateExact: String
+  aggregateActual: Float
+  aggregateActualExact: String
+  aggregationDenominatorExact: String
+  aggregationMethod: KpiAggregationMethod!
+  aggregationNumeratorExact: String
+  calculatedAt: DateTime!
+  calculationMode: KpiMode!
+  calculationStatus: KpiFormulaQuarterCalculationStatus!
+  calculationVersion: Int!
+  carryOut: Float!
+  createdAt: DateTime!
+  directAchievementRate: Float
+  directAchievementRateExact: String
+  directActual: Float
+  directDenominatorExact: String
+  directNumeratorExact: String
+  entityId: ID
+  finalAchievementRate: Float!
+  finalAchievementRateExact: String
+  finalActual: Float!
+  finalActualDecimal: String
+  finalActualExact: String
+  finalizedAt: DateTime
+  formulaCalculation: KpiFormulaQuarterCalculation
+  formulaCalculationId: ID
+  kpi: Kpi!
+  kpiId: ID!
+  kpiQuarterResultId: ID!
+  level: ScorecardLevel!
+  managerCarryOut: Float
+  organizationId: ID!
+  quarterPlan: KpiQuarterPlan!
+  quarterPlanId: ID!
+  rollupDenominatorExact: String
+  rollupNumeratorExact: String
+  status: KpiQuarterResultStatus!
+  teamCarryOut: Float
+  updatedAt: DateTime!
+  weightedScore: Float!
+  weightedScoreExact: String
+}
+
+type KpiResultEntryContext {
+  actualBasisSource: KpiActualBasisSource!
+  approvedBasisExact: String
+  basisAvailable: Boolean!
+  basisUnitType: KpiUnitType
+  denominatorLabel: String
+  isRetiredForQuarter: Boolean!
+  kpiId: ID!
+  linkedActualBasisExact: String
+  linkedBasisKpiId: ID
+  linkedBasisKpiName: String
+  lockedFormulaDenominatorExact: String
+  lockedFormulaDenominatorMetricId: ID
+  message: String
+  numeratorLabel: String
+  quarterNumber: Int!
+  quarterPlanId: ID!
+  resolvedBasisExact: String
+}
+
+type KpiScoreSnapshot {
+  achievementRate: Float!
+  actualValue: Float!
+  cap: Float!
+  cappedRate: Float!
+  kpiId: ID!
+  kpiName: String!
+  score: Float!
+  targetValue: Float!
+  weight: Float!
+}
+
 type KpiTarget {
+  isApplicable: Boolean
   target: Float!
   timeline: String!
 }
@@ -1732,28 +3985,191 @@ type KpiUpdate {
   updatedAt: DateTime!
 }
 
+type KpiWithContributors {
+  achievedValue: Float!
+  achievementPercentage: Float!
+  assigneeId: String
+  assigneeName: String
+  contributors: [KpiContributor!]!
+  hasContributors: Boolean!
+  kpiId: String!
+  kpiLevel: String!
+  kpiMode: String
+  kpiName: String!
+  managerActual: Float
+  managerRetentionPercent: Float
+  managerTarget: Float
+  targetValue: Float!
+  teamActual: Float
+  teamTarget: Float
+  totalWeight: Float!
+}
+
+type LeadershipCatalogObject {
+  isLeader: Boolean!
+  kpis: [LeadershipKpiTemplateObject!]!
+  unitCodes: [String!]!
+}
+
+type LeadershipDefaultCollaboratorObject {
+  employeeId: ID!
+  fullName: String!
+  unitCode: String!
+}
+
+type LeadershipKpiTemplateObject {
+  code: String!
+  definition: String
+  leadershipKpiTemplateId: ID!
+  logbookApprover: String
+  logbookInitiator: String
+  logbookTriggerStage: Int
+  logbookVerifiers: String
+  name: String!
+  nameKeywords: [String!]!
+  sortOrder: Int!
+  tasks: [LeadershipTaskTemplateObject!]!
+}
+
+type LeadershipTaskTemplateObject {
+  code: String!
+  defaultCollaborator: LeadershipDefaultCollaboratorObject
+  descriptionTemplate: String!
+  handoverNote: String
+  isLogbookTrigger: Boolean!
+  leadershipTaskTemplateId: ID!
+  logbookNote: String
+  ownerUnits: [String!]!
+  pathway: String
+  placeholders: [LeadershipTemplatePlaceholderObject!]!
+  stageNo: Int!
+  supportUnits: [String!]!
+  titleTemplate: String!
+  version: Int!
+}
+
+type LeadershipTemplatePlaceholderObject {
+  fillAt: String!
+  hint: String!
+  key: String!
+  label: String!
+  prefill: String
+  required: Boolean!
+  type: String!
+}
+
+type LogbookAnalytics {
+  approvalRate: Float!
+  approvedEntries: Int!
+  draftEntries: Int!
+  entriesWithEvidence: Int!
+  evidenceRate: Float!
+  pendingEntries: Int!
+  rejectedEntries: Int!
+  submissionRate: Float!
+  submittedEntries: Int!
+  totalEntries: Int!
+}
+
 type LogbookEntry {
   activityDescription: String!
   approvedAt: DateTime
   approvedBy: Employee
+  contributionUnit: String
   createdAt: DateTime!
+  currentEvidenceApprovalId: ID
   decisionsMade: String
   entryDate: String!
   entryStatus: LogbookEntryStatus!
+  evidenceApprovalRequired: Boolean!
+  evidenceApprovalRevision: Int!
+  evidenceApprovalStatus: EvidenceApprovalStatus
+  evidenceApprover: Employee
+  evidenceApproverId: ID
   evidenceDescription: String
+  evidenceItems: [LogbookEvidence!]
+  evidenceRejectionReason: String
+  evidenceReviewedAt: DateTime
   evidenceUrl: String
   isDeleted: Boolean!
+  isHistoricalReadOnly: Boolean
   kpiAchievedValue: Float
+  kpiActualBasisExact: String
+  kpiActualDenominator: Float
+  kpiActualNumeratorExact: String
+  kpiActualRateExact: String
   kpiCompletionPercent: Float
+  kpiResultInputMode: KpiResultInputMode
   kpiTargetValue: Float
   lessonsLearned: String
+  linkedKpi: Kpi
+  linkedKpiId: ID
   logbookEntryId: ID!
+  metricObservations: [MetricObservation!]!
   owner: Employee!
+  quarterPlan: KpiQuarterPlan
   rejectionReason: String
   risksIssues: String
   strategicPeriod: StrategicPeriod!
   submittedAt: DateTime
   updatedAt: DateTime!
+}
+
+type LogbookEvidence {
+  mimeType: String
+  name: String
+  size: Int
+  type: LogbookEvidenceType!
+  value: String!
+}
+
+type LogbookEvidenceApproval {
+  assignedApprover: Employee!
+  createdAt: DateTime!
+  evidenceDescriptionSnapshot: String
+  evidenceItemsSnapshot: [LogbookEvidence!]!
+  evidenceUrlSnapshot: String
+  logbookEntry: LogbookEntry!
+  logbookEvidenceApprovalId: ID!
+  rejectionReason: String
+  reviewedAt: DateTime
+  reviewedBy: Employee
+  revision: Int!
+  status: EvidenceApprovalStatus!
+  submittedAt: DateTime!
+  submittedBy: Employee!
+  updatedAt: DateTime!
+}
+
+type MetricDefinition {
+  code: String!
+  createdAt: DateTime!
+  createdBy: Employee!
+  createdById: ID!
+  description: String
+  id: ID!
+  isActive: Boolean!
+  measurementUnit: KpiMeasurementUnit!
+  name: String!
+  organizationId: ID!
+  temporalRollupMethod: KpiTemporalRollupMethod!
+  unitType: KpiUnitType!
+  updatedAt: DateTime!
+}
+
+type MetricObservation {
+  createdAt: DateTime!
+  id: ID!
+  logbookEntry: LogbookEntry!
+  logbookEntryId: ID!
+  metricDefinition: MetricDefinition!
+  metricDefinitionId: ID!
+  observedAt: String!
+  organizationId: ID!
+  quarterPlan: KpiQuarterPlan!
+  quarterPlanId: ID!
+  updatedAt: DateTime!
+  value: String!
 }
 
 type MigrationResult {
@@ -1795,6 +4211,8 @@ type Objective {
   assigneeType: AssigneeType
   assignerId: String
   cascadeStatus: CascadeStatus!
+  cascadeType: ObjectiveCascadeType!
+  children: [Objective!]
   createdAt: DateTime!
   createdBy: Employee!
   description: String
@@ -1807,11 +4225,52 @@ type Objective {
   ownerUser: Employee
   parent: Objective
   status: ObjectiveStatus!
-  strategicPeriod: StrategicPeriod!
+  strategicPeriod: StrategicPeriod
+  supportSources: [ObjectiveSupportSource!]
   title: String!
   type: ObjectiveType
   updatedAt: DateTime!
   weight: Float
+}
+
+type ObjectiveCompletionMetrics {
+  byLevel: [ObjectiveLevelMetrics!]!
+  completedObjectives: Int!
+  inProgressObjectives: Int!
+  notStartedObjectives: Int!
+  overallCompletionRate: Float!
+  totalObjectives: Int!
+}
+
+type ObjectiveLevelMetrics {
+  completed: Int!
+  completionRate: Float!
+  inProgress: Int!
+  level: ObjectiveLevel!
+  notStarted: Int!
+  total: Int!
+}
+
+type ObjectiveSupportSource {
+  createdAt: DateTime!
+  createdBy: Employee!
+  expectedImpact: String
+  instruction: String
+  objectiveSupportSourceId: ID!
+  sourceCorporateKpi: Kpi!
+  supportObjective: Objective!
+  updatedAt: DateTime!
+}
+
+type OldPerformanceWeightConfig {
+  competencyWeight: Float!
+  configuredBy: Employee!
+  createdAt: DateTime!
+  individualKpiWeight: Float!
+  performanceWeightConfigId: ID!
+  sharedKpiWeight: Float!
+  strategicPeriod: StrategicPeriod!
+  updatedAt: DateTime!
 }
 
 type OrgChartNodeObject {
@@ -1819,6 +4278,7 @@ type OrgChartNodeObject {
   color: String
   employees: [Employee!]!
   id: ID!
+  legacyId: String
   level: Int!
   name: String!
   nodeType: NodeType
@@ -1837,13 +4297,39 @@ type Organization {
   isDeleted: Boolean!
   logoUrl: String
   name: String!
+  onboardingCompleted: Boolean!
   organizationId: ID!
   phone: String
   shortName: String
+  structureTemplate: String
   subscriptionActive: Boolean!
   subscriptionExpiresAt: DateTime
   updatedAt: DateTime!
   website: String
+}
+
+type OrganizationKpiFormulaTemplate {
+  calculationType: KpiCalculationType!
+  createdAt: DateTime!
+  createdBy: Employee!
+  createdById: ID!
+  denominatorMetricDefinition: MetricDefinition
+  denominatorMetricDefinitionId: ID
+  description: String
+  id: ID!
+  isActive: Boolean!
+  multiplier: Float!
+  name: String!
+  numeratorMetricDefinition: MetricDefinition
+  numeratorMetricDefinitionId: ID
+  organizationId: ID!
+  resultDirection: KpiResultDirection!
+  targetRangeMax: String
+  targetRangeMin: String
+  targetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy!
+  temporalRollupMethod: KpiTemporalRollupMethod!
+  updatedAt: DateTime!
+  zeroDenominatorPolicy: KpiZeroDenominatorPolicy!
 }
 
 type PaginatedActivities {
@@ -1936,6 +4422,11 @@ type PaginatedEvaluationWeightConfigs {
   meta: PaginationMeta!
 }
 
+type PaginatedEvidenceApprovals {
+  items: [LogbookEvidenceApproval!]!
+  meta: PaginationMeta!
+}
+
 type PaginatedFileAttachments {
   items: [FileAttachment!]!
   meta: PaginationMeta!
@@ -1943,6 +4434,11 @@ type PaginatedFileAttachments {
 
 type PaginatedInitiatives {
   items: [Initiative!]!
+  meta: PaginationMeta!
+}
+
+type PaginatedKpiAssignmentCorporates {
+  items: [KpiAssignmentCorporate!]!
   meta: PaginationMeta!
 }
 
@@ -1961,6 +4457,16 @@ type PaginatedKpiAssignmentEmployees {
   meta: PaginationMeta!
 }
 
+type PaginatedKpiContributionLinks {
+  items: [KpiContributionLink!]!
+  meta: PaginationMeta!
+}
+
+type PaginatedKpiFormulaDefinitions {
+  items: [KpiFormulaDefinition!]!
+  meta: PaginationMeta!
+}
+
 type PaginatedKpiUpdates {
   items: [KpiUpdate!]!
   meta: PaginationMeta!
@@ -1976,8 +4482,18 @@ type PaginatedLogbookEntries {
   meta: PaginationMeta!
 }
 
+type PaginatedMetricDefinitions {
+  items: [MetricDefinition!]!
+  meta: PaginationMeta!
+}
+
 type PaginatedNotifications {
   items: [Notification!]!
+  meta: PaginationMeta!
+}
+
+type PaginatedObjectiveSupportSources {
+  items: [ObjectiveSupportSource!]!
   meta: PaginationMeta!
 }
 
@@ -1986,13 +4502,13 @@ type PaginatedObjectives {
   meta: PaginationMeta!
 }
 
-type PaginatedOrganizations {
-  items: [Organization!]!
+type PaginatedOrganizationKpiFormulaTemplates {
+  items: [OrganizationKpiFormulaTemplate!]!
   meta: PaginationMeta!
 }
 
-type PaginatedPerformanceWeightConfigs {
-  items: [PerformanceWeightConfig!]!
+type PaginatedOrganizations {
+  items: [Organization!]!
   meta: PaginationMeta!
 }
 
@@ -2056,6 +4572,11 @@ type PaginatedTeams {
   meta: PaginationMeta!
 }
 
+type PaginatedUnits {
+  items: [Unit!]!
+  meta: PaginationMeta!
+}
+
 type PaginatedUserPermissionOverrides {
   items: [UserPermissionOverride!]!
   meta: PaginationMeta!
@@ -2079,14 +4600,41 @@ type PaginationMeta {
   totalPages: Int!
 }
 
+type PerformanceComponentScore {
+  isAvailable: Boolean!
+  lastUpdated: DateTime
+  maxScore: Float!
+  percentageAchieved: Float!
+  rawScore: Float!
+  scope: String
+  source: String!
+  status: String!
+  weight: Float!
+  weightedScore: Float!
+}
+
+type PerformanceTrendPoint {
+  activityAverage: Float!
+  averageScore: Float!
+  competencyAverage: Float!
+  endDate: String!
+  kpiAverage: Float!
+  periodName: String!
+  periodType: String!
+  sampleCount: Float!
+  startDate: String!
+  strategicPeriodId: ID!
+}
+
 type PerformanceWeightConfig {
+  activityWeight: Float!
   competencyWeight: Float!
-  configuredBy: Employee!
   createdAt: DateTime!
-  individualKpiWeight: Float!
-  performanceWeightConfigId: ID!
-  sharedKpiWeight: Float!
-  strategicPeriod: StrategicPeriod!
+  isActive: Boolean!
+  kpiWeight: Float!
+  notes: String
+  strategicPeriod: StrategicPeriod
+  unifiedPerformanceWeightConfigId: ID!
   updatedAt: DateTime!
 }
 
@@ -2115,6 +4663,14 @@ type Position {
 type ReassignResult {
   movedCount: Int!
   targetNodeId: ID!
+}
+
+type RebalanceOperationResult {
+  distributedAmount: Float
+  message: String!
+  success: Boolean!
+  sweptAmount: Float
+  transactionsCount: Int
 }
 
 type RefreshTokenPayload {
@@ -2154,6 +4710,73 @@ type RolePermission {
   rolePermissionId: ID!
 }
 
+type SemiAnnualPerformanceConfig {
+  configId: ID!
+  createdAt: DateTime!
+  createdBy: String!
+  organizationId: String!
+  ownPerformanceWeight: Float!
+  semiAnnualPeriod: SemiAnnualPeriod!
+  sharedPerformanceWeight: Float!
+  updatedAt: DateTime!
+}
+
+type SemiAnnualPerformanceResult {
+  baseScore: Float!
+  calculatedAt: DateTime!
+  employee: Employee!
+  evaluation360Score: Float!
+  finalScore: Float!
+  finalizedAt: DateTime
+  finalizedBy: String
+  isFinalized: Boolean!
+  kpiScore: Float!
+  organizationId: String!
+  ownPerformanceScore: Float!
+  ownPerformanceWeight: Float!
+  rating: String
+  resultId: ID!
+  semiAnnualPeriod: SemiAnnualPeriod!
+  sharedKPIScores: [SharedKPIScoreDetail!]!
+  totalSharedKPIScore: Float!
+  updatedAt: DateTime!
+}
+
+type SemiAnnualPeriod {
+  createdAt: DateTime!
+  endDate: DateTime!
+  isActive: Boolean!
+  name: String!
+  organizationId: String!
+  periodId: ID!
+  semester: String!
+  startDate: DateTime!
+  strategicPeriod: StrategicPeriod!
+  updatedAt: DateTime!
+}
+
+type SharedKPI {
+  achievementScore: Float!
+  createdAt: DateTime!
+  description: String
+  division: Division
+  isActive: Boolean!
+  kpi: Kpi
+  name: String!
+  organizationId: String!
+  semiAnnualPeriod: SemiAnnualPeriod!
+  sharedKpiId: ID!
+  updatedAt: DateTime!
+}
+
+type SharedKPIScoreDetail {
+  achievementScore: Float!
+  assignedWeight: Float!
+  earnedScore: Float!
+  name: String!
+  sharedKpiId: String!
+}
+
 type SharedKpiParticipant {
   assignedBy: Employee
   contributionWeight: Float
@@ -2167,7 +4790,7 @@ type SharedKpiParticipant {
 type StrategicPeriod {
   closedAt: DateTime
   createdAt: DateTime!
-  createdBy: Employee!
+  createdBy: Employee
   endDate: String!
   name: String!
   openedAt: DateTime
@@ -2228,7 +4851,8 @@ type StructureTemplate {
 }
 
 type Submission {
-  actionedBy: Employee!
+  actionedBy: Employee
+  approvalDepartmentId: ID
   createdAt: DateTime!
   kpi: Kpi
   level: SubmissionLevel!
@@ -2238,16 +4862,87 @@ type Submission {
   submissionId: ID!
   submittedBy: Employee!
   type: SubmissionType!
+  unitApprovalApproverId: ID
   updatedAt: DateTime!
+}
+
+type SupportPerformanceQuarterOutcome {
+  achievement: Float
+  actual: Float
+  contribution: Float
+  planStatus: KpiQuarterPlanStatus
+  plannedContributionWeight: Float!
+  quarterNumber: Int!
+  resultStatus: KpiQuarterResultStatus
+  target: Float
+}
+
+type SupportPerformanceReadinessSummary {
+  noLocalKpi: Int!
+  pendingApproval: Int!
+  planningIncomplete: Int!
+  ready: Int!
+  totalAssignments: Int!
+}
+
+type SupportPerformanceReport {
+  annualStrategicPeriodId: ID!
+  currentPage: Int!
+  itemsPerPage: Int!
+  readiness: SupportPerformanceReadinessSummary!
+  rows: [SupportPerformanceReportRow!]!
+  scope: KpiQuarterReportScope!
+  sourceSummaries: [SupportPerformanceSourceSummary!]!
+  totalItems: Int!
+  totalPages: Int!
+}
+
+type SupportPerformanceReportRow {
+  annualAchievement: Float
+  annualContribution: Float!
+  expectedImpact: String
+  localKpiId: ID
+  localKpiName: String
+  objectiveSupportSourceId: ID!
+  plannedContributionWeight: Float!
+  quarters: [SupportPerformanceQuarterOutcome!]!
+  readinessStatus: SupportPerformanceReadinessStatus!
+  sourceCorporateKpiId: ID!
+  sourceCorporateKpiName: String!
+  sourceCorporateObjectiveId: ID!
+  sourceCorporateObjectiveTitle: String!
+  supportObjectiveId: ID!
+  supportObjectiveTitle: String!
+  unitId: ID!
+  unitName: String!
+  unitType: AssigneeType!
+}
+
+type SupportPerformanceSourceSummary {
+  achievedContributionWeight: Float!
+  achievementRate: Float!
+  localKpiCount: Int!
+  planCount: Int!
+  plannedContributionWeight: Float!
+  resultCount: Int!
+  resultCoverageRate: Float!
+  sourceCorporateKpiId: ID!
+  sourceCorporateKpiName: String!
+  sourceCorporateObjectiveId: ID!
+  sourceCorporateObjectiveTitle: String!
 }
 
 type SystemConfiguration {
   checkinDayOfWeek: Int!
   checkoutDayOfWeek: Int!
   createdAt: DateTime!
+  defaultKpiResultDirection: KpiResultDirection!
+  defaultKpiTargetRangeOutsidePolicy: KpiTargetRangeOutsidePolicy!
+  defaultKpiZeroDenominatorPolicy: KpiZeroDenominatorPolicy!
   defaultRatingScaleMax: Int!
   defaultRatingScaleMin: Int!
   enableEmailNotifications: Boolean!
+  enableFormulaKpis: Boolean!
   enableLogbookAttachments: Boolean!
   enableSharedKpis: Boolean!
   fiscalYearStartMonth: Int!
@@ -2257,10 +4952,183 @@ type SystemConfiguration {
   updatedBy: Employee
 }
 
+type TargetAdjustmentLedger {
+  amount: Float!
+  annualStrategicPeriod: StrategicPeriod!
+  annualStrategicPeriodId: ID!
+  approvedBy: Employee
+  approvedById: ID
+  createdAt: DateTime!
+  department: Department
+  departmentId: ID
+  destinationDepartment: Department
+  destinationDepartmentId: ID
+  destinationEmployee: Employee
+  destinationEmployeeId: ID
+  destinationKpiId: ID
+  destinationQuarterPlanId: ID
+  division: Division
+  divisionId: ID
+  kpi: Kpi!
+  kpiId: ID!
+  metadata: String
+  organization: Organization!
+  organizationId: ID!
+  prorationDays: Int
+  prorationRatio: Float
+  quarterNumber: Int!
+  reason: String!
+  sourceEmployee: Employee
+  sourceEmployeeId: ID
+  sourceKpiId: ID
+  sourceQuarterPlanId: ID
+  targetAdjustmentLedgerId: ID!
+  totalQuarterDays: Int
+  transactionType: TargetAdjustmentType!
+}
+
+type TaskCollaborationRequest {
+  cancelledAt: DateTime
+  collaboratorEmployee: Employee!
+  collaboratorTask: CheckinoutTask
+  createdAt: DateTime!
+  expiresAt: DateTime
+  originatorEmployee: Employee!
+  originatorTask: CheckinoutTask!
+  requestId: ID!
+  requestMessage: String
+  requestedAt: DateTime!
+  respondedAt: DateTime
+  responseMessage: String
+  status: TaskCollaborationRequestStatus!
+  updatedAt: DateTime!
+}
+
+type TaskCompletionAnalyticsPageInfo {
+  limit: Int!
+  page: Int!
+  totalItems: Int!
+  totalPages: Int!
+}
+
+type TaskCompletionAnalyticsResult {
+  availableFilters: TaskCompletionAvailableFilters!
+  pageInfo: TaskCompletionAnalyticsPageInfo!
+  rows: [TaskCompletionEmployeeRow!]!
+  series: [TaskCompletionPeriodRow!]!
+  summary: TaskCompletionAnalyticsSummary!
+}
+
+type TaskCompletionAnalyticsSummary {
+  cancelledTasks: Int!
+  completedTasks: Int!
+  completionRate: Float!
+  employeeCount: Int!
+  notDoneTasks: Int!
+  periodCount: Int!
+  periodEnd: String!
+  periodStart: String!
+  periodType: TaskCompletionPeriodType!
+  postponedTasks: Int!
+  status: TaskCompletionStatus!
+  totalTasks: Int!
+}
+
+type TaskCompletionAvailableFilters {
+  departments: [TaskCompletionFilterOption!]!
+  divisions: [TaskCompletionFilterOption!]!
+  employees: [TaskCompletionFilterOption!]!
+}
+
+type TaskCompletionEmployeeRow {
+  cancelledTasks: Int!
+  completedTasks: Int!
+  completionRate: Float!
+  departmentIds: [ID!]!
+  divisionIds: [ID!]!
+  email: String!
+  employeeId: ID!
+  employeeName: String!
+  notDoneTasks: Int!
+  periodEnd: String!
+  periodStart: String!
+  postponedTasks: Int!
+  status: TaskCompletionStatus!
+  title: String!
+  totalTasks: Int!
+}
+
+type TaskCompletionFilterOption {
+  id: ID!
+  name: String!
+}
+
+type TaskCompletionPeriodRow {
+  cancelledTasks: Int!
+  completedTasks: Int!
+  completionRate: Float!
+  notDoneTasks: Int!
+  periodEnd: String!
+  periodStart: String!
+  postponedTasks: Int!
+  status: TaskCompletionStatus!
+  totalTasks: Int!
+}
+
+type TaskPlanningReview {
+  createdAt: DateTime!
+  decision: TaskPlanningReviewDecision!
+  isInitialWeeklySelection: Boolean!
+  planningReviewId: ID!
+  rejectionReason: String
+  reviewedAt: DateTime
+  reviewedBy: Employee
+  revision: Int!
+  submittedAt: DateTime!
+  submittedBy: Employee
+  task: CheckinoutTask!
+  taskId: ID!
+}
+
+type TaskPlanningReviewResult {
+  approvedCount: Int!
+  rejectedCount: Int!
+  tasks: [CheckinoutTask!]!
+}
+
+type TaskPoolSummary {
+  activeCount: Int!
+  approvedCount: Int!
+  approvedInitialCount: Int!
+  draftCount: Int!
+  initialWeeklyApprovalCompliant: Boolean!
+  maximumActiveTaskCount: Int!
+  maximumSubmissionCount: Int!
+  minimumSubmissionCount: Int!
+  pendingApprovalCount: Int!
+  personalTodoCount: Int!
+  remainingCapacity: Int!
+  sessionId: ID!
+  submittedCount: Int!
+}
+
+type TaskWeeklySubmission {
+  approvalCompletedAt: DateTime
+  approvalCompletedBy: Employee
+  approvedTaskCount: Int!
+  createdAt: DateTime!
+  employee: Employee!
+  session: CheckinoutSession!
+  submissionBatchId: ID!
+  submittedAt: DateTime!
+  submittedTaskCount: Int!
+}
+
 type Team {
   createdAt: DateTime!
   department: Department
   description: String
+  division: Division
   isActive: Boolean!
   isDeleted: Boolean!
   name: String!
@@ -2269,17 +5137,137 @@ type Team {
   updatedAt: DateTime!
 }
 
+type TeamKpiWeightAchievement {
+  achievementPercentage: Float!
+  teamMembers: [TeamMemberSummary!]!
+  totalWeightAchieved: Float!
+  totalWeightPossible: Float!
+}
+
+type TeamMemberKpiItem {
+  achievedValue: Float!
+  achievementPercentage: Float!
+  kpiId: String!
+  kpiName: String!
+  parentWeightAllocation: Float!
+  parentWeightContribution: Float!
+  targetValue: Float!
+}
+
+type TeamMemberPerformance {
+  averageKpiProgress: Float!
+  employee: Employee!
+  employeeId: ID!
+  kpiCompletionRate: Float!
+  logbookApprovalRate: Float!
+  logbookEntries: Int!
+  objectiveCompletionRate: Float!
+  overallPerformanceScore: Float
+  taskCompletionRate: Float!
+  totalKpis: Int!
+  totalObjectives: Int!
+  totalTasks: Int!
+}
+
+type TeamMemberSummary {
+  achievementPercentage: Float!
+  employeeId: String!
+  employeeName: String!
+  kpis: [TeamMemberKpiItem!]!
+  totalWeightAchieved: Float!
+  totalWeightPossible: Float!
+}
+
+type TeamPerformanceReport {
+  members: [TeamMemberPerformance!]!
+  teamAverageKpiCompletion: Float!
+  teamAverageLogbookApproval: Float!
+  teamAverageObjectiveCompletion: Float!
+  teamAverageTaskCompletion: Float!
+  totalTeamMembers: Int!
+}
+
+type TotalScorecardResult {
+  bonusEligiblePercentage: Float!
+  displayAchievement: Float!
+  finalScoreCapApplied: Boolean!
+  isBonusEligible: Boolean!
+  kpiScores: [AggregatedKpiScore!]!
+  maxPossibleScore: Float!
+  percentageAchieved: Float!
+  totalScore: Float!
+  uncappedTotalScore: Float!
+}
+
+type UnifiedPerformanceBreakdown {
+  activityScore: PerformanceComponentScore!
+  competencyScore: PerformanceComponentScore!
+  kpiScore: PerformanceComponentScore!
+}
+
+type UnifiedPerformanceResult {
+  breakdown: UnifiedPerformanceBreakdown!
+  calculatedAt: DateTime
+  componentCoverage: Float!
+  configuredMaxPossibleScore: Float!
+  dueQuarterPacePercentage: Float
+  elapsedQuartersCount: Float
+  employee: Employee!
+  employeeId: ID!
+  hasAssignedKpis: Boolean
+  hasLoggedKpis: Boolean
+  isAnnualPeriod: Boolean
+  isProvisional: Boolean!
+  maxPossibleScore: Float!
+  overallPercentage: Float!
+  rating: String!
+  strategicPeriodId: ID
+  totalQuartersCount: Float
+  totalScore: Float!
+  trendChange: Float
+}
+
+type UnifiedPerformanceSummary {
+  averageScore: Float!
+  elapsedQuartersCount: Float
+  highestScore: Float!
+  leadershipResults: [UnifiedPerformanceResult!]
+  loggedAverageScore: Float
+  loggedEmployeesCount: Float
+  lowestScore: Float!
+  medianScore: Float!
+  periodName: String
+  periodType: String
+  results: [UnifiedPerformanceResult!]!
+  topPerformer: UnifiedPerformanceResult
+  totalQuartersCount: Float
+}
+
+type Unit {
+  createdAt: DateTime!
+  department: Department
+  description: String
+  division: Division
+  isActive: Boolean!
+  isDeleted: Boolean!
+  members: [Employee!]!
+  name: String!
+  unitId: ID!
+  unitLead: Employee
+  updatedAt: DateTime!
+}
+
 type UserPermissionOverride {
   createdAt: DateTime!
   expiresAt: DateTime
   grantedAt: DateTime!
-  grantedBy: Employee!
+  grantedBy: Employee
   isActive: Boolean!
   isGranted: Boolean!
-  permission: PermissionDefinition!
+  permission: PermissionDefinition
   reason: String
   updatedAt: DateTime!
-  user: Employee!
+  user: Employee
   userPermissionOverrideId: ID!
 }
 
@@ -2311,96 +5299,199 @@ type UserSession {
 }
 
 type Query {
+  activeEvaluationCycle(organizationId: ID!): EvaluationCycle
+  activeSemiAnnualPeriod(organizationId: String!): SemiAnnualPeriod
   activities(initiativeId: ID, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedActivities!
   activity(activityId: ID!): Activity!
   activityLog(activityLogId: ID!): ActivityLog!
   activityLogs(entityType: String, eventType: ActivityEventType, isSuccessful: Boolean, limit: Int!, module: SystemModule, organizationId: ID, page: Int!, userId: ID): PaginatedActivityLogs!
   aggregatePerformanceResult(aggregatePerformanceResultId: ID!): AggregatePerformanceResult!
   aggregatePerformanceResults(limit: Int!, organizationId: ID, page: Int!, strategicPeriodId: ID, userId: ID): PaginatedAggregatePerformanceResults!
+  allSemiAnnualPerformanceResults(organizationId: String!, semiAnnualPeriodId: String!): [SemiAnnualPerformanceResult!]!
   approvalWorkflow(approvalWorkflowId: ID!): ApprovalWorkflow!
   approvalWorkflows(action: ApprovalAction, entityId: ID, entityType: String, limit: Int!, organizationId: ID, page: Int!): PaginatedApprovalWorkflows!
   assessmentResponse(assessmentResponseId: ID!): AssessmentResponse!
   assessmentResponses(assessmentId: ID, limit: Int!, page: Int!): PaginatedAssessmentResponses!
+  assignedFormulaInputs(annualPeriodId: ID, kpiId: ID!, organizationId: ID!): [AssignedFormulaQuarterInput!]!
   assignmentsByNode(nodeId: ID!): [EmployeeNodeAssignment!]!
   auditLog(auditLogId: ID!): AuditLog!
   auditLogs(action: AuditAction, entityType: String, limit: Int!, organizationId: ID, page: Int!, userId: ID): PaginatedAuditLogs!
+  cascadeMappingsByPeriod(periodId: ID!): [KpiCascadeMapping!]!
+  ceoMonthlyPerformanceReport(filters: CeoMonthlyReportFiltersInput!): CeoMonthlyPerformanceReport!
+  checkinTaskMetrics(filters: PerformanceReportFilters!): CheckinTaskMetrics!
+  checkinoutSchedule(scheduleId: ID!): CheckinoutSchedule!
+  checkinoutScheduleCandidates: [Employee!]!
+  checkinoutSchedules: [CheckinoutSchedule!]!
   checkinoutSession(checkinoutSessionId: ID!): CheckinoutSession!
-  checkinoutSessions(employeeUserId: ID, limit: Int!, overallStatus: CheckinoutStatus, page: Int!, strategicPeriodId: ID, supervisorUserId: ID): PaginatedCheckinoutSessions!
+  checkinoutSessionConflicts(employeeIds: [ID!]!, weekEndDate: String!, weekStartDate: String!): [CheckinoutSessionConflict!]!
+  checkinoutSessions(corporateOnly: Boolean, employeeUserId: ID, limit: Int!, overallStatus: CheckinoutStatus, page: Int!, strategicPeriodId: ID, supervisorUserId: ID, weekEndDate: String, weekStartDate: String): PaginatedCheckinoutSessions!
   checkinoutTask(checkinoutTaskId: ID!): CheckinoutTask!
   checkinoutTasks(limit: Int!, page: Int!, sessionId: ID, taskStatus: TaskStatus): PaginatedCheckinoutTasks!
+  checkinoutWeekTaskTypeSummary(strategicPeriodId: ID!, supervisorUserId: ID!, weekEndDate: String!, weekStartDate: String!): CheckinoutWeekTaskTypeSummary!
   competencies(coreCompetencyId: ID, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedCompetencies!
   competency(competencyId: ID!): Competency!
   competencyAssessment(competencyAssessmentId: ID!): CompetencyAssessment!
+  competencyAssessmentEvaluatorOptions(evaluateeUserId: ID!): CompetencyAssessmentEvaluatorOptions!
   competencyAssessments(evaluateeUserId: ID, evaluationCycleId: ID, evaluatorUserId: ID, limit: Int!, page: Int!): PaginatedCompetencyAssessments!
   competencyIndicator(competencyIndicatorId: ID!): CompetencyIndicator!
   competencyIndicators(competencyId: ID, limit: Int!, page: Int!): PaginatedCompetencyIndicators!
   competencyPositionAssignment(competencyPositionAssignmentId: ID!): CompetencyPositionAssignment!
   competencyPositionAssignments(competencyId: ID, limit: Int!, page: Int!, positionId: ID): PaginatedCompetencyPositionAssignments!
+  competencyScoreForEvaluatee(evaluateeUserId: ID!, evaluationCycleId: ID!): Float!
+  comprehensivePerformanceReport(filters: PerformanceReportFilters!): ComprehensivePerformanceReport!
   coreCompetencies(isActive: Boolean, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedCoreCompetencies!
   coreCompetency(coreCompetencyId: ID!): CoreCompetency!
+  corporateKpiWithDivisionContributions(organizationId: ID!, periodId: ID!): HierarchicalKpiBreakdown!
+  debugEmployeeList(organizationId: String!): [Employee!]!
   department(departmentId: ID!): Department!
+  departmentHoldingPool(annualStrategicPeriodId: String!, departmentId: String!): [DepartmentHoldingPoolKpiItem!]!
+  departmentKpiWithEmployeeContributions(departmentId: ID!, periodId: ID!): HierarchicalKpiBreakdown!
   departments(divisionId: ID, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedDepartments!
+  departureClearanceRequests(departmentId: String, status: DepartureClearanceStatus): [DepartureClearanceRequest!]!
+  directReports(managerId: ID): [Employee!]!
   division(divisionId: ID!): Division!
+  divisionAdjustmentLedger(annualStrategicPeriodId: String!, divisionId: String!): [TargetAdjustmentLedger!]!
+  divisionHoldingPool(annualStrategicPeriodId: String!, divisionId: String!): [DivisionHoldingPoolKpiItem!]!
+  divisionKpiWithDepartmentContributions(divisionId: ID!, periodId: ID!): HierarchicalKpiBreakdown!
   divisions(limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedDivisions!
+  eligibleEvidenceApprovers: [EvidenceApproverAuthorization!]!
   employee(employeeId: ID!): Employee!
-  employees(limit: Int!, page: Int!, search: String): PaginatedEmployees!
+  employeeSharedKPIAssignments(employeeId: String!, semiAnnualPeriodId: String!): [EmployeeSharedKPIAssignment!]!
+  employees(corporateView: Boolean, limit: Int!, page: Int!, search: String): PaginatedEmployees!
   evaluationCycle(evaluationCycleId: ID!): EvaluationCycle!
   evaluationCycles(limit: Int!, organizationId: ID, page: Int!, search: String, status: EvaluationCycleStatus): PaginatedEvaluationCycles!
   evaluationWeightConfig(evaluationWeightConfigId: ID!): EvaluationWeightConfig!
   evaluationWeightConfigs(evaluationCycleId: ID, limit: Int!, page: Int!): PaginatedEvaluationWeightConfigs!
+  evidenceApprovalInbox(limit: Int!, page: Int!, status: EvidenceApprovalStatus): PaginatedEvidenceApprovals!
+  evidenceApproverAuthorizations: [EvidenceApproverAuthorization!]!
   fileAttachment(fileAttachmentId: ID!): FileAttachment!
   fileAttachments(limit: Int!, organizationId: ID, page: Int!, relatedEntityId: ID, relatedEntityType: String): PaginatedFileAttachments!
+  getDefaultWeights(evaluateeUserId: ID!, evaluationCycleId: ID!): CompetencyDefaultWeightsResult!
+  getDefaultWeightsV2(evaluateeUserId: ID!, evaluationCycleId: ID!): EvaluationDefaultWeightsResult!
+  getEvaluationWeightsForCycle(evaluationCycleId: ID!): BulkUpdateWeightsResult!
+  getEvaluatorCandidates(evaluateeUserId: ID!): EvaluatorCandidatesResult!
   getOrgChart(organizationId: ID!): [OrgChartNodeObject!]!
+  hierarchyTaskCompletionAnalytics(filters: HierarchyTaskCompletionAnalyticsInput!): TaskCompletionAnalyticsResult!
+  individualKpiWeightAchievement(employeeId: ID!, periodId: ID!): IndividualKpiWeightAchievement!
   initiative(initiativeId: ID!): Initiative!
-  initiatives(limit: Int!, organizationId: ID, page: Int!, search: String, status: InitiativeStatus, strategicObjectiveId: ID): PaginatedInitiatives!
+  initiatives(corporateView: Boolean, limit: Int!, organizationId: ID, page: Int!, search: String, status: InitiativeStatus, strategicObjectiveId: ID): PaginatedInitiatives!
   kpi(kpiId: ID!): Kpi!
+  kpiAssignmentCorporate(kpiAssignmentCorporateId: ID!): KpiAssignmentCorporate!
   kpiAssignmentDepartment(kpiAssignmentDepartmentId: ID!): KpiAssignmentDepartment!
   kpiAssignmentDivision(kpiAssignmentDivisionId: ID!): KpiAssignmentDivision!
   kpiAssignmentEmployee(kpiAssignmentEmployeeId: ID!): KpiAssignmentEmployee!
+  kpiAssignmentsCorporate(kpiId: ID, limit: Int!, organizationId: ID, page: Int!, strategicPeriodId: ID): PaginatedKpiAssignmentCorporates!
   kpiAssignmentsDepartment(departmentId: ID, kpiId: ID, limit: Int!, page: Int!, strategicPeriodId: ID): PaginatedKpiAssignmentDepartments!
   kpiAssignmentsDivision(divisionId: ID, kpiId: ID, limit: Int!, page: Int!, strategicPeriodId: ID): PaginatedKpiAssignmentDivisions!
   kpiAssignmentsEmployee(kpiId: ID, limit: Int!, page: Int!, strategicPeriodId: ID, userId: ID): PaginatedKpiAssignmentEmployees!
+  kpiContributionLink(id: ID!): KpiContributionLink!
+  kpiContributionLinks(limit: Int!, page: Int!, sourceKpiId: ID, supportingKpiId: ID): PaginatedKpiContributionLinks!
+  kpiFormulaAnnualActual(annualPeriodId: ID!, kpiId: ID!, organizationId: ID!): KpiFormulaAnnualActual!
+  kpiFormulaDefinition(id: ID!, organizationId: ID!): KpiFormulaDefinition!
+  kpiFormulaDefinitions(kpiId: ID, limit: Int!, organizationId: ID!, page: Int!): PaginatedKpiFormulaDefinitions!
+  kpiFormulaQuarterComponentPlans(annualPeriodId: ID, kpiId: ID!, organizationId: ID!): [KpiFormulaQuarterComponentPlan!]!
+  kpiFormulaQuarterPlans(annualPeriodId: ID, kpiId: ID!, organizationId: ID!): [KpiFormulaQuarterPlan!]!
+  kpiPerformanceMetrics(filters: PerformanceReportFilters!): KpiPerformanceMetrics!
+  kpiQuarterPerformanceReport(filters: KpiQuarterReportFiltersInput!): KpiQuarterPerformanceReport!
+  kpiQuarterPlans(kpiId: ID!): [KpiQuarterPlan!]!
+  kpiQuarterResults(kpiId: ID!): [KpiQuarterResult!]!
+  kpiResultEntryContext(entryDate: String!, kpiId: ID!, strategicPeriodId: ID): KpiResultEntryContext!
+  kpiScoresByEntity(entityId: ID!, level: ScorecardLevel!, periodId: ID!): [AggregatedKpiScore!]!
+  kpiTrackerStats(employeeId: ID!, kpiId: ID!): KpiPerformanceTracker
   kpiUpdate(kpiUpdateId: ID!): KpiUpdate!
   kpiUpdates(kpiId: ID, limit: Int!, page: Int!, reportedByUserId: ID, strategicPeriodId: ID): PaginatedKpiUpdates!
-  kpis(limit: Int!, organizationId: ID, page: Int!, search: String, strategicObjectiveId: ID): PaginatedKpis!
+  kpis(assigneeId: ID, corporateView: Boolean, historicalDepartmentId: ID, includeHistorical: Boolean, limit: Int!, organizationId: ID, page: Int!, parentIds: [ID!], search: String, strategicObjectiveId: ID): PaginatedKpis!
+  kpisByObjective(limit: Int!, objectiveId: ID!, page: Int!, search: String): PaginatedKpis!
+  leadershipTaskCatalog: LeadershipCatalogObject!
   listTemplates: [StructureTemplate!]!
-  logbookEntries(entryStatus: LogbookEntryStatus, limit: Int!, ownerUserId: ID, page: Int!, strategicPeriodId: ID): PaginatedLogbookEntries!
+  logbookAnalytics(filters: PerformanceReportFilters!): LogbookAnalytics!
+  logbookEntries(approverUserId: ID, departmentId: ID, divisionId: ID, entryStatus: LogbookEntryStatus, limit: Int!, ownerUserId: ID, page: Int!, strategicPeriodId: ID, unitId: ID): PaginatedLogbookEntries!
   logbookEntry(logbookEntryId: ID!): LogbookEntry!
+  logbookEvidenceHistory(logbookEntryId: ID!): [LogbookEvidenceApproval!]!
+  logbookFormulaForContext(entryDate: String!, kpiId: ID!, organizationId: ID!, strategicPeriodId: ID): KpiFormulaDefinition
+  managerCheckinoutSessionCandidates: [Employee!]!
   me: Employee!
+  metricDefinition(id: ID!, organizationId: ID!): MetricDefinition!
+  metricDefinitions(activeOnly: Boolean, limit: Int!, organizationId: ID!, page: Int!): PaginatedMetricDefinitions!
+  myEvidenceApproverAuthorization: EvidenceApproverAuthorization
+  myFlaggedKpiCount: Int!
+  myFlaggedKpis: [KpiPerformanceTracker!]!
+  myKpiTrackers: [KpiPerformanceTracker!]!
+  myKpis(assignedOnly: Boolean, limit: Int!, linkPurpose: KpiLinkPurpose, page: Int!, search: String, status: KpiStatus, strategicPeriodId: ID): PaginatedKpis!
+  myObjectives(limit: Int!, page: Int!, search: String, status: ObjectiveStatus, strategicPeriodId: ID): PaginatedObjectives!
+  myTransferHistory: [EmployeeTransferHistoryItem!]!
   nodeTypes(organizationId: ID!): [NodeType!]!
   notification(notificationId: ID!): Notification!
   notifications(limit: Int!, organizationId: ID, page: Int!, recipientUserId: ID, status: NotificationStatus): PaginatedNotifications!
   objective(objectiveId: ID!): Objective!
-  objectives(assigneeId: ID, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedObjectives!
+  objectiveCompletionMetrics(filters: PerformanceReportFilters!): ObjectiveCompletionMetrics!
+  objectiveSupportSource(id: ID!): ObjectiveSupportSource!
+  objectiveSupportSources(limit: Int!, page: Int!, sourceCorporateKpiId: ID, supportObjectiveId: ID): PaginatedObjectiveSupportSources!
+  objectives(assigneeId: ID, corporateView: Boolean, historicalDepartmentId: ID, includeHistorical: Boolean, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedObjectives!
+  objectivesForApproval(limit: Int!, page: Int!, search: String, status: ObjectiveStatus, strategicPeriodId: ID): PaginatedObjectives!
+  objectivesHierarchy(level: ObjectiveLevel, strategicPeriodId: ID!): [Objective!]!
   organization(organizationId: ID!): Organization!
+  organizationDivisions(organizationId: String!): [Division!]!
+  organizationKpiFormulaTemplate(id: ID!, organizationId: ID!): OrganizationKpiFormulaTemplate!
+  organizationKpiFormulaTemplates(activeOnly: Boolean, limit: Int!, organizationId: ID!, page: Int!): PaginatedOrganizationKpiFormulaTemplates!
   organizations(limit: Int!, page: Int!, search: String): PaginatedOrganizations!
-  performanceWeightConfig(performanceWeightConfigId: ID!): PerformanceWeightConfig!
-  performanceWeightConfigs(limit: Int!, organizationId: ID, page: Int!, strategicPeriodId: ID): PaginatedPerformanceWeightConfigs!
+  pendingTaskCollaborationRequests: [TaskCollaborationRequest!]!
+  pendingTaskPlanningApprovals(sessionId: ID): [CheckinoutTask!]!
+  performanceWeightConfig(organizationId: String!, strategicPeriodId: String): PerformanceWeightConfig
+  performanceWeightConfigs(organizationId: String!): [PerformanceWeightConfig!]!
   permissionDefinition(permissionDefinitionId: ID!): PermissionDefinition!
   permissionDefinitions(action: PermissionAction, limit: Int!, module: SystemModule, page: Int!, scope: PermissionScope, search: String): PaginatedPermissionDefinitions!
+  personalTaskCompletionAnalytics(filters: PersonalTaskCompletionAnalyticsInput!): TaskCompletionAnalyticsResult!
   position(positionId: ID!): Position!
   positions(limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedPositions!
+  previewCheckinoutSchedule(input: CheckinoutScheduleInput!): CheckinoutSchedulePreview!
+  realtimeCorporateScorecard(capFinalScore: Boolean, organizationId: ID!, periodId: ID!): TotalScorecardResult!
+  realtimeDepartmentScorecard(capFinalScore: Boolean, departmentId: ID!, periodId: ID!): TotalScorecardResult!
+  realtimeDivisionScorecard(capFinalScore: Boolean, divisionId: ID!, periodId: ID!): TotalScorecardResult!
+  realtimeIndividualScorecard(capFinalScore: Boolean, employeeId: ID!, historicalDepartmentId: ID, periodId: ID!): TotalScorecardResult!
   role(roleId: ID!): Role!
   roleAuditLog(roleAuditLogId: ID!): RoleAuditLog!
   roleAuditLogs(affectedRoleId: ID, affectedUserId: ID, limit: Int!, organizationId: ID, page: Int!, performedByUserId: ID): PaginatedRoleAuditLogs!
   rolePermission(rolePermissionId: ID!): RolePermission!
   rolePermissions(isActive: Boolean, limit: Int!, page: Int!, permissionId: ID, roleId: ID): PaginatedRolePermissions!
   roles(isSystemRole: Boolean, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedRoles!
+  semiAnnualPerformanceConfig(organizationId: String!, semiAnnualPeriodId: String!): SemiAnnualPerformanceConfig!
+  semiAnnualPerformanceResult(employeeId: String!, semiAnnualPeriodId: String!): SemiAnnualPerformanceResult
+  semiAnnualPeriods(organizationId: String!): [SemiAnnualPeriod!]!
+  sentTaskCollaborationRequests: [TaskCollaborationRequest!]!
+  sharedKPIs(organizationId: String!, semiAnnualPeriodId: String!): [SharedKPI!]!
+  sharedKPIsWithDivisions(organizationId: String!, semiAnnualPeriodId: String!): [SharedKPI!]!
   sharedKpiParticipant(sharedKpiParticipantId: ID!): SharedKpiParticipant!
-  sharedKpiParticipants(kpiId: ID, limit: Int!, page: Int!, strategicPeriodId: ID): PaginatedSharedKpiParticipants!
+  sharedKpiParticipants(kpiId: ID, limit: Int!, page: Int!, participantUserId: ID, strategicPeriodId: ID): PaginatedSharedKpiParticipants!
+  smealPortalOptions: [SmealPortal!]!
   strategicPeriod(strategicPeriodId: ID!): StrategicPeriod!
   strategicPeriods(limit: Int!, organizationId: ID, page: Int!, strategicPlanId: ID): PaginatedStrategicPeriods!
   strategicPillar(strategicPillarId: ID!): StrategicPillar!
   strategicPillars(limit: Int!, page: Int!, search: String, strategicPlanId: ID): PaginatedStrategicPillars!
   strategicPlan(strategicPlanId: ID!): StrategicPlan!
-  strategicPlans(limit: Int!, page: Int!, search: String): PaginatedStrategicPlans!
+  strategicPlans(limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedStrategicPlans!
   submission(submissionId: ID!): Submission!
-  submissions(limit: Int!, page: Int!, submissionType: SubmissionType, type: ObjectiveType!): PaginatedSubmissions!
+  submissions(limit: Int!, page: Int!, status: SubmissionStatus, submissionType: SubmissionType, type: ObjectiveType!): PaginatedSubmissions!
+  superAdminCheckinoutSessionCandidates: [Employee!]!
+  supportPerformanceReport(filters: SupportPerformanceReportFiltersInput!): SupportPerformanceReport!
   systemConfiguration(systemConfigurationId: ID!): SystemConfiguration!
   systemConfigurationByOrg(organizationId: ID!): SystemConfiguration
   systemConfigurations(limit: Int!, page: Int!): PaginatedSystemConfigurations!
+  targetAdjustmentLedger(annualStrategicPeriodId: String!, departmentId: String!): [TargetAdjustmentLedger!]!
+  taskPlanningReviewHistory(taskId: ID!): [TaskPlanningReview!]!
+  taskPoolSummary(sessionId: ID!): TaskPoolSummary!
   team(teamId: ID!): Team!
-  teams(departmentId: ID, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedTeams!
+  teamFlaggedKpiCount: Int!
+  teamFlaggedKpis: [KpiPerformanceTracker!]!
+  teamKpiWeightAchievement(departmentId: ID!, periodId: ID!): TeamKpiWeightAchievement!
+  teamPerformanceReport(filters: PerformanceReportFilters!): TeamPerformanceReport!
+  teams(departmentId: ID, divisionId: ID, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedTeams!
+  totalScorecardScore(capFinalScore: Boolean, entityId: ID!, level: ScorecardLevel!, periodId: ID!): TotalScorecardResult!
+  unifiedEmployeePerformance(filters: UnifiedPerformanceFilters!): UnifiedPerformanceResult
+  unifiedTeamPerformance(filters: UnifiedPerformanceFilters!): UnifiedPerformanceSummary!
+  unifiedTeamPerformanceTrends(filters: UnifiedPerformanceFilters!): [PerformanceTrendPoint!]!
+  unit(unitId: ID!): Unit!
+  units(departmentId: ID, divisionId: ID, limit: Int!, organizationId: ID, page: Int!, search: String): PaginatedUnits!
   userPermissionOverride(userPermissionOverrideId: ID!): UserPermissionOverride!
   userPermissionOverrides(isActive: Boolean, limit: Int!, organizationId: ID, page: Int!, permissionId: ID, userId: ID): PaginatedUserPermissionOverrides!
   userRoleAssignment(userRoleAssignmentId: ID!): UserRoleAssignment!
@@ -2410,16 +5501,43 @@ type Query {
 }
 
 type Mutation {
+  acceptTaskCollaborationRequest(input: RespondTaskCollaborationInput!): TaskCollaborationRequest!
+  activateCheckinoutScheduleWeek(scheduleWeekId: ID!): CheckinoutScheduleWeek!
   addEmployeeToDepartment(departmentId: ID!, employeeId: ID!): Department!
   applyTemplate(force: Boolean!, organizationId: ID!, templateId: ID!): [OrgChartNodeObject!]!
+  approveDepartureClearance(input: ApproveDepartureClearanceInput!): RebalanceOperationResult!
+  approveKpiFormulaDefinition(input: ApproveKpiFormulaDefinitionInput!): KpiFormulaDefinition!
+  approveKpiUpdate(comment: String, kpiUpdateId: ID!): KpiUpdate!
+  approveObjective(comment: String, objectiveId: ID!): Objective!
+  approveObjectiveWithKpis(input: ApproveObjectiveWithKpisInput!): Submission!
+  approveTaskPlanning(taskId: ID!): CheckinoutTask!
+  archiveStrategicPlan(strategicPlanId: ID!): StrategicPlan!
   assignEmployee(createAssignmentInput: CreateAssignmentInput!): EmployeeNodeAssignment!
   assignObjective(assignObjectiveInput: AssignObjectiveInput!): Objective!
+  assignSharedKPI(input: AssignSharedKPIInput!): EmployeeSharedKPIAssignment!
+  autoCreateCascadeMappings(periodId: ID!): Boolean!
+  autoDetectCascadeRelationships(organizationId: ID!, periodId: ID): Float!
+  bulkAssignEvaluators(bulkAssignEvaluatorsInput: BulkAssignEvaluatorsInput!): BulkAssignResult!
+  bulkAssignKpiToDepartments(input: BulkAssignKpiToDepartmentsInput!): [KpiAssignmentDepartment!]!
+  bulkAssignKpiToDivisions(input: BulkAssignKpiToDivisionsInput!): [KpiAssignmentDivision!]!
+  bulkAssignKpiToEmployees(input: BulkAssignKpiToEmployeesInput!): [KpiAssignmentEmployee!]!
+  bulkAssignSharedKPI(input: BulkAssignSharedKPIInput!): [EmployeeSharedKPIAssignment!]!
+  bulkUpdateEvaluationWeights(bulkUpdateWeightsInput: BulkUpdateWeightsInput!): BulkUpdateWeightsResult!
+  calculateKpiScores(periodId: ID!): Boolean!
+  calculateSemiAnnualPerformance(employeeId: String!, organizationId: String!, semiAnnualPeriodId: String!): SemiAnnualPerformanceResult!
+  cancelTaskCollaborationRequest(requestId: ID!): TaskCollaborationRequest!
+  carryOverIncompleteTasksToNextSession(checkinoutSessionId: ID!): CarryOverIncompleteTasksResult!
+  cascadeObjective(cascadeObjectiveInput: CascadeObjectiveInput!): Objective!
+  cascadeObjectiveV2(cascadeObjectiveV2Input: CascadeObjectiveV2Input!): CascadeObjectivePayload!
+  changePassword(input: ChangePasswordInput!): ChangePasswordPayload!
+  configureEvidenceApprover(employeeId: ID!, isActive: Boolean!): EvidenceApproverAuthorization!
   createActivity(createActivityInput: CreateActivityInput!): Activity!
   createActivityLog(createActivityLogInput: CreateActivityLogInput!): ActivityLog!
   createAggregatePerformanceResult(createAggregatePerformanceResultInput: CreateAggregatePerformanceResultInput!): AggregatePerformanceResult!
   createApprovalWorkflow(createApprovalWorkflowInput: CreateApprovalWorkflowInput!): ApprovalWorkflow!
   createAssessmentResponse(createAssessmentResponseInput: CreateAssessmentResponseInput!): AssessmentResponse!
   createAuditLog(createAuditLogInput: CreateAuditLogInput!): AuditLog!
+  createCascadeMapping(input: CreateCascadeMappingInput!): KpiCascadeMapping!
   createCheckinoutSession(createCheckinoutSessionInput: CreateCheckinoutSessionInput!): CheckinoutSession!
   createCheckinoutTask(createCheckinoutTaskInput: CreateCheckinoutTaskInput!): CheckinoutTask!
   createCompetency(createCompetencyInput: CreateCompetencyInput!): Competency!
@@ -2435,37 +5553,66 @@ type Mutation {
   createFileAttachment(createFileAttachmentInput: CreateFileAttachmentInput!): FileAttachment!
   createInitiative(createInitiativeInput: CreateInitiativeInput!): Initiative!
   createKpi(createKpiInput: CreateKpiInput!): Kpi!
+  createKpiAssignmentCorporate(createKpiAssignmentCorporateInput: CreateKpiAssignmentCorporateInput!): KpiAssignmentCorporate!
   createKpiAssignmentDepartment(createKpiAssignmentDepartmentInput: CreateKpiAssignmentDepartmentInput!): KpiAssignmentDepartment!
   createKpiAssignmentDivision(createKpiAssignmentDivisionInput: CreateKpiAssignmentDivisionInput!): KpiAssignmentDivision!
   createKpiAssignmentEmployee(createKpiAssignmentEmployeeInput: CreateKpiAssignmentEmployeeInput!): KpiAssignmentEmployee!
+  createKpiContributionLink(input: CreateKpiContributionLinkInput!): KpiContributionLink!
+  createKpiFormulaDefinition(input: CreateKpiFormulaDefinitionInput!): KpiFormulaDefinition!
   createKpiUpdate(createKpiUpdateInput: CreateKpiUpdateInput!): KpiUpdate!
   createLogbookEntry(createLogbookEntryInput: CreateLogbookEntryInput!): LogbookEntry!
+  createMetricDefinition(input: CreateMetricDefinitionInput!): MetricDefinition!
   createNodeType(createNodeTypeInput: CreateNodeTypeInput!): NodeType!
   createNotification(createNotificationInput: CreateNotificationInput!): Notification!
   createObjective(createObjectiveInput: CreateObjectiveInput!): Objective!
+  createObjectiveSupportSource(input: CreateObjectiveSupportSourceInput!): ObjectiveSupportSource!
+  createOrUpdateSemiAnnualConfig(input: CreatePerformanceConfigInput!): SemiAnnualPerformanceConfig!
   createOrganization(createOrganizationInput: CreateOrganizationInput!): Organization!
-  createPerformanceWeightConfig(createPerformanceWeightConfigInput: CreatePerformanceWeightConfigInput!): PerformanceWeightConfig!
+  createOrganizationKpiFormulaTemplate(input: CreateOrganizationKpiFormulaTemplateInput!): OrganizationKpiFormulaTemplate!
+  createPerformanceWeightConfig(input: CreateWeightConfigInput!): PerformanceWeightConfig!
+  createPeriodEndSnapshots(periodId: ID!): Float!
   createPermissionDefinition(createPermissionDefinitionInput: CreatePermissionDefinitionInput!): PermissionDefinition!
   createPosition(createPositionInput: CreatePositionInput!): Position!
   createRole(createRoleInput: CreateRoleInput!): Role!
   createRoleAuditLog(createRoleAuditLogInput: CreateRoleAuditLogInput!): RoleAuditLog!
   createRolePermission(createRolePermissionInput: CreateRolePermissionInput!): RolePermission!
+  createScorecardSnapshot(entityId: ID!, level: ScorecardLevel!, notes: String, periodId: ID!): Boolean!
+  createSemiAnnualPeriod(input: CreateSemiAnnualPeriodInput!): SemiAnnualPeriod!
+  createSharedKPI(input: CreateSharedKPIInput!): SharedKPI!
+  createSharedKpi(createSharedKpiInput: CreateKpiInput!): Kpi!
   createSharedKpiParticipant(createSharedKpiParticipantInput: CreateSharedKpiParticipantInput!): SharedKpiParticipant!
   createStrategicPeriod(createStrategicPeriodInput: CreateStrategicPeriodInput!): StrategicPeriod!
   createStrategicPillar(createStrategicPillarInput: CreateStrategicPillarInput!): StrategicPillar!
   createStrategicPlan(createStrategicPlanInput: CreateStrategicPlanInput!): StrategicPlan!
   createSubmission(createSubmissionInput: CreateSubmissionInput!): Submission!
   createSubmissions(createSubmissionInputs: [CreateSubmissionInput!]!): [Submission!]!
+  createSupportKpi(input: CreateSupportKpiInput!): Kpi!
+  createSupportObjectiveAssignment(input: CreateSupportObjectiveAssignmentInput!): Objective!
   createSystemConfiguration(createSystemConfigurationInput: CreateSystemConfigurationInput!): SystemConfiguration!
   createTeam(createTeamInput: CreateTeamInput!): Team!
+  createUnit(createUnitInput: CreateUnitInput!): Unit!
   createUserPermissionOverride(createUserPermissionOverrideInput: CreateUserPermissionOverrideInput!): UserPermissionOverride!
   createUserRoleAssignment(createUserRoleAssignmentInput: CreateUserRoleAssignmentInput!): UserRoleAssignment!
   createUserSession(createUserSessionInput: CreateUserSessionInput!): UserSession!
+  deleteCascadeMapping(mappingId: ID!): Boolean!
+  deletePerformanceWeightConfig(configId: String!): Boolean!
   deleteStructureNode(nodeId: ID!): StructureNode!
+  distributeHoldingPoolQuota(input: DistributeHoldingPoolQuotaInput!): RebalanceOperationResult!
+  finalizeKpiQuarter(kpiId: ID!, quarterNumber: Int!): KpiQuarterResult!
+  finalizeSemiAnnualResult(finalizedBy: String!, resultId: String!): SemiAnnualPerformanceResult!
+  generateCheckinoutSchedule(input: CheckinoutScheduleInput!): CheckinoutSchedule!
   loginEmployee(loginInput: LoginEmployeeInput!): AuthPayload!
   markAllNotificationsRead(recipientUserId: ID!): Boolean!
+  processInternalTransfer(input: ProcessInternalTransferInput!): RebalanceOperationResult!
+  processRoleTransition(input: ProcessRoleTransitionInput!): RebalanceOperationResult!
+  reallocateDivisionPoolToDepartment(input: ReallocateDivisionPoolInput!): RebalanceOperationResult!
   reassignEmployees(sourceNodeId: ID!, targetNodeId: ID!): ReassignResult!
+  recalculateAllSemiAnnualResults(organizationId: String!, semiAnnualPeriodId: String!): [SemiAnnualPerformanceResult!]!
   refreshToken(refreshToken: String!): RefreshTokenPayload!
+  rejectDepartureClearance(input: RejectDepartureClearanceInput!): DepartureClearanceRequest!
+  rejectObjective(objectiveId: ID!, reason: String!): Objective!
+  rejectTaskCollaborationRequest(input: RespondTaskCollaborationInput!): TaskCollaborationRequest!
+  rejectTaskPlanning(reason: String!, taskId: ID!): CheckinoutTask!
   removeActivity(activityId: ID!): Activity!
   removeAggregatePerformanceResult(aggregatePerformanceResultId: ID!): AggregatePerformanceResult!
   removeApprovalWorkflow(approvalWorkflowId: ID!): ApprovalWorkflow!
@@ -2486,16 +5633,21 @@ type Mutation {
   removeFileAttachment(fileAttachmentId: ID!): FileAttachment!
   removeInitiative(initiativeId: ID!): Initiative!
   removeKpi(kpiId: ID!): Kpi!
+  removeKpiAssignmentCorporate(kpiAssignmentCorporateId: ID!): KpiAssignmentCorporate!
   removeKpiAssignmentDepartment(kpiAssignmentDepartmentId: ID!): KpiAssignmentDepartment!
   removeKpiAssignmentDivision(kpiAssignmentDivisionId: ID!): KpiAssignmentDivision!
   removeKpiAssignmentEmployee(kpiAssignmentEmployeeId: ID!): KpiAssignmentEmployee!
+  removeKpiContributionLink(id: ID!): KpiContributionLink!
+  removeKpiFormulaDefinition(id: ID!, organizationId: ID!): KpiFormulaDefinition!
   removeKpiUpdate(kpiUpdateId: ID!): KpiUpdate!
   removeLogbookEntry(logbookEntryId: ID!): LogbookEntry!
+  removeMetricDefinition(id: ID!, organizationId: ID!): MetricDefinition!
   removeNodeType(nodeTypeId: ID!): NodeType!
   removeNotification(notificationId: ID!): Notification!
   removeObjective(objectiveId: ID!): Objective!
+  removeObjectiveSupportSource(id: ID!): ObjectiveSupportSource!
   removeOrganization(organizationId: ID!): Organization!
-  removePerformanceWeightConfig(performanceWeightConfigId: ID!): PerformanceWeightConfig!
+  removeOrganizationKpiFormulaTemplate(id: ID!, organizationId: ID!): OrganizationKpiFormulaTemplate!
   removePermissionDefinition(permissionDefinitionId: ID!): PermissionDefinition!
   removePosition(positionId: ID!): Position!
   removeRole(roleId: ID!): Role!
@@ -2507,12 +5659,30 @@ type Mutation {
   removeSubmission(submissionId: ID!): Submission!
   removeSystemConfiguration(systemConfigurationId: ID!): SystemConfiguration!
   removeTeam(teamId: ID!): Team!
+  removeUnit(unitId: ID!): Unit!
   removeUserPermissionOverride(userPermissionOverrideId: ID!): UserPermissionOverride!
   removeUserRoleAssignment(userRoleAssignmentId: ID!): UserRoleAssignment!
   removeUserSession(userSessionId: ID!): UserSession!
+  reorderKpis(reorderKpisInput: [ReorderKpiInput!]!): [Kpi!]!
+  reorderObjectives(reorderObjectivesInput: [ReorderObjectiveInput!]!): [Objective!]!
+  requestDepartureClearance(input: RequestDepartureClearanceInput!): DepartureClearanceRequest!
+  rescheduleCheckinoutSessions(input: RescheduleCheckinoutSessionsInput!): [CheckinoutSession!]!
+  reviewLogbookEvidence(input: ReviewLogbookEvidenceInput!): LogbookEvidenceApproval!
+  reviewTaskPlanningBatch(reviews: [ReviewTaskPlanningInput!]!): TaskPlanningReviewResult!
   revokeUserSession(userSessionId: ID!): UserSession!
   runOrgStructureMigration(organizationId: ID!): MigrationResult!
   saveOrgChart(nodes: [OrgChartNodeInput!]!, organizationId: ID!): [OrgChartNodeObject!]!
+  selectSmealPortal(portal: SmealPortal!): AuthPayload!
+  setDivisionCascadeReserve(input: ReserveDivisionPoolInput!): RebalanceOperationResult!
+  setKpiFormulaQuarterComponentInputs(input: SetKpiFormulaQuarterComponentInputsInput!): [KpiFormulaQuarterPlan!]!
+  setKpiFormulaQuarterMetricInputs(input: SetKpiFormulaQuarterMetricInputsInput!): [KpiFormulaQuarterPlan!]!
+  submitTaskForPlanningApproval(taskId: ID!): CheckinoutTask!
+  submitWeeklyTasks(sessionId: ID!, taskIds: [ID!]!): TaskWeeklySubmission!
+  surrenderDepartmentPoolToDivision(input: SurrenderDeptToDivisionInput!): RebalanceOperationResult!
+  sweepDepartureQuota(input: SweepDepartureInput!): RebalanceOperationResult!
+  syncDivisionsToSharedKPIs(organizationId: String!, semiAnnualPeriodId: String!): [SharedKPI!]!
+  toggleKpiActive(kpiId: ID!): Kpi!
+  unarchiveStrategicPlan(strategicPlanId: ID!): StrategicPlan!
   unassignEmployee(assignmentId: ID!): EmployeeNodeAssignment!
   updateActivity(updateActivityInput: UpdateActivityInput!): Activity!
   updateAggregatePerformanceResult(updateAggregatePerformanceResultInput: UpdateAggregatePerformanceResultInput!): AggregatePerformanceResult!
@@ -2533,22 +5703,29 @@ type Mutation {
   updateFileAttachment(updateFileAttachmentInput: UpdateFileAttachmentInput!): FileAttachment!
   updateInitiative(updateInitiativeInput: UpdateInitiativeInput!): Initiative!
   updateKpi(updateKpiInput: UpdateKpiInput!): Kpi!
+  updateKpiAssignmentCorporate(updateKpiAssignmentCorporateInput: UpdateKpiAssignmentCorporateInput!): KpiAssignmentCorporate!
   updateKpiAssignmentDepartment(updateKpiAssignmentDepartmentInput: UpdateKpiAssignmentDepartmentInput!): KpiAssignmentDepartment!
   updateKpiAssignmentDivision(updateKpiAssignmentDivisionInput: UpdateKpiAssignmentDivisionInput!): KpiAssignmentDivision!
   updateKpiAssignmentEmployee(updateKpiAssignmentEmployeeInput: UpdateKpiAssignmentEmployeeInput!): KpiAssignmentEmployee!
+  updateKpiFormulaDefinition(input: UpdateKpiFormulaDefinitionInput!): KpiFormulaDefinition!
+  updateKpiStatus(kpiId: ID!, status: KpiStatus!): Kpi!
   updateKpiUpdate(updateKpiUpdateInput: UpdateKpiUpdateInput!): KpiUpdate!
   updateKpis(updateKpiInputs: [UpdateKpiInput!]!): [Kpi!]!
   updateLogbookEntry(updateLogbookEntryInput: UpdateLogbookEntryInput!): LogbookEntry!
+  updateMetricDefinition(input: UpdateMetricDefinitionInput!): MetricDefinition!
   updateNodeType(updateNodeTypeInput: UpdateNodeTypeInput!): NodeType!
   updateNotification(updateNotificationInput: UpdateNotificationInput!): Notification!
   updateObjective(updateObjectiveInput: UpdateObjectiveInput!): Objective!
+  updateObjectiveStatus(objectiveId: ID!, status: ObjectiveStatus!): Objective!
   updateObjectives(updateObjectiveInputs: [UpdateObjectiveInput!]!): [Objective!]!
   updateOrganization(updateOrganizationInput: UpdateOrganizationInput!): Organization!
-  updatePerformanceWeightConfig(updatePerformanceWeightConfigInput: UpdatePerformanceWeightConfigInput!): PerformanceWeightConfig!
+  updateOrganizationKpiFormulaTemplate(input: UpdateOrganizationKpiFormulaTemplateInput!): OrganizationKpiFormulaTemplate!
+  updatePerformanceWeightConfig(input: UpdateWeightConfigInput!): PerformanceWeightConfig!
   updatePermissionDefinition(updatePermissionDefinitionInput: UpdatePermissionDefinitionInput!): PermissionDefinition!
   updatePosition(updatePositionInput: UpdatePositionInput!): Position!
   updateRole(updateRoleInput: UpdateRoleInput!): Role!
   updateRolePermission(updateRolePermissionInput: UpdateRolePermissionInput!): RolePermission!
+  updateSharedKPIScore(achievementScore: Float!, sharedKpiId: String!): SharedKPI!
   updateSharedKpiParticipant(updateSharedKpiParticipantInput: UpdateSharedKpiParticipantInput!): SharedKpiParticipant!
   updateStrategicPeriod(updateStrategicPeriodInput: UpdateStrategicPeriodInput!): StrategicPeriod!
   updateStrategicPillar(updateStrategicPillarInput: UpdateStrategicPillarInput!): StrategicPillar!
@@ -2556,6 +5733,7 @@ type Mutation {
   updateSubmission(updateSubmissionInput: UpdateSubmissionInput!): Submission!
   updateSystemConfiguration(updateSystemConfigurationInput: UpdateSystemConfigurationInput!): SystemConfiguration!
   updateTeam(updateTeamInput: UpdateTeamInput!): Team!
+  updateUnit(updateUnitInput: UpdateUnitInput!): Unit!
   updateUserPermissionOverride(updateUserPermissionOverrideInput: UpdateUserPermissionOverrideInput!): UserPermissionOverride!
   updateUserRoleAssignment(updateUserRoleAssignmentInput: UpdateUserRoleAssignmentInput!): UserRoleAssignment!
 }
