@@ -92,6 +92,10 @@ const addOneHour = (time: TimeValue): TimeValue => {
   };
 };
 
+// Temporary hotfix: allow any starting action verb unless explicitly re-enabled via env.
+const ENFORCE_QUALIFYING_VERB_RESTRICTION =
+  process.env.NEXT_PUBLIC_ENFORCE_TASK_ACTION_VERB === "true";
+
 export function AddTaskDialog({
   open,
   onOpenChange,
@@ -495,107 +499,108 @@ export function AddTaskDialog({
     console.log("🚀 [TASK CREATION] Starting task submission...");
     console.log("📋 [TASK CREATION] Session ID:", sessionId);
     console.log("📋 [TASK CREATION] Editing Task:", editingTask);
-    
-    // Frontend validation
-    const QUALIFYING_VERBS = [
-      // Core task verbs
-      'prepare', 'submit', 'review', 'complete', 'deliver',
-      'meet', 'meeting', 'discuss', 'analyze', 'create',
-      'develop', 'implement', 'test', 'deploy', 'present',
-      'coordinate', 'organize', 'plan', 'research', 'document',
-      'approve', 'finalize', 'update', 'monitor', 'evaluate',
-      'conduct', 'schedule', 'send', 'follow-up', 'attend',
-      'draft', 'compile', 'process', 'verify', 'confirm',
-      'validate', 'engage', 'execute', 'onboard', 'facilitate',
-      'provide',
-      'prepare update meeting',
-      'monitoring',
-      'onboarding',
-      'on-board',
-      'communicating',
-      'truck',
-      'trucking',
-      'revise',
-      'revising',
-      'progress',
-      'progress report',
-      'progress-report',
-      'attending',
-      'approving',
-      'training',
-      'cascading',
-      'facilitating',
-      'conducting',
-      'reviewing',
-      'developing',
-      // Technical development
-      'build', 'design', 'refactor', 'integrate', 'configure',
-      'optimize', 'debug', 'migrate', 'release', 'maintain',
-      'upgrade', 'automate', 'prototype', 'architect', 'troubleshoot',
-      'enhance', 'improve',
-      'code', 'program', 'script', 'scaffold', 'bootstrap',
-      'stub', 'mock', 'sandbox', 'modularize', 'decouple',
-      'encapsulate', 'benchmark', 'profile', 'instrument', 'fuzz',
-      'lint', 'audit', 'inspect', 'sanitize', 'trace',
-      'diagnose', 'reproduce', 'isolate', 'patch', 'hotfix',
-      'remediate', 'fix', 'commit', 'branch', 'merge',
-      'rebase', 'cherry-pick', 'sync', 'synchronize', 'stash',
-      'dockerize', 'containerize', 'provision', 'orchestrate', 'pipeline',
-      'publish', 'tag', 'seed', 'backfill', 'reconcile',
-      'persist', 'cache', 'flush', 'index', 'query',
-      'serialize', 'deserialize', 'normalize', 'denormalize', 'compile',
-      'transpile', 'bundle', 'minify', 'telemetry', 'log',
-      'throttle',
-      // Investment
-      'assess', 'appraise', 'underwrite', 'structure', 'negotiate',
-      'forecast', 'model', 'allocate', 'screen', 'value',
-      'price', 'acquire', 'close', 'originate', 'syndicate',
-      'diligence',
-      // Organizational development
-      'coach', 'mentor', 'train', 'align', 'define',
-      'cascade', 'redesign', 'transform', 'strengthen', 'enable',
-      'empower', 'induct', 'capacitate', 'workshop',
-      // Relations
-      'liaise', 'partner', 'collaborate', 'communicate', 'mediate',
-      'resolve', 'nurture', 'cultivate', 'represent', 'advocate',
-      'network', 'reconcile',
-      // Growth & strategy
-      'scale', 'expand', 'launch', 'grow', 'strategize',
-      'position', 'promote', 'pursue', 'identify', 'prioritize',
-      'drive', 'lead', 'establish', 'initiate', 'streamline',
-      'innovate', 'measure', 'track', 'report', 'synthesize',
-      'recommend', 'propose', 'advise', 'consult', 'support',
-      'manage', 'oversee', 'govern', 'steer', 'accelerate',
-      'capture', 'retain', 'activate',
-    ];
-    
-    if (isPlanningForm && (!task || !startDate || !endDate)) {
+
+    if (isPlanningForm && (!task.trim() || !startDate || !endDate)) {
       console.error("❌ [TASK CREATION] Validation failed: Missing required fields");
       toast.error("Please fill in all required fields");
       return;
     }
 
     if (isPlanningForm) {
-      const words = task.trim().split(/\s+/);
-      const firstWord = words[0].toLowerCase();
-      const firstTwoWords = words.length >= 2 ? `${words[0]} ${words[1]}`.toLowerCase() : '';
-      const firstThreeWords = words.length >= 3 ? `${words[0]} ${words[1]} ${words[2]}`.toLowerCase() : '';
-      const hasValidVerb =
-        QUALIFYING_VERBS.includes(firstWord) ||
-        (firstTwoWords && QUALIFYING_VERBS.includes(firstTwoWords)) ||
-        (firstThreeWords && QUALIFYING_VERBS.includes(firstThreeWords));
-      if (!hasValidVerb) {
-        console.error("❌ [TASK CREATION] Validation failed: Invalid action verb");
-        toast.error(
-          "Task must start with an action verb (e.g., Prepare, Submit, Meet, Review)",
-        );
-        return;
-      }
-      if (words.length < 2 || task.trim().length < 8) {
-        toast.error(
-          'Add a specific outcome after the action verb (e.g., "Prepare quarterly report").',
-        );
-        return;
+      if (ENFORCE_QUALIFYING_VERB_RESTRICTION) {
+        const words = task.trim().split(/\s+/);
+        // Frontend validation (disabled temporarily while ENFORCE_QUALIFYING_VERB_RESTRICTION is false)
+        const QUALIFYING_VERBS = [
+          // Core task verbs
+          'prepare', 'submit', 'review', 'complete', 'deliver',
+          'meet', 'meeting', 'discuss', 'analyze', 'create',
+          'develop', 'implement', 'test', 'deploy', 'present',
+          'coordinate', 'organize', 'plan', 'research', 'document',
+          'approve', 'finalize', 'update', 'monitor', 'evaluate',
+          'conduct', 'schedule', 'send', 'follow-up', 'attend',
+          'draft', 'compile', 'process', 'verify', 'confirm',
+          'validate', 'engage', 'execute', 'onboard', 'facilitate',
+          'provide',
+          'prepare update meeting',
+          'monitoring',
+          'onboarding',
+          'on-board',
+          'communicating',
+          'truck',
+          'trucking',
+          'revise',
+          'revising',
+          'progress',
+          'progress report',
+          'progress-report',
+          'attending',
+          'approving',
+          'training',
+          'cascading',
+          'facilitating',
+          'conducting',
+          'reviewing',
+          'developing',
+          // Technical development
+          'build', 'design', 'refactor', 'integrate', 'configure',
+          'optimize', 'debug', 'migrate', 'release', 'maintain',
+          'upgrade', 'automate', 'prototype', 'architect', 'troubleshoot',
+          'enhance', 'improve',
+          'code', 'program', 'script', 'scaffold', 'bootstrap',
+          'stub', 'mock', 'sandbox', 'modularize', 'decouple',
+          'encapsulate', 'benchmark', 'profile', 'instrument', 'fuzz',
+          'lint', 'audit', 'inspect', 'sanitize', 'trace',
+          'diagnose', 'reproduce', 'isolate', 'patch', 'hotfix',
+          'remediate', 'fix', 'commit', 'branch', 'merge',
+          'rebase', 'cherry-pick', 'sync', 'synchronize', 'stash',
+          'dockerize', 'containerize', 'provision', 'orchestrate', 'pipeline',
+          'publish', 'tag', 'seed', 'backfill', 'reconcile',
+          'persist', 'cache', 'flush', 'index', 'query',
+          'serialize', 'deserialize', 'normalize', 'denormalize', 'compile',
+          'transpile', 'bundle', 'minify', 'telemetry', 'log',
+          'throttle',
+          // Investment
+          'assess', 'appraise', 'underwrite', 'structure', 'negotiate',
+          'forecast', 'model', 'allocate', 'screen', 'value',
+          'price', 'acquire', 'close', 'originate', 'syndicate',
+          'diligence',
+          // Organizational development
+          'coach', 'mentor', 'train', 'align', 'define',
+          'cascade', 'redesign', 'transform', 'strengthen', 'enable',
+          'empower', 'induct', 'capacitate', 'workshop',
+          // Relations
+          'liaise', 'partner', 'collaborate', 'communicate', 'mediate',
+          'resolve', 'nurture', 'cultivate', 'represent', 'advocate',
+          'network', 'reconcile',
+          // Growth & strategy
+          'scale', 'expand', 'launch', 'grow', 'strategize',
+          'position', 'promote', 'pursue', 'identify', 'prioritize',
+          'drive', 'lead', 'establish', 'initiate', 'streamline',
+          'innovate', 'measure', 'track', 'report', 'synthesize',
+          'recommend', 'propose', 'advise', 'consult', 'support',
+          'manage', 'oversee', 'govern', 'steer', 'accelerate',
+          'capture', 'retain', 'activate',
+        ];
+        const firstWord = words[0].toLowerCase();
+        const firstTwoWords = words.length >= 2 ? `${words[0]} ${words[1]}`.toLowerCase() : '';
+        const firstThreeWords = words.length >= 3 ? `${words[0]} ${words[1]} ${words[2]}`.toLowerCase() : '';
+        const hasValidVerb =
+          QUALIFYING_VERBS.includes(firstWord) ||
+          (firstTwoWords && QUALIFYING_VERBS.includes(firstTwoWords)) ||
+          (firstThreeWords && QUALIFYING_VERBS.includes(firstThreeWords));
+        if (!hasValidVerb) {
+          console.error("❌ [TASK CREATION] Validation failed: Invalid action verb");
+          toast.error(
+            "Task must start with an action verb (e.g., Prepare, Submit, Meet, Review)",
+          );
+          return;
+        }
+        if (words.length < 2 || task.trim().length < 8) {
+          toast.error(
+            'Add a specific outcome after the action verb (e.g., "Prepare quarterly report").',
+          );
+          return;
+        }
       }
 
       if (!description || description.trim().length < 10) {
@@ -958,7 +963,9 @@ export function AddTaskDialog({
                 htmlFor="task"
                 className="text-sm font-medium text-gray-700 dark:text-gray-300"
               >
-                Task — start with an action verb{" "}
+                {ENFORCE_QUALIFYING_VERB_RESTRICTION
+                  ? "Task — start with an action verb"
+                  : "Task"}{" "}
                 <span className="text-red-500">*</span>
               </Label>
               <Input
@@ -975,7 +982,7 @@ export function AddTaskDialog({
                 )}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                💡 Start with an action verb: Develop, Code, Refactor, Deploy, Review, Prepare, Test, etc.
+                💡 Tip: Start with an action verb and clear outcome (e.g., Prepare quarterly report, Meet with client).
               </p>
 
               {/* Mid-Week Task Checkbox */}
