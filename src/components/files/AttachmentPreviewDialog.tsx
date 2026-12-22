@@ -26,6 +26,7 @@ import {
   toProxiedStorageUrl,
   type AttachmentPreviewKind,
 } from "@/utils/attachment-preview";
+import PdfCanvasViewer from "./PdfCanvasViewer";
 
 export interface AttachmentPreviewItem {
   url: string;
@@ -38,6 +39,20 @@ interface AttachmentPreviewDialogProps {
   item: AttachmentPreviewItem | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+function toBase64EnvelopeUrl(url: string): string {
+  const separator = url.includes("?") ? "&" : "?";
+  return `${url}${separator}format=base64`;
+}
+
+function decodeBase64ToBlob(base64: string, mimeType?: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], mimeType ? { type: mimeType } : undefined);
 }
 
 function mimeForPreviewKind(
@@ -75,6 +90,7 @@ export default function AttachmentPreviewDialog({
   onOpenChange,
 }: AttachmentPreviewDialogProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [fileBlob, setFileBlob] = useState<Blob | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [textContent, setTextContent] = useState<string | null>(null);
@@ -82,6 +98,7 @@ export default function AttachmentPreviewDialog({
   const kind: AttachmentPreviewKind = item
     ? resolveAttachmentPreviewKind({
         url: item.url,
+        name: item.name,
         mimeType: item.mimeType,
         evidenceType: item.evidenceType,
       })
@@ -98,12 +115,65 @@ export default function AttachmentPreviewDialog({
     kind === "audio" ||
     kind === "text";
 
+  const fetchAuthenticatedBlob = async (): Promise<Blob> => {
+    const requestUrl = needsAuthFetch
+      ? toBase64EnvelopeUrl(fetchUrl)
+      : fetchUrl;
+    const headers: HeadersInit = {};
+    if (needsAuthFetch) {
+      const token = getAccessToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+
+    const response = await fetch(requestUrl, { headers });
+    if (!response.ok || response.status === 204) {
+      throw new Error(
+        response.status === 401
+          ? "You need to be signed in to preview this file."
+          : `Could not load file (${response.status}).`,
+      );
+    }
+
+    let rawBlob: Blob;
+    let payloadMime: string | undefined;
+    if (
+      needsAuthFetch &&
+      (response.headers.get("content-type") || "").includes("application/json")
+    ) {
+      const json = (await response.json()) as {
+        base64?: string;
+        mimeType?: string;
+      };
+      if (!json.base64) {
+        throw new Error("The file returned an empty response.");
+      }
+      payloadMime = json.mimeType;
+      rawBlob = decodeBase64ToBlob(json.base64, json.mimeType);
+    } else {
+      rawBlob = await response.blob();
+    }
+
+    if (rawBlob.size === 0) {
+      throw new Error("The file returned 0 bytes.");
+    }
+
+    const mime = mimeForPreviewKind(
+      kind,
+      item?.url || "",
+      item?.mimeType || payloadMime || rawBlob.type,
+    );
+    return mime && rawBlob.type !== mime
+      ? new Blob([rawBlob], { type: mime })
+      : rawBlob;
+  };
+
   useEffect(() => {
     let cancelled = false;
     let createdUrl: string | null = null;
 
     const load = async () => {
       setObjectUrl(null);
+      setFileBlob(null);
       setTextContent(null);
       setError(null);
 
@@ -127,44 +197,20 @@ export default function AttachmentPreviewDialog({
 
       setLoading(true);
       try {
-        const headers: HeadersInit = {};
-        if (needsAuthFetch) {
-          const token = getAccessToken();
-          if (token) headers.Authorization = `Bearer ${token}`;
-        }
-
-        const response = await fetch(fetchUrl, { headers });
-        if (!response.ok) {
-          throw new Error(
-            response.status === 401
-              ? "You need to be signed in to preview this file."
-              : `Could not load file (${response.status}).`,
-          );
-        }
-
-        const rawBlob = await response.blob();
+        const typedBlob = await fetchAuthenticatedBlob();
         if (cancelled) return;
 
         if (kind === "text") {
-          const text = await rawBlob.text();
+          const text = await typedBlob.text();
           if (!cancelled) setTextContent(text);
           return;
         }
 
-        // MinIO / Nest often streams files as octet-stream. Re-wrap with the
-        // correct MIME so the browser renders PDFs/images instead of downloading.
-        const mime = mimeForPreviewKind(
-          kind,
-          item.url,
-          item.mimeType || rawBlob.type,
-        );
-        const typedBlob =
-          mime && rawBlob.type !== mime
-            ? new Blob([rawBlob], { type: mime })
-            : rawBlob;
-
         createdUrl = URL.createObjectURL(typedBlob);
-        if (!cancelled) setObjectUrl(createdUrl);
+        if (!cancelled) {
+          setFileBlob(typedBlob);
+          setObjectUrl(createdUrl);
+        }
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -194,24 +240,68 @@ export default function AttachmentPreviewDialog({
     canInlinePreview,
   ]);
 
-  const handleOpenExternal = () => {
-    if (!item?.url) return;
-    // Prefer the in-memory blob (correct MIME) so a new tab also previews.
-    window.open(
-      objectUrl || fetchUrl || item.url,
-      "_blank",
-      "noopener,noreferrer",
-    );
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const dlUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = dlUrl;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(dlUrl), 15_000);
   };
 
-  const handleDownload = () => {
+  const handleOpenExternal = async () => {
     if (!item?.url) return;
+    if (objectUrl) {
+      window.open(objectUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (needsAuthFetch) {
+      try {
+        const blob = fileBlob ?? (await fetchAuthenticatedBlob());
+        if (blob) {
+          const tempUrl = URL.createObjectURL(blob);
+          window.open(tempUrl, "_blank", "noopener,noreferrer");
+          window.setTimeout(() => URL.revokeObjectURL(tempUrl), 60_000);
+          return;
+        }
+      } catch {
+        // Fall through to error state below
+      }
+      setError("Could not open this file. Please try downloading instead.");
+      return;
+    }
+    window.open(fetchUrl || item.url, "_blank", "noopener,noreferrer");
+  };
+
+  const handleDownload = async () => {
+    if (!item?.url) return;
+    const filename =
+      title.includes(".") || kind !== "pdf" ? title : `${title}.pdf`;
+
+    if (fileBlob) {
+      triggerBlobDownload(fileBlob, filename);
+      return;
+    }
+
+    if (needsAuthFetch) {
+      try {
+        const blob = await fetchAuthenticatedBlob();
+        if (blob) {
+          triggerBlobDownload(blob, filename);
+          return;
+        }
+      } catch {
+        // Fall through to error message
+      }
+      setError("Could not download this file. Please try signing in again.");
+      return;
+    }
+
     const anchor = document.createElement("a");
     anchor.href = objectUrl || fetchUrl || item.url;
-    anchor.download =
-      title.endsWith(".pdf") || title.includes(".")
-        ? title
-        : `${title}.pdf`;
+    anchor.download = filename;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
@@ -289,19 +379,8 @@ export default function AttachmentPreviewDialog({
             />
           )}
 
-          {!loading && !error && kind === "pdf" && objectUrl && (
-            <object
-              data={`${objectUrl}#toolbar=1&navpanes=0`}
-              type="application/pdf"
-              title={title}
-              className="h-[70vh] w-full rounded-lg bg-white"
-            >
-              <iframe
-                src={`${objectUrl}#toolbar=1&navpanes=0`}
-                title={title}
-                className="h-[70vh] w-full rounded-lg bg-white"
-              />
-            </object>
+          {!loading && !error && kind === "pdf" && fileBlob && (
+            <PdfCanvasViewer fileBlob={fileBlob} title={title} />
           )}
 
           {!loading && !error && kind === "video" && objectUrl && (

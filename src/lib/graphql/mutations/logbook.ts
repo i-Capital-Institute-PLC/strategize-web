@@ -137,6 +137,8 @@ export const UPDATE_LOGBOOK_ENTRY = gql`
       evidenceApprovalStatus
       evidenceApproverId
       evidenceApprovalRevision
+      evidenceCurrentStage
+      evidenceTotalStages
       evidenceReviewedAt
       evidenceRejectionReason
       updatedAt
@@ -177,6 +179,9 @@ export const REVIEW_LOGBOOK_EVIDENCE = gql`
   mutation ReviewLogbookEvidence($input: ReviewLogbookEvidenceInput!) {
     reviewLogbookEvidence(input: $input) {
       logbookEvidenceApprovalId
+      stageOrder
+      totalStages
+      stageLabel
       status
       rejectionReason
       reviewedAt
@@ -184,6 +189,8 @@ export const REVIEW_LOGBOOK_EVIDENCE = gql`
         logbookEntryId
         entryStatus
         evidenceApprovalStatus
+        evidenceCurrentStage
+        evidenceTotalStages
       }
     }
   }

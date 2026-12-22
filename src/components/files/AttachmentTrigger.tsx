@@ -35,7 +35,12 @@ export function AttachmentTrigger({
   const [open, setOpen] = useState(false);
   if (!url) return null;
 
-  const kind = resolveAttachmentPreviewKind({ url, mimeType, evidenceType });
+  const kind = resolveAttachmentPreviewKind({
+    url,
+    name,
+    mimeType,
+    evidenceType,
+  });
   const label =
     children ??
     (evidenceType?.toUpperCase() === "EMAIL"

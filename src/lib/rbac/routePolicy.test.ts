@@ -39,6 +39,7 @@ describe("route policy", () => {
       "/dashboard/evaluations",
       "/dashboard/reports",
       "/dashboard/approvals",
+      "/dashboard/evidence-requests",
       // Corporate check-in for division directors is the Deputy CEO's.
       "/dashboard/checkin",
     ]) {

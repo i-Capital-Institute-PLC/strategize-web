@@ -203,8 +203,9 @@ export function LogbookAchievementDetails({
             <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> Evidence Verified & Approved
           </p>
           <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
-            Performance evidence was verified and approved by{" "}
-            {entry.evidenceApprover?.fullName || "the designated Evidence Approver"}.
+            {(entry.evidenceTotalStages ?? 1) > 1
+              ? `All ${entry.evidenceTotalStages} evidence verification stages were verified and approved (final verifier: ${entry.evidenceApprover?.fullName || "the designated Evidence Approver"}).`
+              : `Performance evidence was verified and approved by ${entry.evidenceApprover?.fullName || "the designated Evidence Approver"}.`}
           </p>
         </div>
       )}

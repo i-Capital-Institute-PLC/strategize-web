@@ -277,6 +277,8 @@ export const GET_LOGBOOK_ENTRIES = gql`
         evidenceApprovalStatus
         evidenceApproverId
         evidenceApprovalRevision
+        evidenceCurrentStage
+        evidenceTotalStages
         evidenceReviewedAt
         evidenceRejectionReason
         isHistoricalReadOnly
@@ -426,6 +428,8 @@ export const GET_LOGBOOK_ENTRY = gql`
       evidenceApprovalStatus
       evidenceApproverId
       evidenceApprovalRevision
+      evidenceCurrentStage
+      evidenceTotalStages
       evidenceReviewedAt
       evidenceRejectionReason
       evidenceApprover {
@@ -516,6 +520,40 @@ export const GET_MY_EVIDENCE_APPROVER_AUTHORIZATION = gql`
   }
 `;
 
+export const IS_MATRIX_EVIDENCE_VERIFIER = gql`
+  query IsMatrixEvidenceVerifier {
+    isMatrixEvidenceVerifier
+  }
+`;
+
+export const RESOLVE_LOGBOOK_EVIDENCE_PLAN = gql`
+  query ResolveLogbookEvidencePlan($kpiId: ID!) {
+    resolveLogbookEvidencePlan(kpiId: $kpiId) {
+      governedByMatrix
+      matchedRuleName
+      ownerUnitLabel
+      stages {
+        stageOrder
+        stageLabel
+        selectionMode
+        minSelections
+        fixedApprovers {
+          employeeId
+          fullName
+          title
+          unitLabel
+        }
+        selectableApprovers {
+          employeeId
+          fullName
+          title
+          unitLabel
+        }
+      }
+    }
+  }
+`;
+
 export const GET_EVIDENCE_APPROVAL_INBOX = gql`
   query GetEvidenceApprovalInbox(
     $page: Int!
@@ -526,6 +564,9 @@ export const GET_EVIDENCE_APPROVAL_INBOX = gql`
       items {
         logbookEvidenceApprovalId
         revision
+        stageOrder
+        totalStages
+        stageLabel
         status
         rejectionReason
         evidenceDescriptionSnapshot

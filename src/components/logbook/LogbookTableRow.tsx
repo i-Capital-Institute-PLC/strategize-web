@@ -124,6 +124,15 @@ export function LogbookTableRow({
             )}
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge className={statusBadge.className}>{statusBadge.label}</Badge>
+              {evidencePending && (item.evidenceTotalStages ?? 1) > 1 && (
+                <Badge
+                  variant="outline"
+                  className="border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700/60 dark:bg-indigo-950/40 dark:text-indigo-300"
+                >
+                  Stage {item.evidenceCurrentStage ?? 1} of{" "}
+                  {item.evidenceTotalStages}
+                </Badge>
+              )}
               {kpiResultSummary.hasLinkedKpi && (
                 <Badge
                   variant="outline"

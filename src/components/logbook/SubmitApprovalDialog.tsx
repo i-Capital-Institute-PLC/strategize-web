@@ -8,6 +8,7 @@ import {
   GET_LOGBOOK_ENTRY,
   GET_LOGBOOK_FORMULA_FOR_CONTEXT,
   GET_ELIGIBLE_EVIDENCE_APPROVERS,
+  RESOLVE_LOGBOOK_EVIDENCE_PLAN,
 } from "@/lib/graphql/queries/logbook";
 import {
   isDriveEvidenceValue,
@@ -21,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -38,6 +40,7 @@ import {
   isLogbookFormulaCalculationType,
   logbookFormulaSourceName,
   type FrontendLogbookItem,
+  type LogbookEvidencePlan,
   type LogbookEvidenceType,
   type LogbookFormulaForContextQueryData,
   type LogbookFormulaForContextQueryVariables,
@@ -121,6 +124,9 @@ export function SubmitApprovalDialog({
   );
   const [remark, setRemark] = useState(item.outcome || "");
   const [evidenceApproverId, setEvidenceApproverId] = useState("");
+  const [selectedStageApproverIds, setSelectedStageApproverIds] = useState<
+    string[]
+  >([]);
   const { data: approverData, loading: approversLoading } = useQuery(
     GET_ELIGIBLE_EVIDENCE_APPROVERS,
     { skip: !open, fetchPolicy: "cache-and-network" },
@@ -158,6 +164,33 @@ export function SubmitApprovalDialog({
     recordedEntry.linkedKpiId ??
     recordedEntry.linkedKpi?.kpiId ??
     "";
+  const {
+    data: evidencePlanData,
+    loading: evidencePlanLoading,
+    error: evidencePlanError,
+    refetch: refreshEvidencePlan,
+  } = useQuery<{ resolveLogbookEvidencePlan: LogbookEvidencePlan }>(
+    RESOLVE_LOGBOOK_EVIDENCE_PLAN,
+    {
+      variables: { kpiId: contextKpiId },
+      skip: !open || !contextKpiId,
+      fetchPolicy: "cache-and-network",
+    },
+  );
+  const evidencePlan = contextKpiId
+    ? evidencePlanData?.resolveLogbookEvidencePlan
+    : undefined;
+  const firstMatrixStage = evidencePlan?.governedByMatrix
+    ? evidencePlan.stages[0]
+    : undefined;
+  const needsMatrixMultiSelect = Boolean(
+    evidencePlan?.governedByMatrix &&
+      firstMatrixStage?.selectionMode === "MULTI_SELECT",
+  );
+  const missingMatrixSelection = Boolean(
+    needsMatrixMultiSelect &&
+      selectedStageApproverIds.length < (firstMatrixStage?.minSelections ?? 1),
+  );
   const quarterPlanSubmissionBlock = getQuarterPlanSubmissionBlock(
     contextKpiId,
     currentEntryLoading || readinessUnavailable ? null : currentEntry.quarterPlan,
@@ -218,6 +251,7 @@ export function SubmitApprovalDialog({
         : [createEmptyEvidenceItem()],
     );
     setEvidenceApproverId("");
+    setSelectedStageApproverIds([]);
   }, [
     item.evidenceItems,
     item.id,
@@ -325,6 +359,25 @@ export function SubmitApprovalDialog({
       return;
     }
 
+    if (evidencePlanLoading) {
+      toast.info("Loading automatic evidence verification rules…");
+      return;
+    }
+
+    if (evidencePlanError) {
+      toast.error(
+        "Unable to verify KPI evidence rules. Retry before submitting.",
+      );
+      return;
+    }
+
+    if (missingMatrixSelection) {
+      toast.error(
+        `Select at least ${firstMatrixStage?.minSelections ?? 1} ${firstMatrixStage?.stageLabel || "verifier"} leader(s) before submitting.`,
+      );
+      return;
+    }
+
     const invalidEvidenceIndex = evidenceItems.findIndex(
       (evidence) =>
         !evidence.file && !isStoredEvidenceValue(evidence.value.trim()),
@@ -333,14 +386,6 @@ export function SubmitApprovalDialog({
       toast.error(
         `Choose a file for evidence item ${invalidEvidenceIndex + 1}. Links and email notes are no longer accepted.`,
       );
-      return;
-    }
-
-    if (
-      !window.confirm(
-        "Uploaded evidence files are stored permanently in the corporate Google Drive. After you submit, nobody (including you, your supervisor and the evidence approver) can remove or change them. Continue?",
-      )
-    ) {
       return;
     }
 
@@ -383,13 +428,17 @@ export function SubmitApprovalDialog({
         size: evidence.size || evidence.file?.size || undefined,
       }));
 
+      const isMatrixGoverned = Boolean(evidencePlan?.governedByMatrix);
       const input: Record<string, unknown> = {
         logbookEntryId: item.id,
         entryStatus: "SUBMITTED",
         evidenceDescription: description.trim() || null,
         evidenceItems: structuredEvidence,
         decisionsMade: remark.trim() || null,
-        evidenceApproverId: evidenceApproverId || null,
+        evidenceApproverId: isMatrixGoverned ? null : evidenceApproverId || null,
+        evidenceStageApproverIds: needsMatrixMultiSelect
+          ? selectedStageApproverIds
+          : null,
       };
 
       const result = await updateLogbookEntry({
@@ -400,14 +449,19 @@ export function SubmitApprovalDialog({
         throw new Error("The server did not confirm the logbook submission.");
       }
 
+      const requiresEvidenceReview = isMatrixGoverned || Boolean(evidenceApproverId);
       toast.success(
-        evidenceApproverId
+        requiresEvidenceReview
           ? "Evidence submitted for verification"
           : "Logbook submitted for approval",
         {
-          description: evidenceApproverId
-            ? "After the evidence reviewer approves it, the entry will automatically move to final approval."
-            : "No evidence reviewer was selected, so the entry was sent directly to the normal hierarchy approver.",
+          description: isMatrixGoverned
+            ? evidencePlan && evidencePlan.stages.length > 1
+              ? `Sent to Stage 1 (${firstMatrixStage?.stageLabel}) of ${evidencePlan.stages.length}. After all verification stages approve, it moves to final approval.`
+              : `Sent to ${firstMatrixStage?.stageLabel || "designated verifier"} for evidence verification before final approval.`
+            : evidenceApproverId
+              ? "After the evidence reviewer approves it, the entry will automatically move to final approval."
+              : "No evidence reviewer was selected, so the entry was sent directly to the normal hierarchy approver.",
         },
       );
       onSuccess();
@@ -482,6 +536,7 @@ export function SubmitApprovalDialog({
               <AttachmentTrigger
                 url={evidence.value}
                 name={evidence.name || evidence.value}
+                mimeType={evidence.mimeType}
                 evidenceType={evidence.type}
                 variant="link"
               />
@@ -580,49 +635,193 @@ export function SubmitApprovalDialog({
             </div>
           </div>
 
-          <div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
-            <Label htmlFor="evidence-approver" className="text-sm font-semibold text-indigo-950">
-              Evidence approval person (optional)
-            </Label>
-            <p className="text-xs text-indigo-700">
-              Select a reviewer when this evidence needs verification. Choose None to send the logbook directly to its normal hierarchy approver.
-            </p>
-            <select
-              id="evidence-approver"
-              value={evidenceApproverId}
-              onChange={(event) => setEvidenceApproverId(event.target.value)}
-              disabled={approversLoading}
-              className="h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-60"
+          {evidencePlanLoading && contextKpiId ? (
+            <div className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Checking automatic KPI evidence verification rules…
+            </div>
+          ) : evidencePlanError && contextKpiId ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900"
             >
-              <option value="">
-                None — continue directly to normal approval
-              </option>
-              {eligibleApprovers.map(
-                (authorization: {
-                  evidenceApproverAuthorizationId: string;
-                  employee: { employeeId: string; fullName: string; title?: string; email?: string };
-                }) => (
-                  <option
-                    key={authorization.evidenceApproverAuthorizationId}
-                    value={authorization.employee.employeeId}
+              <p className="font-medium">
+                Unable to load KPI evidence verification rules.
+              </p>
+              <p className="mt-1 text-xs">{evidencePlanError.message}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => void refreshEvidencePlan().catch(() => undefined)}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : evidencePlan?.governedByMatrix ? (
+            <div className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-sm font-semibold text-indigo-950">
+                  Automatic Evidence Verification ({evidencePlan.stages.length}{" "}
+                  {evidencePlan.stages.length === 1 ? "stage" : "stages"})
+                </Label>
+                {evidencePlan.ownerUnitLabel && (
+                  <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-medium text-indigo-800">
+                    {evidencePlan.ownerUnitLabel}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-indigo-800">
+                Verification stages are locked by the KPI Reviewer Matrix. Each
+                stage must approve in sequence before final logbook approval;
+                any rejection returns this entry to Draft and restarts Stage 1.
+              </p>
+              <div className="space-y-2.5">
+                {evidencePlan.stages.map((stage) => (
+                  <div
+                    key={stage.stageOrder}
+                    className="rounded-md border border-indigo-200 bg-white p-3"
                   >
-                    {authorization.employee.fullName}
-                    {authorization.employee.title ? ` — ${authorization.employee.title}` : ""}
-                  </option>
-                ),
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
+                        Stage {stage.stageOrder} of {evidencePlan.stages.length} ·{" "}
+                        {stage.stageLabel}
+                      </span>
+                      <span className="text-[11px] font-medium text-gray-500">
+                        {stage.selectionMode === "FIXED"
+                          ? "Auto-assigned"
+                          : "Select 1 or more (all selected must approve)"}
+                      </span>
+                    </div>
+                    {stage.selectionMode === "FIXED" ? (
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {stage.fixedApprovers.map((approver) => (
+                          <span
+                            key={approver.employeeId}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-950"
+                          >
+                            {approver.fullName}
+                            <span className="text-indigo-600">
+                              ({approver.unitLabel})
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {stage.selectableApprovers.map((candidate) => {
+                          const checked = selectedStageApproverIds.includes(
+                            candidate.employeeId,
+                          );
+                          return (
+                            <label
+                              key={candidate.employeeId}
+                              className={`flex cursor-pointer items-center gap-2.5 rounded-md border p-2 text-xs transition-colors ${
+                                checked
+                                  ? "border-indigo-500 bg-indigo-50 text-indigo-950"
+                                  : "border-gray-200 bg-white text-gray-800 hover:bg-gray-50"
+                              }`}
+                            >
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(isChecked) => {
+                                  setSelectedStageApproverIds((prev) =>
+                                    isChecked
+                                      ? Array.from(
+                                          new Set([
+                                            ...prev,
+                                            candidate.employeeId,
+                                          ]),
+                                        )
+                                      : prev.filter(
+                                          (id) => id !== candidate.employeeId,
+                                        ),
+                                  );
+                                }}
+                              />
+                              <span className="flex flex-col">
+                                <span className="font-medium">
+                                  {candidate.fullName}
+                                </span>
+                                <span className="text-[11px] text-gray-500">
+                                  {candidate.unitLabel}
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {missingMatrixSelection && (
+                <p className="text-xs font-medium text-amber-800">
+                  Select at least {firstMatrixStage?.minSelections ?? 1}{" "}
+                  {firstMatrixStage?.stageLabel || "verifier"} leader(s) to
+                  continue.
+                </p>
               )}
-            </select>
-            {approversLoading && (
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
+              <Label
+                htmlFor="evidence-approver"
+                className="text-sm font-semibold text-indigo-950"
+              >
+                Evidence approval person (optional)
+              </Label>
               <p className="text-xs text-indigo-700">
-                Loading authorized evidence reviewers…
+                Select a reviewer when this evidence needs verification. Choose
+                None to send the logbook directly to its normal hierarchy
+                approver.
               </p>
-            )}
-            {!approversLoading && eligibleApprovers.length === 0 && (
-              <p className="text-xs text-indigo-700">
-                No optional evidence reviewers are configured. None remains available.
-              </p>
-            )}
-          </div>
+              <select
+                id="evidence-approver"
+                value={evidenceApproverId}
+                onChange={(event) => setEvidenceApproverId(event.target.value)}
+                disabled={approversLoading}
+                className="h-10 w-full rounded-md border border-gray-300 bg-white px-3 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-60"
+              >
+                <option value="">
+                  None — continue directly to normal approval
+                </option>
+                {eligibleApprovers.map(
+                  (authorization: {
+                    evidenceApproverAuthorizationId: string;
+                    employee: {
+                      employeeId: string;
+                      fullName: string;
+                      title?: string;
+                      email?: string;
+                    };
+                  }) => (
+                    <option
+                      key={authorization.evidenceApproverAuthorizationId}
+                      value={authorization.employee.employeeId}
+                    >
+                      {authorization.employee.fullName}
+                      {authorization.employee.title
+                        ? ` — ${authorization.employee.title}`
+                        : ""}
+                    </option>
+                  ),
+                )}
+              </select>
+              {approversLoading && (
+                <p className="text-xs text-indigo-700">
+                  Loading authorized evidence reviewers…
+                </p>
+              )}
+              {!approversLoading && eligibleApprovers.length === 0 && (
+                <p className="text-xs text-indigo-700">
+                  No optional evidence reviewers are configured. None remains
+                  available.
+                </p>
+              )}
+            </div>
+          )}
 
           {!currentEntryLoading && readinessUnavailable && (
             <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-red-900">
@@ -935,6 +1134,15 @@ export function SubmitApprovalDialog({
               </div>
             )}
           </div>
+
+          <div className="flex gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-amber-950">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <p className="text-xs leading-relaxed text-amber-900">
+              Uploaded evidence files are stored permanently in Google Drive and
+              locked after submission — nobody (including you, your supervisor,
+              and any evidence verifier) can edit or delete them afterwards.
+            </p>
+          </div>
         </div>
 
         {/* Footer */}
@@ -952,13 +1160,20 @@ export function SubmitApprovalDialog({
               isSubmitting ||
               currentEntryLoading ||
               readinessUnavailable ||
+              Boolean(contextKpiId && evidencePlanLoading) ||
+              Boolean(contextKpiId && evidencePlanError) ||
+              missingMatrixSelection ||
               !hasRecordedKpiResult ||
               Boolean(quarterPlanSubmissionBlock)
             }
             title={
               (currentEntryLoading
                 ? "Checking KPI quarter-plan approval"
-                : quarterPlanSubmissionBlock?.title) ||
+                : evidencePlanLoading
+                  ? "Checking automatic evidence verification rules"
+                  : missingMatrixSelection
+                    ? `Select at least ${firstMatrixStage?.minSelections ?? 1} ${firstMatrixStage?.stageLabel || "verifier"} leader(s)`
+                    : quarterPlanSubmissionBlock?.title) ||
               (hasRecordedKpiResult
                 ? undefined
                 : "Enter the KPI achievement before submitting")

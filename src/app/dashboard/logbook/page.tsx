@@ -58,6 +58,8 @@ const mapEntryToFrontend = (entry: any): FrontendLogbookItem => ({
   evidenceApproverId: entry.evidenceApproverId ?? null,
   evidenceApprover: entry.evidenceApprover ?? null,
   evidenceApprovalRevision: entry.evidenceApprovalRevision ?? 0,
+  evidenceCurrentStage: entry.evidenceCurrentStage ?? null,
+  evidenceTotalStages: entry.evidenceTotalStages ?? null,
   evidenceReviewedAt: entry.evidenceReviewedAt ?? null,
   evidenceRejectionReason: entry.evidenceRejectionReason ?? null,
   isHistoricalReadOnly: Boolean(entry.isHistoricalReadOnly),

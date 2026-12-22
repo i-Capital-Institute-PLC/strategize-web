@@ -12,11 +12,14 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { AttachmentList } from "@/components/files/AttachmentTrigger";
 
-type ReviewStatus = "PENDING" | "APPROVED" | "REJECTED";
+type ReviewStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
 
 interface EvidenceRequest {
   logbookEvidenceApprovalId: string;
   revision: number;
+  stageOrder?: number;
+  totalStages?: number;
+  stageLabel?: string | null;
   status: ReviewStatus;
   rejectionReason?: string | null;
   evidenceDescriptionSnapshot?: string | null;
@@ -29,11 +32,14 @@ interface EvidenceRequest {
   }>;
   submittedAt: string;
   submittedBy: { fullName: string; title?: string | null };
+  assignedApprover?: { employeeId: string; fullName: string } | null;
   logbookEntry: {
     logbookEntryId: string;
     entryDate: string;
     activityDescription: string;
     decisionsMade?: string | null;
+    evidenceCurrentStage?: number | null;
+    evidenceTotalStages?: number | null;
     linkedKpi?: {
       name: string;
       kpiMode?: string | null;
@@ -75,7 +81,7 @@ export default function EvidenceRequestsPage() {
       return;
     }
     try {
-      await reviewEvidence({
+      const response = await reviewEvidence({
         variables: {
           input: {
             logbookEvidenceApprovalId: request.logbookEvidenceApprovalId,
@@ -84,11 +90,21 @@ export default function EvidenceRequestsPage() {
           },
         },
       });
-      toast.success(
-        decision === "APPROVED"
-          ? "Evidence approved and forwarded for final approval"
-          : "Evidence returned to the owner for correction",
-      );
+      const updatedEntry = response.data?.reviewLogbookEvidence?.logbookEntry;
+      if (decision === "APPROVED") {
+        const forwardedToManager =
+          updatedEntry?.evidenceApprovalStatus === "APPROVED";
+        toast.success(
+          forwardedToManager
+            ? "Evidence approved and forwarded for final approval"
+            : updatedEntry?.evidenceCurrentStage &&
+                updatedEntry.evidenceCurrentStage > (request.stageOrder ?? 1)
+              ? `Stage ${request.stageOrder ?? 1} approved — moved to Stage ${updatedEntry.evidenceCurrentStage} of ${updatedEntry.evidenceTotalStages ?? request.totalStages ?? "?"}`
+              : "Evidence approved — waiting for remaining Stage reviewers",
+        );
+      } else {
+        toast.success("Evidence returned to the owner for correction");
+      }
       await refetch();
     } catch (mutationError) {
       toast.error(
@@ -156,6 +172,15 @@ export default function EvidenceRequestsPage() {
                       {request.logbookEntry.activityDescription}
                     </h2>
                     <Badge variant="outline">Revision {request.revision}</Badge>
+                    {(request.totalStages ?? 1) > 1 || request.stageLabel ? (
+                      <Badge
+                        variant="outline"
+                        className="border-indigo-200 bg-indigo-50 text-indigo-700"
+                      >
+                        Stage {request.stageOrder ?? 1} of {request.totalStages ?? 1}
+                        {request.stageLabel ? ` · ${request.stageLabel}` : ""}
+                      </Badge>
+                    ) : null}
                     <Badge
                       className={
                         request.status === "APPROVED"
@@ -170,6 +195,9 @@ export default function EvidenceRequestsPage() {
                   </div>
                   <p className="mt-1 text-sm text-gray-600">
                     {request.logbookEntry.owner.fullName} · {request.logbookEntry.owner.title || "Employee"}
+                    {request.assignedApprover?.fullName
+                      ? ` · Reviewer: ${request.assignedApprover.fullName}`
+                      : ""}
                   </p>
                   <p className="text-xs text-gray-500">
                     Submitted {new Date(request.submittedAt).toLocaleString()}

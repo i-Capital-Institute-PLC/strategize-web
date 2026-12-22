@@ -73,6 +73,21 @@ export async function GET(
       response.headers.get("content-type"),
     );
     const buffer = await response.arrayBuffer();
+    if (request.nextUrl.searchParams.get("format") === "base64") {
+      return NextResponse.json(
+        {
+          mimeType: contentType,
+          base64: Buffer.from(buffer).toString("base64"),
+        },
+        {
+          status: 200,
+          headers: {
+            "Cache-Control": "private, max-age=60",
+          },
+        },
+      );
+    }
+
     const filename = path[path.length - 1] || "file";
 
     return new NextResponse(buffer, {

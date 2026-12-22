@@ -80,6 +80,7 @@ export function getAttachmentShortLabel(
 
 export function resolveAttachmentPreviewKind(options: {
   url?: string | null;
+  name?: string | null;
   mimeType?: string | null;
   evidenceType?: string | null;
 }): AttachmentPreviewKind {
@@ -106,7 +107,8 @@ export function resolveAttachmentPreviewKind(options: {
     return "office";
   }
 
-  const ext = getUrlExtension(options.url || "");
+  const ext =
+    getUrlExtension(options.url || "") || getUrlExtension(options.name || "");
   if (IMAGE_EXT.has(ext)) return "image";
   if (ext === "pdf") return "pdf";
   if (VIDEO_EXT.has(ext)) return "video";

@@ -469,6 +469,8 @@ export interface LogbookApprovalAchievementEntry {
   evidenceApprovalRequired?: boolean | null;
   evidenceApprovalStatus?: string | null;
   evidenceApproverId?: string | null;
+  evidenceCurrentStage?: number | null;
+  evidenceTotalStages?: number | null;
   evidenceApprover?: {
     employeeId?: string | null;
     fullName?: string | null;
@@ -521,6 +523,8 @@ export interface FrontendLogbookItem {
     title?: string | null;
   } | null;
   evidenceApprovalRevision?: number;
+  evidenceCurrentStage?: number | null;
+  evidenceTotalStages?: number | null;
   evidenceReviewedAt?: string | null;
   evidenceRejectionReason?: string | null;
   isHistoricalReadOnly?: boolean;
@@ -573,4 +577,29 @@ export interface FrontendLogbookItem {
   kpiCompletionPercent?: number | null;
   contributionUnit?: string;
   strategicPeriodId?: string;
+}
+
+export type EvidenceStageSelectionMode = "FIXED" | "MULTI_SELECT";
+
+export interface LogbookEvidenceVerifierCandidate {
+  employeeId: string;
+  fullName: string;
+  title?: string | null;
+  unitLabel: string;
+}
+
+export interface LogbookEvidenceStagePlan {
+  stageOrder: number;
+  stageLabel: string;
+  selectionMode: EvidenceStageSelectionMode;
+  minSelections: number;
+  fixedApprovers: LogbookEvidenceVerifierCandidate[];
+  selectableApprovers: LogbookEvidenceVerifierCandidate[];
+}
+
+export interface LogbookEvidencePlan {
+  governedByMatrix: boolean;
+  matchedRuleName?: string | null;
+  ownerUnitLabel?: string | null;
+  stages: LogbookEvidenceStagePlan[];
 }

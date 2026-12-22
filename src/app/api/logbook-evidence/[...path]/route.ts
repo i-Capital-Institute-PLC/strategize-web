@@ -38,11 +38,31 @@ export async function GET(request: NextRequest, context: RouteContext) {
       status: upstream.status,
     });
   }
+  const contentType =
+    upstream.headers.get("content-type") || "application/octet-stream";
+
+  // Returning JSON avoids download managers (e.g. IDM) intercepting raw
+  // `application/pdf` responses in the browser and replacing them with 204.
+  if (request.nextUrl.searchParams.get("format") === "base64") {
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    return NextResponse.json(
+      {
+        mimeType: contentType,
+        base64: buffer.toString("base64"),
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "private, no-store",
+        },
+      },
+    );
+  }
+
   return new NextResponse(upstream.body, {
     status: 200,
     headers: {
-      "Content-Type":
-        upstream.headers.get("content-type") || "application/octet-stream",
+      "Content-Type": contentType,
       "Content-Disposition": upstream.headers.get("content-disposition") || "inline",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-store",

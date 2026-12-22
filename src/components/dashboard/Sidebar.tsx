@@ -23,6 +23,7 @@ import { useQuery } from "@apollo/client";
 import {
   GET_EVIDENCE_APPROVAL_INBOX,
   GET_MY_EVIDENCE_APPROVER_AUTHORIZATION,
+  IS_MATRIX_EVIDENCE_VERIFIER,
 } from "@/lib/graphql/queries/logbook";
 
 interface NavLink {
@@ -851,7 +852,7 @@ function CollapsibleCategory({
       if (!can(link.permission)) return false;
       if (link.managerOnly && !isManagerRole) return false;
       if (link.rolesOnly && !link.rolesOnly.includes(userRole || "")) return false;
-      if (link.evidenceApproverOnly && !isEvidenceApprover && userRole !== "CEO") return false;
+      if (link.evidenceApproverOnly && !isEvidenceApprover && userRole !== "CEO" && userRole !== "DCEO") return false;
       return true;
     })
     .map((link) =>
@@ -982,8 +983,14 @@ export default function Sidebar({
     GET_MY_EVIDENCE_APPROVER_AUTHORIZATION,
     { skip: !userRole, fetchPolicy: "cache-and-network" },
   );
+  const { data: matrixVerifierData } = useQuery(IS_MATRIX_EVIDENCE_VERIFIER, {
+    skip: !userRole,
+    fetchPolicy: "cache-and-network",
+  });
   const isEvidenceApprover =
     userRole === "CEO" ||
+    userRole === "DCEO" ||
+    Boolean(matrixVerifierData?.isMatrixEvidenceVerifier) ||
     Boolean(
       evidenceAuthorizationData?.myEvidenceApproverAuthorization?.isActive,
     );

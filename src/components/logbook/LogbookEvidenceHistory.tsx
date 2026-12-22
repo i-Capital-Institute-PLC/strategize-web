@@ -12,11 +12,18 @@ const GET_LOGBOOK_EVIDENCE_HISTORY = gql`
     logbookEvidenceHistory(logbookEntryId: $logbookEntryId) {
       logbookEvidenceApprovalId
       revision
+      stageOrder
+      totalStages
+      stageLabel
       status
       rejectionReason
       submittedAt
       reviewedAt
       submittedBy {
+        employeeId
+        fullName
+      }
+      assignedApprover {
         employeeId
         fullName
       }
@@ -38,11 +45,15 @@ const GET_LOGBOOK_EVIDENCE_HISTORY = gql`
 interface HistoryRevision {
   logbookEvidenceApprovalId: string;
   revision: number;
+  stageOrder?: number;
+  totalStages?: number;
+  stageLabel?: string | null;
   status: string;
   rejectionReason?: string | null;
   submittedAt: string;
   reviewedAt?: string | null;
   submittedBy?: { fullName: string } | null;
+  assignedApprover?: { fullName: string } | null;
   reviewedBy?: { fullName: string } | null;
   evidenceItemsSnapshot: Array<{
     type: string;
@@ -77,7 +88,21 @@ function HistoryPanel({ logbookEntryId }: { logbookEntryId: string }) {
         <div key={revision.logbookEvidenceApprovalId} className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-semibold">Revision {revision.revision}</span>
+            {(revision.totalStages ?? 1) > 1 || revision.stageLabel ? (
+              <Badge
+                variant="outline"
+                className="border-indigo-200 bg-indigo-50 text-indigo-700"
+              >
+                Stage {revision.stageOrder ?? 1} of {revision.totalStages ?? 1}
+                {revision.stageLabel ? ` · ${revision.stageLabel}` : ""}
+              </Badge>
+            ) : null}
             <Badge variant="outline">{revision.status}</Badge>
+            {revision.assignedApprover?.fullName && (
+              <span className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                Reviewer: {revision.assignedApprover.fullName}
+              </span>
+            )}
             <span className="text-xs text-gray-500">
               Submitted {formatDate(revision.submittedAt)}
               {revision.submittedBy ? ` by ${revision.submittedBy.fullName}` : ""}
