@@ -134,6 +134,7 @@ export function ScheduleCalendar({
     week.sessions.every(
       (session) =>
         hasSuperAdminAccess ||
+        isDceo ||
         session.supervisor?.employeeId === currentUser?.employeeId,
     );
 

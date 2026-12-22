@@ -120,6 +120,31 @@ describe("returned task planning editor", () => {
     expect(input).not.toHaveProperty("submissionStatus");
   });
 
+  it.each(["Brainstorm quarterly ideas", "Fix bug", "Training"])(
+    "allows saving a task without action-verb or length restrictions (%s)",
+    async (taskTitle) => {
+      render(
+        <AddTaskDialog
+          open
+          onOpenChange={vi.fn()}
+          onSuccess={vi.fn()}
+          editingTask={{ ...task, task: taskTitle }}
+          session={session}
+        />,
+      );
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: /update task|save changes|save task/i,
+        }),
+      );
+      await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+      expect(mocks.save.mock.calls[0][0].variables.input).toMatchObject({
+        checkinoutTaskId: "task",
+        taskTitle,
+      });
+    },
+  );
+
   it("allows an unmet draft to become fulfilled", async () => {
     render(
       <AddTaskDialog
