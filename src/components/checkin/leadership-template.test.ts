@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  type LeadershipKpiTemplate,
   type TemplatePlaceholder,
+  countOwnedQualifyingTasks,
+  hasSixOwnTasksGate,
   isOwnedByCaller,
+  isRelevantToCaller,
   matchAssignedKpi,
   ownershipLabel,
   parseStoredValues,
@@ -111,5 +115,82 @@ describe("prefill and KPI matching", () => {
     expect(parseStoredValues('{"a":"x","b":3}')).toEqual({ a: "x" });
     expect(parseStoredValues("nope")).toEqual({});
     expect(parseStoredValues(null)).toEqual({});
+  });
+});
+
+describe("filtering and 6-own-task gate helpers", () => {
+  const kpis: LeadershipKpiTemplate[] = [
+    {
+      leadershipKpiTemplateId: "k1",
+      code: "INNOVATION_REVENUE_RATIO",
+      name: "Innovation Revenue Ratio",
+      sortOrder: 1,
+      nameKeywords: ["innovation"],
+      tasks: [
+        {
+          leadershipTaskTemplateId: "t-own",
+          code: "INN-T01",
+          stageNo: 1,
+          titleTemplate: "Own",
+          descriptionTemplate: "Own",
+          ownerUnits: ["SBU"],
+          supportUnits: ["PS_SMEAL"],
+          isLogbookTrigger: false,
+          version: 1,
+          placeholders: [],
+        },
+        {
+          leadershipTaskTemplateId: "t-sup",
+          code: "INN-T07",
+          stageNo: 7,
+          titleTemplate: "Sup",
+          descriptionTemplate: "Sup",
+          ownerUnits: ["FP"],
+          supportUnits: ["SBU"],
+          isLogbookTrigger: true,
+          version: 1,
+          placeholders: [],
+        },
+        {
+          leadershipTaskTemplateId: "t-rg",
+          code: "QPC-T01",
+          stageNo: 1,
+          titleTemplate: "RG only",
+          descriptionTemplate: "RG only",
+          ownerUnits: ["RG"],
+          supportUnits: [],
+          isLogbookTrigger: false,
+          version: 1,
+          placeholders: [],
+        },
+      ],
+    },
+  ];
+
+  it("checks relevance across owner and support units", () => {
+    expect(isRelevantToCaller(kpis[0].tasks[0], ["SBU"])).toBe(true);
+    expect(isRelevantToCaller(kpis[0].tasks[1], ["SBU"])).toBe(true);
+    expect(isRelevantToCaller(kpis[0].tasks[2], ["SBU"])).toBe(false);
+  });
+
+  it("gates only SBU and RG on 6 owned qualifying tasks", () => {
+    expect(hasSixOwnTasksGate(["SBU"])).toBe(true);
+    expect(hasSixOwnTasksGate(["RG"])).toBe(true);
+    expect(hasSixOwnTasksGate(["FP", "SSU"])).toBe(false);
+    expect(hasSixOwnTasksGate(["PS_SMEAL"])).toBe(false);
+    expect(hasSixOwnTasksGate(["SSU"])).toBe(false);
+  });
+
+  it("counts owned qualifying tasks including Draft/Pending/Approved and ignores support, personal todo, and edited task", () => {
+    const tasks = [
+      { id: "1", leadershipTaskTemplateId: "t-own", submissionStatus: "DRAFT" },
+      { id: "2", leadershipTaskTemplateId: "t-own", submissionStatus: "PENDING_APPROVAL" },
+      { id: "3", leadershipTaskTemplateId: "t-own", submissionStatus: "APPROVED" },
+      { id: "4", leadershipTaskTemplateId: "t-sup", submissionStatus: "DRAFT" },
+      { id: "5", leadershipTaskTemplateId: "t-own", submissionStatus: "PERSONAL_TODO" },
+      { id: "6", leadershipTaskTemplateId: null, submissionStatus: "DRAFT" },
+    ];
+    expect(countOwnedQualifyingTasks(tasks, kpis, ["SBU"])).toBe(3);
+    expect(countOwnedQualifyingTasks(tasks, kpis, ["SBU"], "2")).toBe(2);
   });
 });

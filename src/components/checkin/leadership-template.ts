@@ -95,9 +95,68 @@ export function ownershipLabel(ownerUnits: string[], supportUnits: string[]) {
   return `${owner} · ${joinAnd(supports)} ${supports.length > 1 || supports[0] === "Relevant SSUs" ? "support" : "supports"}`;
 }
 
-/** True when the task belongs to someone else and the caller only supports or is asked to help. */
+export const MIN_OWNED_TASKS_FOR_SUPPORT = 6;
+
+/** True when the task belongs to the caller's unit (or jointly). */
 export function isOwnedByCaller(ownerUnits: string[], callerUnits: string[]) {
   return ownerUnits.some((unit) => callerUnits.includes(unit));
+}
+
+/** True when the caller's unit is listed as a supporting unit on the task. */
+export function isSupportedByCaller(
+  supportUnits: string[],
+  callerUnits: string[],
+) {
+  return supportUnits.some((unit) => callerUnits.includes(unit));
+}
+
+/** True when the caller owns, jointly owns, or supports the task. */
+export function isRelevantToCaller(
+  task: Pick<LeadershipTaskTemplate, "ownerUnits" | "supportUnits">,
+  callerUnits: string[],
+) {
+  return (
+    isOwnedByCaller(task.ownerUnits, callerUnits) ||
+    isSupportedByCaller(task.supportUnits, callerUnits)
+  );
+}
+
+/** Only SBU and RG require 6 owned KPI Qualifying tasks before adding support tasks. */
+export function hasSixOwnTasksGate(callerUnits: string[]): boolean {
+  return callerUnits.some((unit) => unit === "SBU" || unit === "RG");
+}
+
+export interface SessionTemplateTaskLike {
+  id?: string | null;
+  checkinoutTaskId?: string | null;
+  leadershipTaskTemplateId?: string | null;
+  submissionStatus?: string | null;
+}
+
+/** Counts owned KPI Qualifying tasks already in this week's session (Draft/Pending/Approved). */
+export function countOwnedQualifyingTasks(
+  sessionTasks: SessionTemplateTaskLike[],
+  kpis: LeadershipKpiTemplate[],
+  callerUnits: string[],
+  excludeTaskId?: string | null,
+): number {
+  const ownedTemplateIds = new Set<string>();
+  for (const kpi of kpis) {
+    for (const task of kpi.tasks) {
+      if (isOwnedByCaller(task.ownerUnits, callerUnits)) {
+        ownedTemplateIds.add(task.leadershipTaskTemplateId);
+      }
+    }
+  }
+  return sessionTasks.filter((task) => {
+    const taskId = task.id ?? task.checkinoutTaskId;
+    if (excludeTaskId && taskId === excludeTaskId) return false;
+    if (task.submissionStatus === "PERSONAL_TODO") return false;
+    return (
+      Boolean(task.leadershipTaskTemplateId) &&
+      ownedTemplateIds.has(task.leadershipTaskTemplateId as string)
+    );
+  }).length;
 }
 
 export const clean = (raw: unknown) =>

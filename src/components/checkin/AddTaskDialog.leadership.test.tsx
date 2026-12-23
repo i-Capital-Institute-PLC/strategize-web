@@ -65,6 +65,20 @@ const catalog = vi.hoisted(() => ({
             unitCode: "FP",
           },
         },
+        {
+          leadershipTaskTemplateId: "tpl-rg-only",
+          code: "QPC-T01",
+          stageNo: 9,
+          pathway: null,
+          titleTemplate: "RG only task",
+          descriptionTemplate: "Only for RG.",
+          ownerUnits: ["RG"],
+          supportUnits: [],
+          isLogbookTrigger: false,
+          version: 1,
+          placeholders: [],
+          defaultCollaborator: null,
+        },
       ],
     },
   ],
@@ -73,6 +87,12 @@ const catalog = vi.hoisted(() => ({
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   isLeader: true,
+  unitCodes: ["SBU"] as string[],
+  sessionTasks: [] as Array<{
+    checkinoutTaskId: string;
+    leadershipTaskTemplateId: string | null;
+    submissionStatus: string;
+  }>,
 }));
 
 vi.mock("@apollo/client", async (importOriginal) => ({
@@ -85,8 +105,15 @@ vi.mock("@apollo/client", async (importOriginal) => ({
       return {
         data: {
           leadershipTaskCatalog: mocks.isLeader
-            ? catalog
+            ? { ...catalog, unitCodes: mocks.unitCodes }
             : { isLeader: false, unitCodes: [], kpis: [] },
+        },
+      };
+    }
+    if (name === "GetCheckinoutTasks") {
+      return {
+        data: {
+          checkinoutTasks: { items: mocks.sessionTasks },
         },
       };
     }
@@ -183,8 +210,16 @@ const pick = (label: RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const save = () => fireEvent.click(screen.getByRole("button", { name: /save private draft/i }));
 
+const sixOwnedTasks = Array.from({ length: 6 }, (_, index) => ({
+  checkinoutTaskId: `own-${index}`,
+  leadershipTaskTemplateId: "tpl-test",
+  submissionStatus: "DRAFT",
+}));
+
 beforeEach(() => {
   mocks.isLeader = true;
+  mocks.unitCodes = ["SBU"];
+  mocks.sessionTasks = [];
   mocks.save.mockReset().mockResolvedValue({
     data: {
       createCheckinoutTask: { checkinoutTaskId: "t1", submissionStatus: "DRAFT" },
@@ -246,6 +281,7 @@ describe("leader KPI task entry", () => {
   });
 
   it("selects the owning unit's leader as collaborator for a task another unit owns", async () => {
+    mocks.sessionTasks = sixOwnedTasks;
     renderDialog();
     pick(/KPI this task serves/i, "kpi-innovation");
     pick(/qualifying task/i, "tpl-verify");
@@ -273,6 +309,7 @@ describe("leader KPI task entry", () => {
   });
 
   it("requires the ETB amount at check-in", async () => {
+    mocks.sessionTasks = sixOwnedTasks;
     renderDialog();
     pick(/KPI this task serves/i, "kpi-innovation");
     pick(/qualifying task/i, "tpl-verify");
@@ -285,6 +322,7 @@ describe("leader KPI task entry", () => {
   });
 
   it("lets a logbook-triggering task become Unmet but never Fulfilled again", () => {
+    mocks.sessionTasks = sixOwnedTasks;
     renderDialog();
     pick(/KPI this task serves/i, "kpi-innovation");
     pick(/qualifying task/i, "tpl-verify");
@@ -345,8 +383,8 @@ describe("leader KPI task entry", () => {
 
   it("lets a leader switch to a free-text task without any template fields", async () => {
     renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: "Other task" }));
-    const taskInput = screen.getByLabelText(/Task — start with an action verb/i);
+    fireEvent.click(screen.getByRole("button", { name: /Other task/i }));
+    const taskInput = screen.getByPlaceholderText(/Prepare quarterly report/i);
     fireEvent.change(taskInput, { target: { value: "Prepare quarterly report" } });
     fireEvent.change(screen.getByPlaceholderText(/detailed description/i), {
       target: { value: "Prepare the quarterly report for review." },
@@ -364,5 +402,32 @@ describe("leader KPI task entry", () => {
     renderDialog();
     expect(screen.queryByRole("button", { name: "KPI Qualifying Task" })).toBeNull();
     expect(screen.queryByLabelText(/KPI this task serves/i)).toBeNull();
+  });
+
+  it("hides unrelated tasks and locks support tasks until SBU has 6 owned tasks", () => {
+    renderDialog();
+    pick(/KPI this task serves/i, "kpi-innovation");
+    const taskSelect = screen.getByLabelText(/qualifying task/i);
+    const options = Array.from(taskSelect.querySelectorAll("option")).map((o) =>
+      o.getAttribute("value"),
+    );
+    expect(options).toContain("tpl-test");
+    expect(options).not.toContain("tpl-verify");
+    expect(options).not.toContain("tpl-rg-only");
+    expect(
+      screen.getByText(/unlock after 6 owned KPI Qualifying tasks.*0\/6 added/i),
+    ).toBeTruthy();
+  });
+
+  it("allows F&P (including SSU) to see owned and supported tasks without 6 owned tasks", () => {
+    mocks.unitCodes = ["FP", "SSU"];
+    renderDialog();
+    pick(/KPI this task serves/i, "kpi-innovation");
+    const taskSelect = screen.getByLabelText(/qualifying task/i);
+    const options = Array.from(taskSelect.querySelectorAll("option")).map((o) =>
+      o.getAttribute("value"),
+    );
+    expect(options).toContain("tpl-verify");
+    expect(options).not.toContain("tpl-test");
   });
 });

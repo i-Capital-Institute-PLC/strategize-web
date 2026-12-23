@@ -11,6 +11,7 @@ import { linkedKpiLabel, useLinkedKpis } from "@/hooks/kpis/useLinkedKpis";
 import { GET_INITIATIVES } from "@/lib/graphql/queries/initiatives";
 import { GET_EMPLOYEES } from "@/lib/graphql/queries/employees";
 import { GET_LEADERSHIP_TASK_CATALOG } from "@/lib/graphql/queries/leadership-task-catalog";
+import { GET_CHECKINOUT_TASKS } from "@/lib/graphql/queries/checkins";
 import { useAuthStore, useOrgUnitStore, useStrategicPeriodStore } from "@/stores";
 import {
   Dialog,
@@ -75,6 +76,7 @@ import {
 import {
   type LeadershipKpiTemplate,
   type LeadershipTaskTemplate,
+  countOwnedQualifyingTasks,
   parseStoredValues,
 } from "./leadership-template";
 
@@ -239,6 +241,32 @@ export function AddTaskDialog({
       }
     | undefined;
   const isLeader = Boolean(leadershipCatalog?.isLeader);
+  const effectiveSessionId = sessionId || editingTask?.sessionId || "";
+
+  const { data: sessionTasksData } = useQuery(GET_CHECKINOUT_TASKS, {
+    variables: { sessionId: effectiveSessionId, limit: 100, page: 1 },
+    skip: !open || !isPlanningForm || !isLeader || !effectiveSessionId,
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
+  });
+
+  const ownedQualifyingTaskCount = useMemo(() => {
+    const items = sessionTasksData?.checkinoutTasks?.items ?? [];
+    if (!leadershipCatalog?.kpis?.length || !leadershipCatalog?.unitCodes?.length) {
+      return 0;
+    }
+    return countOwnedQualifyingTasks(
+      items,
+      leadershipCatalog.kpis,
+      leadershipCatalog.unitCodes,
+      editingTask?.id,
+    );
+  }, [
+    editingTask?.id,
+    leadershipCatalog?.kpis,
+    leadershipCatalog?.unitCodes,
+    sessionTasksData?.checkinoutTasks?.items,
+  ]);
 
   const today = new Date();
 
@@ -1028,6 +1056,7 @@ export function AddTaskDialog({
                   key={editingTask?.id ?? "new-task"}
                   kpis={leadershipCatalog.kpis}
                   callerUnits={leadershipCatalog.unitCodes}
+                  ownedQualifyingTaskCount={ownedQualifyingTaskCount}
                   assignedKpis={assignedKpis}
                   known={{
                     sbuName: selectedUnit?.name,

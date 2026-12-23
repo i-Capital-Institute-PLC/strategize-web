@@ -8,12 +8,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { cn } from "@/lib/utils";
 import {
+  MIN_OWNED_TASKS_FOR_SUPPORT,
   PATHWAY_LABEL,
   type LeadershipKpiTemplate,
   type LeadershipTaskTemplate,
   type TemplatePlaceholder,
   type TemplateValues,
+  hasSixOwnTasksGate,
   isOwnedByCaller,
+  isRelevantToCaller,
   matchAssignedKpi,
   ownershipLabel,
   prefillValues,
@@ -35,6 +38,7 @@ export interface LeadershipPickerState {
 interface LeadershipTaskPickerProps {
   kpis: LeadershipKpiTemplate[];
   callerUnits: string[];
+  ownedQualifyingTaskCount?: number;
   assignedKpis: Array<{ kpiId: string; name: string }>;
   known: { sbuName?: string; planYear?: string; reportingPeriod?: string };
   /** Set when an existing template task is being edited. */
@@ -116,6 +120,7 @@ function PlaceholderField({
 export function LeadershipTaskPicker({
   kpis,
   callerUnits,
+  ownedQualifyingTaskCount = 0,
   assignedKpis,
   known,
   initialTemplateId,
@@ -177,23 +182,65 @@ export function LeadershipTaskPicker({
     onChangeRef.current(state);
   }, [state]);
 
-  const kpiOptions = kpis.map((item, index) => ({
+  const supportGated =
+    hasSixOwnTasksGate(callerUnits) &&
+    ownedQualifyingTaskCount < MIN_OWNED_TASKS_FOR_SUPPORT;
+
+  const visibleKpis = useMemo(
+    () =>
+      kpis.filter((item) =>
+        item.tasks.some((task) => isRelevantToCaller(task, callerUnits)),
+      ),
+    [kpis, callerUnits],
+  );
+
+  const kpiOptions = visibleKpis.map((item, index) => ({
     value: item.leadershipKpiTemplateId,
     label: `${index + 1}. ${item.name}`,
     description: item.definition ?? undefined,
   }));
 
-  const taskOptions = (kpi?.tasks ?? []).map((task) => ({
-    value: task.leadershipTaskTemplateId,
-    label: `Task ${task.stageNo} — ${renderPreview(task.titleTemplate, task.placeholders, {})}`,
-    description: [
-      task.pathway ? PATHWAY_LABEL[task.pathway] : null,
-      ownershipLabel(task.ownerUnits, task.supportUnits),
-      task.isLogbookTrigger ? "Triggers Logbook approval" : null,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  }));
+  const { selectableTasks, lockedSupportCount } = useMemo(() => {
+    const relevant = (kpi?.tasks ?? []).filter((task) =>
+      isRelevantToCaller(task, callerUnits),
+    );
+    const owned: LeadershipTaskTemplate[] = [];
+    const supporting: LeadershipTaskTemplate[] = [];
+    let lockedCount = 0;
+
+    for (const task of relevant) {
+      const owns = isOwnedByCaller(task.ownerUnits, callerUnits);
+      if (owns) {
+        owned.push(task);
+      } else if (!supportGated || initialTemplateId === task.leadershipTaskTemplateId) {
+        supporting.push(task);
+      } else {
+        lockedCount += 1;
+      }
+    }
+    return {
+      selectableTasks: [...owned, ...supporting],
+      lockedSupportCount: lockedCount,
+    };
+  }, [kpi?.tasks, callerUnits, supportGated, initialTemplateId]);
+
+  const taskOptions = selectableTasks.map((task) => {
+    const roleTag = isOwnedByCaller(task.ownerUnits, callerUnits)
+      ? "Owned"
+      : "Support";
+    return {
+      value: task.leadershipTaskTemplateId,
+      label: `Task ${task.stageNo} — ${renderPreview(task.titleTemplate, task.placeholders, {})}`,
+      description: [
+        roleTag,
+        task.pathway ? PATHWAY_LABEL[task.pathway] : null,
+        ownershipLabel(task.ownerUnits, task.supportUnits),
+        task.isLogbookTrigger ? "Triggers Logbook approval" : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  });
 
   const handleKpiChange = (nextKpiId: string) => {
     if (nextKpiId === kpiId) return;
@@ -254,6 +301,15 @@ export function LeadershipTaskPicker({
             searchPlaceholder="Search task..."
             disabled={disabled || !kpi}
           />
+          {kpi && lockedSupportCount > 0 && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              {lockedSupportCount} supporting{" "}
+              {lockedSupportCount === 1 ? "task" : "tasks"} under this KPI will
+              unlock after {MIN_OWNED_TASKS_FOR_SUPPORT} owned KPI Qualifying
+              tasks are in this week ({ownedQualifyingTaskCount}/
+              {MIN_OWNED_TASKS_FOR_SUPPORT} added).
+            </p>
+          )}
         </div>
       </div>
 
