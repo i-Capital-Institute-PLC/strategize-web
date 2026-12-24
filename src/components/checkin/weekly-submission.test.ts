@@ -7,10 +7,12 @@ import {
 } from "./weekly-submission";
 
 describe("canSubmitWeeklyTasks", () => {
-  it("requires both the configured count and at least one KPI fulfilled task", () => {
+  it("requires both the configured count and at least one KPI fulfilled task unless exempt", () => {
     expect(canSubmitWeeklyTasks(6, 1)).toBe(true);
     expect(canSubmitWeeklyTasks(10, 2)).toBe(true);
     expect(canSubmitWeeklyTasks(6, 0)).toBe(false);
+    expect(canSubmitWeeklyTasks(6, 0, 6, 10, false)).toBe(true);
+    expect(canSubmitWeeklyTasks(5, 0, 6, 10, false)).toBe(false);
     expect(canSubmitWeeklyTasks(5, 1)).toBe(false);
     expect(canSubmitWeeklyTasks(11, 1)).toBe(false);
   });

@@ -381,9 +381,25 @@ describe("leader KPI task entry", () => {
     ).toBe(true);
   });
 
-  it("lets a leader switch to a free-text task without any template fields", async () => {
+  it("locks Other Task until SBU has 6 owned KPI Qualifying tasks, then lets them switch to a free-text task", async () => {
+    mocks.sessionTasks = [];
+    const first = renderDialog();
+    const otherButton = screen.getByRole("button", { name: /Other task/i }) as HTMLButtonElement;
+    expect(otherButton.disabled).toBe(true);
+    expect(
+      screen.getByText(/Other Tasks unlock after 6 owned KPI Qualifying Tasks.*0\/6 added/i),
+    ).toBeTruthy();
+    first.unmount();
+
+    mocks.sessionTasks = Array.from({ length: 6 }, (_, index) => ({
+      checkinoutTaskId: `own-${index}`,
+      leadershipTaskTemplateId: "tpl-test",
+      submissionStatus: "DRAFT",
+    }));
     renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: /Other task/i }));
+    const unlockedButton = screen.getByRole("button", { name: /Other task/i }) as HTMLButtonElement;
+    expect(unlockedButton.disabled).toBe(false);
+    fireEvent.click(unlockedButton);
     const taskInput = screen.getByPlaceholderText(/Prepare quarterly report/i);
     fireEvent.change(taskInput, { target: { value: "Prepare quarterly report" } });
     fireEvent.change(screen.getByPlaceholderText(/detailed description/i), {
@@ -395,6 +411,7 @@ describe("leader KPI task entry", () => {
     const input = mocks.save.mock.calls[0][0].variables.input;
     expect(input.taskTitle).toBe("Prepare quarterly report");
     expect(input).not.toHaveProperty("leadershipTaskTemplateId");
+    mocks.sessionTasks = [];
   });
 
   it("shows no leadership options to an employee without a leadership profile", () => {
@@ -415,7 +432,7 @@ describe("leader KPI task entry", () => {
     expect(options).not.toContain("tpl-verify");
     expect(options).not.toContain("tpl-rg-only");
     expect(
-      screen.getByText(/unlock after 6 owned KPI Qualifying tasks.*0\/6 added/i),
+      screen.getByText(/supporting task.*unlock after 6 owned KPI Qualifying tasks.*0\/6 added/i),
     ).toBeTruthy();
   });
 

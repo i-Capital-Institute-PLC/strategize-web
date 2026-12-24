@@ -992,6 +992,7 @@ export default function CheckInPage() {
 
   const maximumSubmissionCount =
     poolSummary?.maximumSubmissionCount ?? 10;
+  const requiresKpiFulfilled = poolSummary?.requiresKpiFulfilled ?? true;
   const eligibleDraftTasks = useMemo(
     () =>
       tasks.filter(
@@ -1001,8 +1002,13 @@ export default function CheckInPage() {
     [tasks],
   );
   const bulkDraftTaskIds = useMemo(
-    () => getBulkDraftTaskIds(eligibleDraftTasks, maximumSubmissionCount),
-    [eligibleDraftTasks, maximumSubmissionCount],
+    () =>
+      getBulkDraftTaskIds(
+        eligibleDraftTasks,
+        maximumSubmissionCount,
+        requiresKpiFulfilled,
+      ),
+    [eligibleDraftTasks, maximumSubmissionCount, requiresKpiFulfilled],
   );
   const requiredCarryoverTaskIds = useMemo(
     () =>
@@ -1102,15 +1108,18 @@ export default function CheckInPage() {
       sessionReadOnly ||
       !canSubmitWeeklyTasks(
         validSelectedTaskIds.size,
-        selectedKpiFulfilledCount,
+        selectedNewKpiFulfilledCount,
         minimum,
         maximum,
+        requiresKpiFulfilled,
       )
     ) {
       toast.error(
         sessionReadOnly
           ? "This session is locked or closed and cannot be submitted."
-          : `Select between ${minimum} and ${maximum} draft tasks, including at least one KPI_FULFILLED task.`,
+          : requiresKpiFulfilled
+            ? `Select between ${minimum} and ${maximum} draft tasks, including at least one KPI_FULFILLED task.`
+            : `Select between ${minimum} and ${maximum} draft tasks.`,
       );
       return;
     }

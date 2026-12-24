@@ -76,7 +76,9 @@ import {
 import {
   type LeadershipKpiTemplate,
   type LeadershipTaskTemplate,
+  MIN_OWNED_TASKS_FOR_SUPPORT,
   countOwnedQualifyingTasks,
+  hasSixOwnTasksGate,
   parseStoredValues,
 } from "./leadership-template";
 
@@ -284,6 +286,13 @@ export function AddTaskDialog({
   // Logbook-triggering tasks the leader switched to Unmet; they cannot go back to Fulfilled.
   const [unmetLockedTemplateIds, setUnmetLockedTemplateIds] = useState<string[]>([]);
   const useTemplate = isLeader && isPlanningForm && entryMode === "template";
+  const otherTaskLocked =
+    isLeader &&
+    isPlanningForm &&
+    Boolean(leadershipCatalog?.unitCodes?.length) &&
+    hasSixOwnTasksGate(leadershipCatalog?.unitCodes ?? []) &&
+    ownedQualifyingTaskCount < MIN_OWNED_TASKS_FOR_SUPPORT &&
+    (!editingTask || Boolean(editingTask.leadershipTaskTemplateId));
   const taskFieldsLocked = !isPlanningForm || useTemplate;
   const triggerTemplateId =
     useTemplate && leadership?.template.isLogbookTrigger
@@ -412,6 +421,13 @@ export function AddTaskDialog({
     autoCollaboratorRef.current = null;
     autoKpiRef.current = null;
   }
+
+  // Ensure initial task date falls within valid bounds when opening for new task
+  useEffect(() => {
+    if (otherTaskLocked && entryMode === "free") {
+      setEntryMode("template");
+    }
+  }, [otherTaskLocked, entryMode]);
 
   // Ensure initial task date falls within valid bounds when opening for new task
   useEffect(() => {
@@ -657,6 +673,13 @@ export function AddTaskDialog({
         );
         return;
       }
+    }
+
+    if (isPlanningForm && otherTaskLocked && !useTemplate) {
+      toast.error(
+        `Add at least ${MIN_OWNED_TASKS_FOR_SUPPORT} owned KPI Qualifying Tasks in this week before creating an Other Task (${ownedQualifyingTaskCount}/${MIN_OWNED_TASKS_FOR_SUPPORT} added).`,
+      );
+      return;
     }
 
     if (isPlanningForm && (!task.trim() || !startDate || !endDate)) {
@@ -1034,23 +1057,43 @@ export function AddTaskDialog({
                     ["template", "KPI Qualifying Task"],
                     ["free", "Other Task"],
                   ] as const
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={entryMode === mode}
-                    onClick={() => setEntryMode(mode)}
-                    className={cn(
-                      "rounded px-3 py-1.5 text-sm transition-colors",
-                      entryMode === mode
-                        ? "bg-[#3838EC] text-white"
-                        : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
+                ).map(([mode, label]) => {
+                  const tabDisabled = mode === "free" && otherTaskLocked;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={entryMode === mode}
+                      disabled={tabDisabled}
+                      title={
+                        tabDisabled
+                          ? `Add ${MIN_OWNED_TASKS_FOR_SUPPORT} owned KPI Qualifying Tasks first (${ownedQualifyingTaskCount}/${MIN_OWNED_TASKS_FOR_SUPPORT})`
+                          : undefined
+                      }
+                      onClick={() => {
+                        if (!tabDisabled) setEntryMode(mode);
+                      }}
+                      className={cn(
+                        "rounded px-3 py-1.5 text-sm transition-colors",
+                        entryMode === mode
+                          ? "bg-[#3838EC] text-white"
+                          : tabDisabled
+                            ? "cursor-not-allowed text-gray-400 opacity-60 dark:text-gray-500"
+                            : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
+              {otherTaskLocked && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  Other Tasks unlock after {MIN_OWNED_TASKS_FOR_SUPPORT} owned
+                  KPI Qualifying Tasks are in this week ({ownedQualifyingTaskCount}/
+                  {MIN_OWNED_TASKS_FOR_SUPPORT} added).
+                </p>
+              )}
               {entryMode === "template" && (
                 <LeadershipTaskPicker
                   key={editingTask?.id ?? "new-task"}

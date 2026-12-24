@@ -185,6 +185,7 @@ describe("check-in cache updates", () => {
           minimumSubmissionCount: 6,
           maximumSubmissionCount: 10,
           maximumActiveTaskCount: 10,
+          requiresKpiFulfilled: true,
         },
       },
     });

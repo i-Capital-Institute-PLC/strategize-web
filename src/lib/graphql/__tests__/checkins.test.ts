@@ -64,6 +64,7 @@ describe("check-in draft pool GraphQL operations", () => {
       "minimumSubmissionCount",
       "maximumSubmissionCount",
       "maximumActiveTaskCount",
+      "requiresKpiFulfilled",
     ]) {
       expect(query).toContain(field);
     }

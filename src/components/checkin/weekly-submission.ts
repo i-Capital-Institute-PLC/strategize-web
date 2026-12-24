@@ -44,11 +44,12 @@ export function canSubmitWeeklyTasks(
   selectedKpiFulfilledCount: number,
   minimumSubmissionCount = DEFAULT_MINIMUM_SUBMISSION_COUNT,
   maximumSubmissionCount = DEFAULT_MAXIMUM_SUBMISSION_COUNT,
+  requiresKpiFulfilled = true,
 ): boolean {
   return (
     selectedCount >= minimumSubmissionCount &&
     selectedCount <= maximumSubmissionCount &&
-    selectedKpiFulfilledCount >= 1
+    (!requiresKpiFulfilled || selectedKpiFulfilledCount >= 1)
   );
 }
 
@@ -63,6 +64,7 @@ export interface BulkDraftTaskCandidate {
 export function getBulkDraftTaskIds(
   tasks: BulkDraftTaskCandidate[],
   maximumSubmissionCount = DEFAULT_MAXIMUM_SUBMISSION_COUNT,
+  requiresKpiFulfilled = true,
 ): string[] {
   const eligible = tasks.filter(
     (task) =>
@@ -80,6 +82,7 @@ export function getBulkDraftTaskIds(
   );
 
   if (
+    requiresKpiFulfilled &&
     selected.length === maximumSubmissionCount &&
     !selected.some(
       (task) =>

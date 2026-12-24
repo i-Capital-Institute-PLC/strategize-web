@@ -462,6 +462,7 @@ export const GET_TASK_POOL_SUMMARY = gql`
       minimumSubmissionCount
       maximumSubmissionCount
       maximumActiveTaskCount
+      requiresKpiFulfilled
     }
   }
 `;

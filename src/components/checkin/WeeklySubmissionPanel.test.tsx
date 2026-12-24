@@ -170,4 +170,25 @@ describe("weekly task submission", () => {
       description: "Private personal to-do — only you can see this task",
     });
   });
+
+  it("allows leadership submission without KPI_FULFILLED when requiresKpiFulfilled is false", () => {
+    render(
+      <WeeklySubmissionPanel
+        summary={{ ...summary, requiresKpiFulfilled: false }}
+        selectedCount={6}
+        selectedKpiFulfilledCount={0}
+        alreadySubmitted={false}
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(/KPI_FULFILLED optional for leadership KPI plan/i),
+    ).toBeTruthy();
+    expect(
+      (screen.getByRole("button", {
+        name: "Submit weekly tasks",
+      }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
 });

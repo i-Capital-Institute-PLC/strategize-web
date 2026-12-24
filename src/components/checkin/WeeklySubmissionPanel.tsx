@@ -39,6 +39,7 @@ export interface TaskPoolSummary {
   minimumSubmissionCount: number;
   maximumSubmissionCount: number;
   maximumActiveTaskCount: number;
+  requiresKpiFulfilled?: boolean;
 }
 
 interface WeeklySubmissionPanelProps {
@@ -82,13 +83,16 @@ export function WeeklySubmissionPanel({
   const capacity = summary?.maximumActiveTaskCount ?? 15;
   const effectiveNewKpiFulfilledCount =
     selectedNewKpiFulfilledCount ?? selectedKpiFulfilledCount;
+  const requiresKpiFulfilled = summary?.requiresKpiFulfilled ?? true;
   const countIsValid = selectedCount >= minimum && selectedCount <= maximum;
-  const hasKpiFulfilled = effectiveNewKpiFulfilledCount >= 1;
+  const hasKpiFulfilled =
+    !requiresKpiFulfilled || effectiveNewKpiFulfilledCount >= 1;
   const selectionIsValid = canSubmitWeeklyTasks(
     selectedCount,
     effectiveNewKpiFulfilledCount,
     minimum,
     maximum,
+    requiresKpiFulfilled,
   );
   const submitDisabled =
     loading ||
@@ -191,9 +195,11 @@ export function WeeklySubmissionPanel({
           ) : (
             <AlertCircleIcon className="h-4 w-4 text-amber-600" aria-hidden="true" />
           )}
-          {carriedOverKpiFulfilledCount > 0
-            ? `${selectedKpiFulfilledCount} KPI_FULFILLED selected (${effectiveNewKpiFulfilledCount} new + ${carriedOverKpiFulfilledCount} carryover — at least 1 new required, ${1 + carriedOverKpiFulfilledCount}+ total)`
-            : `${selectedKpiFulfilledCount} KPI_FULFILLED selected (at least 1 required)`}
+          {!requiresKpiFulfilled
+            ? `KPI_FULFILLED optional for leadership KPI plan (${selectedKpiFulfilledCount} selected)`
+            : carriedOverKpiFulfilledCount > 0
+              ? `${selectedKpiFulfilledCount} KPI_FULFILLED selected (${effectiveNewKpiFulfilledCount} new + ${carriedOverKpiFulfilledCount} carryover — at least 1 new required, ${1 + carriedOverKpiFulfilledCount}+ total)`
+              : `${selectedKpiFulfilledCount} KPI_FULFILLED selected (at least 1 required)`}
         </p>
         <p className="text-xs text-gray-500 dark:text-gray-400">
           The linked logbook may remain Draft when you submit the weekly plan; it
