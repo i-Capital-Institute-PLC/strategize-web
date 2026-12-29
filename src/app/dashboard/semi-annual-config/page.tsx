@@ -62,7 +62,7 @@ export default function SemiAnnualConfigPage() {
   const [kpiDescription, setKpiDescription] = useState("");
   const [achievementScore, setAchievementScore] = useState("0");
 
-  const fullAccessRoles = ["SUPER_ADMIN", "ADMIN", "SMEAL", "CEO"];
+  const fullAccessRoles = ["SUPER_ADMIN", "ADMIN", "HR", "SMEAL", "CEO"];
   const hasFullAccess = fullAccessRoles.includes(user?.role as string);
 
   // Fetch all strategic periods (high limit so 2026+ periods are never truncated)

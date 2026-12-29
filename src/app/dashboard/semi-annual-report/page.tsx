@@ -38,20 +38,32 @@ import {
   FileSpreadsheet,
   RefreshCw,
   Save,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useAuthStore } from "@/stores";
 import {
   GET_ALL_SEMI_ANNUAL_RESULTS,
+  GET_ORGANIZATION_SHARED_KPI_ASSIGNMENTS,
+  GET_SEMI_ANNUAL_BASE_SCORES_PREVIEW,
   GET_SEMI_ANNUAL_CONFIG,
-  GET_SHARED_KPIS_WITH_DIVISIONS,
-  SYNC_DIVISIONS_TO_SHARED_KPIS,
+  GET_SHARED_KPI_UNITS,
+  SYNC_SHARED_KPI_UNITS,
   CREATE_OR_UPDATE_CONFIG,
   ASSIGN_SHARED_KPI,
-  UPDATE_SHARED_KPI_SCORE,
+  CALCULATE_SEMI_ANNUAL_PERFORMANCE,
+  RECALCULATE_ALL_SEMI_ANNUAL_RESULTS,
 } from "@/lib/graphql/queries/semiAnnualPerformance";
+import {
+  SharedUnitsPickerDialog,
+  SharedKPIUnit,
+  getUnitDisplayName,
+  getUnitKind,
+} from "@/components/semi-annual/SharedUnitsPickerDialog";
 import UserAvatar from "@/components/UserAvatar";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
+
+const EMPTY_WEIGHTS: Record<string, number> = {};
 
 export default function SemiAnnualReportPage() {
   const user = useAuthStore((state) => state.user);
@@ -61,8 +73,14 @@ export default function SemiAnnualReportPage() {
   const [divisionAchievements, setDivisionAchievements] = useState<Record<string, number>>({});
   const [employeeAssignments, setEmployeeAssignments] = useState<Record<string, Record<string, number>>>({});
   const [hasChanges, setHasChanges] = useState(false);
+  const [savingPicker, setSavingPicker] = useState(false);
+  const [pickerEmployee, setPickerEmployee] = useState<{
+    employeeId: string;
+    fullName: string;
+    title?: string;
+  } | null>(null);
 
-  const fullAccessRoles = ["SUPER_ADMIN", "HR", "SMEAL"];
+  const fullAccessRoles = ["SUPER_ADMIN", "ADMIN", "HR", "SMEAL", "CEO"];
   const hasFullAccess = fullAccessRoles.includes(user?.role as string);
 
   // Fetch all strategic periods (high limit so 2026+ periods are never truncated)
@@ -92,69 +110,90 @@ export default function SemiAnnualReportPage() {
     }
   }, [periods, selectedPeriodId]);
 
-  // Fetch configuration
+  // Fetch configuration (always fresh from DB when navigating back)
   const { data: configData } = useQuery(GET_SEMI_ANNUAL_CONFIG, {
     variables: {
       semiAnnualPeriodId: selectedPeriodId,
       organizationId: user?.organizationId,
     },
     skip: !selectedPeriodId || !user?.organizationId,
+    fetchPolicy: "network-only",
   });
 
   const config = configData?.semiAnnualPerformanceConfig;
 
-  // Update local ownPerformanceWeight when config loads
+  // Update local ownPerformanceWeight when config loads (preserve 0%)
   useEffect(() => {
     if (config) {
-      setOwnPerformanceWeight(config.ownPerformanceWeight || 70);
+      setOwnPerformanceWeight(config.ownPerformanceWeight ?? 70);
     }
   }, [config]);
 
-  // Fetch divisions and their SharedKPIs
-  // Important: We use strategicPeriodId from dropdown, backend will find/create semi-annual period
+  // Fetch all active Shared KPI units (whole Divisions, Departments, & independent SSUs)
   const { data: divisionsData, refetch: refetchDivisions, loading: divisionsLoading } = useQuery(
-    GET_SHARED_KPIS_WITH_DIVISIONS,
+    GET_SHARED_KPI_UNITS,
     {
       variables: {
-        semiAnnualPeriodId: selectedPeriodId, // This is strategicPeriodId, backend handles conversion
+        semiAnnualPeriodId: selectedPeriodId,
         organizationId: user?.organizationId,
       },
       skip: !selectedPeriodId || !user?.organizationId || !hasFullAccess,
-      fetchPolicy: "cache-first",
-      nextFetchPolicy: "cache-first", // Always fetch fresh data
+      fetchPolicy: "network-only",
+      nextFetchPolicy: "network-only",
       onCompleted: (data) => {
-        console.log('Divisions data received:', data);
-        // Initialize division achievements from fetched data
+        const items: SharedKPIUnit[] = data.sharedKPIUnits || [];
         const achievements: Record<string, number> = {};
-        data.sharedKPIsWithDivisions.forEach((kpi: any) => {
-          if (kpi.division) {
-            achievements[kpi.division.divisionId] = kpi.achievementScore || 0;
-          }
+        items.forEach((kpi) => {
+          achievements[kpi.sharedKpiId] = kpi.achievementScore || 0;
         });
         setDivisionAchievements(achievements);
-        
-        // If no divisions synced yet, auto-sync them
-        if (data.sharedKPIsWithDivisions.length === 0 && selectedPeriodId && user?.organizationId) {
-          console.log('No divisions found, auto-syncing...');
+
+        // If no units synced yet for this period, auto-sync Divisions, Departments & SSUs
+        if (items.length === 0 && selectedPeriodId && user?.organizationId) {
           handleSyncDivisions();
         }
       },
       onError: (error) => {
-        console.error('Error fetching divisions:', error);
+        console.error('Error fetching shared KPI units:', error);
       },
     }
   );
 
-  const divisions = divisionsData?.sharedKPIsWithDivisions || [];
+  const divisions: SharedKPIUnit[] = divisionsData?.sharedKPIUnits || [];
 
-  // Sync divisions mutation
-  const [syncDivisions, { loading: syncing }] = useMutation(SYNC_DIVISIONS_TO_SHARED_KPIS, {
+  // Summary counts for header status line
+  const unitCounts = useMemo(() => {
+    let divisionCount = 0;
+    let departmentCount = 0;
+    let ssuCount = 0;
+    for (const u of divisions) {
+      const kind = getUnitKind(u);
+      if (kind === "division") divisionCount++;
+      else if (kind === "department") departmentCount++;
+      else ssuCount++;
+    }
+    return { divisionCount, departmentCount, ssuCount };
+  }, [divisions]);
+
+  // Flat list of units ordered Divisions -> Departments -> SSUs
+  const orderedUnits = useMemo(() => {
+    const order = { division: 0, department: 1, ssu: 2 } as const;
+    return [...divisions].sort((a, b) => {
+      const ka = order[getUnitKind(a)];
+      const kb = order[getUnitKind(b)];
+      if (ka !== kb) return ka - kb;
+      return getUnitDisplayName(a).localeCompare(getUnitDisplayName(b));
+    });
+  }, [divisions]);
+
+  // Sync Divisions, Departments & SSUs mutation
+  const [syncDivisions, { loading: syncing }] = useMutation(SYNC_SHARED_KPI_UNITS, {
     onCompleted: () => {
-      toast.success("Divisions synced successfully");
+      toast.success("Divisions, departments, and SSUs synced successfully");
       refetchDivisions();
     },
     onError: (error) => {
-      toast.error(`Failed to sync divisions: ${error.message}`);
+      toast.error(`Failed to sync units: ${error.message}`);
     },
   });
 
@@ -175,16 +214,12 @@ export default function SemiAnnualReportPage() {
   const [updateConfig] = useMutation(CREATE_OR_UPDATE_CONFIG);
 
   // Assign shared KPI mutation
-  const [assignSharedKPI] = useMutation(gql`
-    mutation AssignSharedKPI($input: AssignSharedKPIInput!) {
-      assignSharedKPI(input: $input) {
-        assignmentId
-        assignedWeight
-      }
-    }
-  `);
+  const [assignSharedKPI] = useMutation(ASSIGN_SHARED_KPI);
 
-  // Fetch all results
+  const [calculateSingleResult] = useMutation(CALCULATE_SEMI_ANNUAL_PERFORMANCE);
+  const [recalculateAllResults] = useMutation(RECALCULATE_ALL_SEMI_ANNUAL_RESULTS);
+
+  // Fetch all results (always fresh from DB when returning from another page)
   const { data: resultsData, loading: resultsLoading, refetch: refetchResults } = useQuery(
     GET_ALL_SEMI_ANNUAL_RESULTS,
     {
@@ -193,12 +228,87 @@ export default function SemiAnnualReportPage() {
         organizationId: user?.organizationId,
       },
       skip: !selectedPeriodId || !user?.organizationId || !hasFullAccess,
-      fetchPolicy: "cache-first",
-      nextFetchPolicy: "cache-first",
+      fetchPolicy: "network-only",
+      nextFetchPolicy: "network-only",
+    }
+  );
+
+  // Fetch saved assignments directly so even partial/draft weights persist across pages
+  const { data: assignmentsData, refetch: refetchAssignments } = useQuery(
+    GET_ORGANIZATION_SHARED_KPI_ASSIGNMENTS,
+    {
+      variables: {
+        semiAnnualPeriodId: selectedPeriodId,
+        organizationId: user?.organizationId,
+      },
+      skip: !selectedPeriodId || !user?.organizationId || !hasFullAccess,
+      fetchPolicy: "network-only",
+      nextFetchPolicy: "network-only",
     }
   );
 
   const results = resultsData?.allSemiAnnualPerformanceResults || [];
+  const savedAssignments = assignmentsData?.organizationSharedKPIAssignments || [];
+
+  // Fetch live KPI & 360° base scores so rows display real results even before saving Shared KPIs
+  const { data: previewData } = useQuery(GET_SEMI_ANNUAL_BASE_SCORES_PREVIEW, {
+    variables: {
+      semiAnnualPeriodId: selectedPeriodId,
+      organizationId: user?.organizationId,
+    },
+    skip: !selectedPeriodId || !user?.organizationId || !hasFullAccess,
+    fetchPolicy: "network-only",
+  });
+  const baseScoresPreviewMap = useMemo(() => {
+    const map = new Map<
+      string,
+      { kpiScore: number; evaluation360Score: number; baseScore: number }
+    >();
+    const items = previewData?.semiAnnualBaseScoresPreview || [];
+    for (const item of items) {
+      map.set(item.employeeId, {
+        kpiScore: Number(item.kpiScore) || 0,
+        evaluation360Score: Number(item.evaluation360Score) || 0,
+        baseScore: Number(item.baseScore) || 0,
+      });
+    }
+    return map;
+  }, [previewData]);
+
+  // Hydrate saved employee weights directly from DB assignments (with results fallback)
+  useEffect(() => {
+    if (hasChanges) return;
+    if (!savedAssignments.length && !results.length) return;
+    setEmployeeAssignments((prev) => {
+      const next: Record<string, Record<string, number>> = { ...prev };
+      let changed = false;
+
+      for (const a of savedAssignments) {
+        const empId = a.employeeId;
+        const key = a.sharedKpiId;
+        const weight = Number(a.assignedWeight) || 0;
+        if (!empId || !key) continue;
+        if (next[empId]?.[key] !== weight) {
+          next[empId] = { ...(next[empId] || {}), [key]: weight };
+          changed = true;
+        }
+      }
+
+      for (const res of results) {
+        const empId = res.employee?.employeeId;
+        if (!empId || !Array.isArray(res.sharedKPIScores)) continue;
+        for (const scoreItem of res.sharedKPIScores) {
+          const key = scoreItem.sharedKpiId;
+          const weight = Number(scoreItem.assignedWeight) || 0;
+          if (next[empId]?.[key] === undefined) {
+            next[empId] = { ...(next[empId] || {}), [key]: weight };
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [savedAssignments, results, hasChanges]);
 
   // Fetch all employees
   const { data: employeesData } = useQuery(gql`
@@ -222,26 +332,69 @@ export default function SemiAnnualReportPage() {
 
   const allEmployees = employeesData?.employees?.items || [];
 
-  // Merge employees with results
+  // Merge employees with saved results (falling back to live KPI + 360° preview)
   const employeeRows = useMemo(() => {
     return allEmployees.map((employee: any) => {
-      const result = results.find((r: any) => r.employee?.employeeId === employee.employeeId);
+      const saved = results.find(
+        (r: any) => r.employee?.employeeId === employee.employeeId,
+      );
+      if (saved) {
+        return { employee, result: saved };
+      }
+
+      const preview = baseScoresPreviewMap.get(employee.employeeId);
+      const kpiScore = preview?.kpiScore ?? 0;
+      const evaluation360Score = preview?.evaluation360Score ?? 0;
+      const baseScore = preview?.baseScore ?? 0;
+      const ownPerformanceScore = (baseScore / 100) * ownPerformanceWeight;
+
+      const empWeights = employeeAssignments[employee.employeeId] || {};
+      const totalSharedKPIScore = orderedUnits.reduce((sum: number, unit: any) => {
+        const ach = Number(unit.achievementScore ?? 0);
+        const weight = empWeights[unit.sharedKpiId] ?? 0;
+        return sum + (ach / 100) * weight;
+      }, 0);
+
+      const finalScore = ownPerformanceScore + totalSharedKPIScore;
+      const rating =
+        baseScore === 0 && totalSharedKPIScore === 0
+          ? "-"
+          : finalScore >= 90
+            ? "Exceptional"
+            : finalScore >= 80
+              ? "Exceeds Expectations"
+              : finalScore >= 70
+                ? "Meets Expectations"
+                : finalScore >= 60
+                  ? "Needs Improvement"
+                  : "Below Expectations";
+
       return {
         employee,
-        result: result || {
-          kpiScore: 0,
-          evaluation360Score: 0,
-          baseScore: 0,
-          ownPerformanceScore: 0,
+        result: {
+          kpiScore,
+          evaluation360Score,
+          baseScore,
+          ownPerformanceWeight,
+          ownPerformanceScore,
           sharedKPIScores: [],
-          totalSharedKPIScore: 0,
-          finalScore: 0,
-          rating: '-',
+          totalSharedKPIScore,
+          finalScore,
+          rating,
           isFinalized: false,
+          isPreview: true,
         },
       };
     });
-  }, [allEmployees, results]);
+  }, [
+    allEmployees,
+    results,
+    baseScoresPreviewMap,
+    ownPerformanceWeight,
+    employeeAssignments,
+    divisions,
+    divisionAchievements,
+  ]);
 
   // Filter results by search term
   const filteredResults = useMemo(() => {
@@ -327,60 +480,132 @@ export default function SemiAnnualReportPage() {
     setHasChanges(true);
   };
 
-  const handleEmployeeAssignmentChange = (employeeId: string, divisionId: string, value: string) => {
-    const numValue = parseFloat(value) || 0;
-    setEmployeeAssignments(prev => ({
-      ...prev,
-      [employeeId]: {
-        ...prev[employeeId],
-        [divisionId]: numValue,
-      },
-    }));
-    setHasChanges(true);
-  };
+  const handleApplySharedUnits = async (
+    employeeId: string,
+    weights: Record<string, number>,
+  ): Promise<boolean> => {
+    if (!selectedPeriodId || !user?.organizationId) {
+      toast.error("Please select a period first.");
+      return false;
+    }
 
-  const handleSaveChanges = async () => {
+    const actorId = user?.employeeId || "system";
+    const expectedShared = Math.max(0, 100 - ownPerformanceWeight);
+    const totalAssigned = orderedUnits.reduce(
+      (sum, u) => sum + (Number(weights[u.sharedKpiId]) || 0),
+      0,
+    );
+    const previousWeights = employeeAssignments[employeeId] || EMPTY_WEIGHTS;
+    const idsToSave = Array.from(
+      new Set([...Object.keys(weights), ...Object.keys(previousWeights)]),
+    ).filter((sharedKpiId) => {
+      const nextWeight = Number(weights[sharedKpiId]) || 0;
+      const prevWeight = Number(previousWeights[sharedKpiId]) || 0;
+      return nextWeight !== 0 || prevWeight !== 0;
+    });
+
+    if (idsToSave.length === 0) {
+      toast.error("Enter a percentage (%) for at least one unit before saving.");
+      return false;
+    }
+
+    setSavingPicker(true);
+    let step = "config";
     try {
-      // First, save Own Performance % config
-      if (config) {
-        await updateConfig({
+      await updateConfig({
+        variables: {
+          input: {
+            semiAnnualPeriodId: selectedPeriodId,
+            organizationId: user.organizationId,
+            ownPerformanceWeight,
+            createdBy: actorId,
+          },
+        },
+      });
+
+      step = "assign";
+      for (const sharedKpiId of idsToSave) {
+        const nextWeight = Number(weights[sharedKpiId]) || 0;
+        await assignSharedKPI({
           variables: {
             input: {
+              employeeId,
+              sharedKpiId,
               semiAnnualPeriodId: selectedPeriodId,
-              organizationId: user?.organizationId,
-              ownPerformanceWeight: ownPerformanceWeight,
-              createdBy: user?.employeeId,
+              organizationId: user.organizationId,
+              assignedWeight: nextWeight,
+              assignedBy: actorId,
             },
           },
         });
       }
 
-      // Save division achievement scores
-      for (const division of divisions) {
-        if (division.division && divisionAchievements[division.division.divisionId] !== undefined) {
-          await updateDivisionScore({
-            variables: {
-              sharedKpiId: division.sharedKpiId,
-              achievementScore: divisionAchievements[division.division.divisionId],
-            },
-          });
-        }
+      setEmployeeAssignments((prev) => ({
+        ...prev,
+        [employeeId]: {
+          ...(prev[employeeId] || {}),
+          ...weights,
+        },
+      }));
+
+      if (Math.abs(totalAssigned - expectedShared) < 0.01) {
+        step = "calculate";
+        await calculateSingleResult({
+          variables: {
+            employeeId,
+            semiAnnualPeriodId: selectedPeriodId,
+            organizationId: user.organizationId,
+          },
+        });
+        toast.success("Shared units saved and score recalculated");
+      } else {
+        toast.success(
+          `Shared units saved (${totalAssigned.toFixed(1)}% / ${expectedShared}% expected — complete total to calculate final score)`,
+        );
       }
 
-      // Save employee assignments
+      await Promise.all([refetchAssignments(), refetchResults()]);
+      return true;
+    } catch (error: any) {
+      console.error(`[SemiAnnual] Failed during ${step}:`, error);
+      toast.error(`Failed to save (${step}): ${error?.message || "Unknown error"}`);
+      return false;
+    } finally {
+      setSavingPicker(false);
+    }
+  };
+
+  const handleSaveChanges = async () => {
+    if (!selectedPeriodId || !user?.organizationId) return;
+
+    const actorId = user?.employeeId || "system";
+    try {
+      // First, always create or update Own Performance % config
+      await updateConfig({
+        variables: {
+          input: {
+            semiAnnualPeriodId: selectedPeriodId,
+            organizationId: user.organizationId,
+            ownPerformanceWeight: ownPerformanceWeight,
+            createdBy: actorId,
+          },
+        },
+      });
+
+      // Save employee weights (department/SSU achievement scores are fetched live from KPI scorecards)
       for (const employeeId in employeeAssignments) {
-        for (const divisionId in employeeAssignments[employeeId]) {
-          const division = divisions.find((d: any) => d.division?.divisionId === divisionId);
-          if (division) {
+        for (const sharedKpiId in employeeAssignments[employeeId]) {
+          const unit = orderedUnits.find((u: any) => u.sharedKpiId === sharedKpiId);
+          if (unit) {
             await assignSharedKPI({
               variables: {
                 input: {
                   employeeId,
-                  sharedKpiId: division.sharedKpiId,
+                  sharedKpiId: unit.sharedKpiId,
                   semiAnnualPeriodId: selectedPeriodId,
-                  organizationId: user?.organizationId,
-                  assignedWeight: employeeAssignments[employeeId][divisionId],
-                  assignedBy: user?.employeeId,
+                  organizationId: user.organizationId,
+                  assignedWeight: employeeAssignments[employeeId][sharedKpiId],
+                  assignedBy: actorId,
                 },
               },
             });
@@ -388,9 +613,17 @@ export default function SemiAnnualReportPage() {
         }
       }
 
+      // Recalculate semi-annual results so table updates immediately
+      await recalculateAllResults({
+        variables: {
+          semiAnnualPeriodId: selectedPeriodId,
+          organizationId: user.organizationId,
+        },
+      });
+
       setHasChanges(false);
-      toast.success("Changes saved successfully");
-      refetchResults();
+      await Promise.all([refetchAssignments(), refetchResults()]);
+      toast.success("Changes saved and scores recalculated successfully");
     } catch (error: any) {
       toast.error(`Failed to save changes: ${error.message}`);
     }
@@ -408,19 +641,29 @@ export default function SemiAnnualReportPage() {
         "Own KPI (75%)": row.result.kpiScore.toFixed(2),
         "360 Evaluation (25%)": row.result.evaluation360Score.toFixed(2),
         "Total Value (100%)": row.result.baseScore.toFixed(2),
-        "Own Performance %": config?.ownPerformanceWeight?.toFixed(2) || "0.00",
+        "Own Performance %": (
+          row.result.ownPerformanceWeight ?? ownPerformanceWeight
+        ).toFixed(2),
         "Own Performance Value": row.result.ownPerformanceScore.toFixed(2),
       };
 
-      // Add division columns
-      divisions.forEach((division: any) => {
-        if (division.division) {
-          const assignment = employeeAssignments[row.employee.employeeId]?.[division.division.divisionId] || 0;
-          const value = (division.achievementScore / 100) * assignment;
-          baseData[`${division.division.name} (%)`] = assignment.toFixed(2);
-          baseData[`${division.division.name} (Value)`] = value.toFixed(2);
+      // Add division, department & SSU columns
+      const breakdownParts: string[] = [];
+      orderedUnits.forEach((unit) => {
+        const kind = getUnitKind(unit);
+        const baseName = getUnitDisplayName(unit);
+        const label = kind === "division" ? `${baseName} (Division)` : baseName;
+        const assignment =
+          employeeAssignments[row.employee.employeeId]?.[unit.sharedKpiId] || 0;
+        const value = (Number(unit.achievementScore ?? 0) / 100) * assignment;
+        if (assignment > 0) {
+          breakdownParts.push(`${label}: ${assignment.toFixed(1)}% (+${value.toFixed(2)})`);
         }
+        baseData[`${label} (%)`] = assignment.toFixed(2);
+        baseData[`${label} (Value)`] = value.toFixed(2);
       });
+
+      baseData["Shared Breakdown"] = breakdownParts.join("; ");
 
       baseData["Total Shared KPI"] = row.result.totalSharedKPIScore.toFixed(2);
       baseData["Final Result"] = row.result.finalScore.toFixed(2);
@@ -499,7 +742,7 @@ export default function SemiAnnualReportPage() {
               className="gap-2"
             >
               <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-              Sync Divisions
+              Sync Units
             </Button>
           </div>
         </CardHeader>
@@ -536,10 +779,10 @@ export default function SemiAnnualReportPage() {
               (Shared: {100 - ownPerformanceWeight}%)
             </span>
             {divisionsLoading ? (
-              <span className="text-sm text-muted-foreground">Loading divisions...</span>
+              <span className="text-sm text-muted-foreground">Loading units...</span>
             ) : (
               <span className="text-sm text-muted-foreground">
-                {divisions.length} division(s)
+                {unitCounts.divisionCount} division(s) · {unitCounts.departmentCount} department(s) · {unitCounts.ssuCount} SSU(s)
               </span>
             )}
           </div>
@@ -625,68 +868,36 @@ export default function SemiAnnualReportPage() {
             </div>
           )}
 
-          {/* Division Achievement Scores */}
+          {/* Show sync prompt only if no units are loaded yet */}
           {divisionsLoading ? (
             <Card>
               <CardContent className="py-12 text-center">
                 <RefreshCw className="h-8 w-8 mx-auto text-muted-foreground mb-4 animate-spin" />
-                <p className="text-lg font-medium">Loading Divisions...</p>
+                <p className="text-lg font-medium">Loading Shared Units...</p>
               </CardContent>
             </Card>
-          ) : divisions.length > 0 ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Division Achievement Scores</CardTitle>
-                <CardDescription>
-                  Set the performance achievement score for each division (0-100%)
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {divisions.map((division: any) => (
-                    division.division && (
-                      <div key={division.division.divisionId} className="flex items-center gap-2">
-                        <label className="text-sm font-medium min-w-[100px]">
-                          {division.division.name}:
-                        </label>
-                        <Input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.01"
-                          value={divisionAchievements[division.division.divisionId] || 0}
-                          onChange={(e) => handleDivisionAchievementChange(division.division.divisionId, e.target.value)}
-                          className="w-24"
-                        />
-                        <span className="text-sm text-muted-foreground">%</span>
-                      </div>
-                    )
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          ) : (
+          ) : divisions.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center">
                 <Target className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                <p className="text-lg font-medium">No Divisions Found</p>
+                <p className="text-lg font-medium">No Units Found</p>
                 <p className="text-sm text-muted-foreground mt-2 mb-4">
-                  Click "Sync Divisions" to load divisions from your organization structure
+                  Click &quot;Sync Units&quot; to load divisions, departments, and SSUs from your organization structure
                 </p>
                 <Button onClick={handleSyncDivisions} disabled={syncing}>
                   <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-                  Sync Divisions Now
+                  Sync Units Now
                 </Button>
               </CardContent>
             </Card>
-          )}
+          ) : null}
 
           {/* Performance Table */}
           <Card>
             <CardHeader>
               <CardTitle>Performance Results</CardTitle>
               <CardDescription>
-                All employees with division-based shared performance
+                Assign shared weight from any combination of Whole Divisions, Departments, or Independent SSUs
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -713,119 +924,183 @@ export default function SemiAnnualReportPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead rowSpan={2}>NO</TableHead>
-                        <TableHead rowSpan={2}>Employee</TableHead>
-                        <TableHead rowSpan={2} className="text-right">KPI (75%)</TableHead>
-                        <TableHead rowSpan={2} className="text-right">360° (25%)</TableHead>
-                        <TableHead rowSpan={2} className="text-right">Base (100%)</TableHead>
-                        <TableHead colSpan={2} className="text-center border-x">Own Performance</TableHead>
-                        {divisions.map((division: any) => (
-                          division.division && (
-                            <TableHead key={division.division.divisionId} colSpan={2} className="text-center border-x">
-                              {division.division.name}
-                            </TableHead>
-                          )
-                        ))}
-                        <TableHead rowSpan={2} className="text-right">Final Score</TableHead>
-                        <TableHead rowSpan={2}>Rating</TableHead>
-                      </TableRow>
-                      <TableRow>
-                        <TableHead className="text-right border-l">%</TableHead>
-                        <TableHead className="text-right border-r">Value</TableHead>
-                        {divisions.map((division: any) => (
-                          division.division && (
-                            <React.Fragment key={`sub-${division.division.divisionId}`}>
-                              <TableHead className="text-right border-l">%</TableHead>
-                              <TableHead className="text-right border-r">Value</TableHead>
-                            </React.Fragment>
-                          )
-                        ))}
+                        <TableHead className="w-12">NO</TableHead>
+                        <TableHead>Employee</TableHead>
+                        <TableHead className="text-right">KPI (75%)</TableHead>
+                        <TableHead className="text-right">360° (25%)</TableHead>
+                        <TableHead className="text-right">Base (100%)</TableHead>
+                        <TableHead className="text-right">Own %</TableHead>
+                        <TableHead className="text-right">Own Value</TableHead>
+                        <TableHead className="min-w-[260px]">Shared From</TableHead>
+                        <TableHead className="text-right">Shared Value</TableHead>
+                        <TableHead className="text-right">Final Score</TableHead>
+                        <TableHead>Rating</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredResults.map((row: any, index: number) => (
-                        <TableRow key={row.employee.employeeId}>
-                          <TableCell>{index + 1}</TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-3">
-                              <UserAvatar
-                                src={row.employee.picture}
-                                alt={row.employee.fullName}
-                                size="sm"
-                              />
-                              <div>
-                                <p className="font-medium">{row.employee.fullName}</p>
-                                <p className="text-xs text-muted-foreground">
-                                  {row.employee.title || '-'}
-                                </p>
+                      {filteredResults.map((row: any, index: number) => {
+                        const empWeights =
+                          employeeAssignments[row.employee.employeeId] || {};
+                        const selectedItems = orderedUnits
+                          .map((unit) => {
+                            const weight = Number(empWeights[unit.sharedKpiId]) || 0;
+                            const live = Number(unit.achievementScore) || 0;
+                            return {
+                              unit,
+                              kind: getUnitKind(unit),
+                              name: getUnitDisplayName(unit),
+                              weight,
+                              earned: (live / 100) * weight,
+                            };
+                          })
+                          .filter((item) => item.weight > 0);
+                        const assignedSum = selectedItems.reduce(
+                          (s, item) => s + item.weight,
+                          0,
+                        );
+                        const expectedShared = Math.max(
+                          0,
+                          100 - (row.result.ownPerformanceWeight ?? ownPerformanceWeight),
+                        );
+                        const liveSharedValue = selectedItems.reduce(
+                          (s, item) => s + item.earned,
+                          0,
+                        );
+                        const isMismatch =
+                          selectedItems.length > 0 &&
+                          Math.abs(assignedSum - expectedShared) >= 0.01;
+
+                        return (
+                          <TableRow key={row.employee.employeeId}>
+                            <TableCell>{index + 1}</TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-3">
+                                <UserAvatar
+                                  src={row.employee.picture}
+                                  alt={row.employee.fullName}
+                                  size="sm"
+                                />
+                                <div>
+                                  <p className="font-medium">{row.employee.fullName}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {row.employee.title || '-'}
+                                  </p>
+                                </div>
                               </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {row.result.kpiScore?.toFixed(2) || '0.00'}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {row.result.evaluation360Score?.toFixed(2) || '0.00'}
-                          </TableCell>
-                          <TableCell className="text-right font-medium">
-                            {row.result.baseScore?.toFixed(2) || '0.00'}
-                          </TableCell>
-                          <TableCell className="text-right border-l">
-                            {config?.ownPerformanceWeight || 0}%
-                          </TableCell>
-                          <TableCell className="text-right border-r">
-                            {row.result.ownPerformanceScore?.toFixed(2) || '0.00'}
-                          </TableCell>
-                          {divisions.map((division: any) => {
-                            if (!division.division) return null;
-                            
-                            const assignment = employeeAssignments[row.employee.employeeId]?.[division.division.divisionId] || 0;
-                            const achievement = divisionAchievements[division.division.divisionId] || 0;
-                            const value = (achievement / 100) * assignment;
-                            
-                            return (
-                              <React.Fragment key={`val-${division.division.divisionId}`}>
-                                <TableCell className="border-l p-1">
-                                  <Input
-                                    type="number"
-                                    min="0"
-                                    max="100"
-                                    step="0.1"
-                                    value={assignment}
-                                    onChange={(e) => handleEmployeeAssignmentChange(
-                                      row.employee.employeeId,
-                                      division.division.divisionId,
-                                      e.target.value
-                                    )}
-                                    className="w-16 h-8 text-right text-xs"
-                                  />
-                                </TableCell>
-                                <TableCell className="text-right border-r text-xs">
-                                  {value.toFixed(2)}
-                                </TableCell>
-                              </React.Fragment>
-                            );
-                          })}
-                          <TableCell className="text-right">
-                            <span
-                              className={`text-lg font-bold ${getScoreColor(row.result.finalScore || 0)}`}
-                            >
-                              {row.result.finalScore?.toFixed(2) || '0.00'}
-                            </span>
-                          </TableCell>
-                          <TableCell>
-                            <Badge className={getRatingBadge(row.result.rating || '-')}>
-                              {row.result.rating || '-'}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {row.result.kpiScore?.toFixed(2) || '0.00'}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {row.result.evaluation360Score?.toFixed(2) || '0.00'}
+                            </TableCell>
+                            <TableCell className="text-right font-medium tabular-nums">
+                              {row.result.baseScore?.toFixed(2) || '0.00'}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {row.result.ownPerformanceWeight ?? ownPerformanceWeight}%
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {row.result.ownPerformanceScore?.toFixed(2) || '0.00'}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-col gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {selectedItems.map((item) => (
+                                    <Badge
+                                      key={item.unit.sharedKpiId}
+                                      variant="secondary"
+                                      className={`text-xs font-normal gap-1 ${
+                                        item.kind === "division"
+                                          ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-200"
+                                          : item.kind === "ssu"
+                                            ? "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200"
+                                            : "bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200"
+                                      }`}
+                                    >
+                                      <span>
+                                        {item.name}
+                                        {item.kind === "division" ? " (Div)" : ""}
+                                      </span>
+                                      <span className="font-semibold">
+                                        {item.weight}%
+                                      </span>
+                                      <span className="opacity-70">
+                                        (+{item.earned.toFixed(2)})
+                                      </span>
+                                    </Badge>
+                                  ))}
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 px-2 text-xs gap-1"
+                                    disabled={divisions.length === 0}
+                                    onClick={() =>
+                                      setPickerEmployee({
+                                        employeeId: row.employee.employeeId,
+                                        fullName: row.employee.fullName,
+                                        title: row.employee.title,
+                                      })
+                                    }
+                                  >
+                                    <SlidersHorizontal className="h-3 w-3" />
+                                    {selectedItems.length > 0 ? "Edit" : "Select Units"}
+                                  </Button>
+                                </div>
+                                {isMismatch && (
+                                  <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                                    Total {assignedSum.toFixed(1)}% / {expectedShared}% expected
+                                  </span>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {(row.result.isPreview
+                                ? liveSharedValue
+                                : row.result.totalSharedKPIScore ?? liveSharedValue
+                              ).toFixed(2)}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <span
+                                className={`text-lg font-bold tabular-nums ${getScoreColor(row.result.finalScore || 0)}`}
+                              >
+                                {row.result.finalScore?.toFixed(2) || '0.00'}
+                              </span>
+                            </TableCell>
+                            <TableCell>
+                              <Badge className={getRatingBadge(row.result.rating || '-')}>
+                                {row.result.rating || '-'}
+                              </Badge>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 </div>
               )}
             </CardContent>
           </Card>
+
+          {pickerEmployee && (
+            <SharedUnitsPickerDialog
+              key={pickerEmployee.employeeId}
+              open={!!pickerEmployee}
+              onOpenChange={(open) => {
+                if (!open) setPickerEmployee(null);
+              }}
+              employeeName={pickerEmployee.fullName}
+              employeeTitle={pickerEmployee.title}
+              expectedSharedWeight={Math.max(0, 100 - ownPerformanceWeight)}
+              units={orderedUnits}
+              initialWeights={employeeAssignments[pickerEmployee.employeeId] || EMPTY_WEIGHTS}
+              saving={savingPicker}
+              onApply={(weights) =>
+                handleApplySharedUnits(pickerEmployee.employeeId, weights)
+              }
+            />
+          )}
         </>
       )}
     </div>
