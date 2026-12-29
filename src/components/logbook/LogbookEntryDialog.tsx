@@ -349,8 +349,12 @@ export function LogbookEntryDialog({
 
   const lockedFormulaDenominatorMetricId =
     resultEntryContext?.lockedFormulaDenominatorMetricId ?? null;
-  const lockedFormulaDenominatorExact =
+  const rawLockedFormulaDenominatorExact =
     resultEntryContext?.lockedFormulaDenominatorExact ?? null;
+  const lockedFormulaDenominatorExact = rawLockedFormulaDenominatorExact
+    ? (normalizeMetricObservationValue(rawLockedFormulaDenominatorExact) ??
+      rawLockedFormulaDenominatorExact)
+    : null;
 
   const effectiveMetricObservationValues = useMemo(() => {
     if (!lockedFormulaDenominatorMetricId || !lockedFormulaDenominatorExact) {

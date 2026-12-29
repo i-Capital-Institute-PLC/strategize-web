@@ -14,6 +14,15 @@ describe("normalizeMetricObservationValue", () => {
     );
   });
 
+  it("strips trailing decimal zeros beyond 4 places from database formatting", () => {
+    expect(normalizeMetricObservationValue("1.000000000000000000")).toBe("1");
+    expect(normalizeMetricObservationValue("0.666000000000000000")).toBe(
+      "0.666",
+    );
+    expect(normalizeMetricObservationValue("-0.000000000000000000")).toBe("0");
+    expect(normalizeMetricObservationValue("1.12345")).toBe("1.12345");
+  });
+
   it("rejects malformed grouping instead of changing the number", () => {
     expect(normalizeMetricObservationValue("12,34.5")).toBeNull();
     expect(normalizeMetricObservationValue("1,000,00")).toBeNull();
