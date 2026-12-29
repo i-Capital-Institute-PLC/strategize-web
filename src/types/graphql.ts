@@ -140,6 +140,8 @@ export interface Employee {
   organizationalUnit?: string | null;
   /** Read-only access to the organization-wide Corporate Performance menu. */
   canViewCorporatePerformance?: boolean;
+  isFirstLogin?: boolean;
+  mustChangePassword?: boolean;
   // Alias for single department (first in array)
   department?: { departmentId: string; name?: string };
 }

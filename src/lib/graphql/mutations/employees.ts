@@ -45,3 +45,12 @@ export const DELETE_EMPLOYEES = gql`
 
 // Aliases for consistency
 export const REMOVE_EMPLOYEE = DELETE_EMPLOYEES;
+
+export const UPDATE_MY_PROFILE = gql`
+  mutation UpdateMyProfile($updateMyProfileInput: UpdateMyProfileInput!) {
+    updateMyProfile(updateMyProfileInput: $updateMyProfileInput) {
+      ...EmployeesFragment
+    }
+  }
+  ${EmployeesFragment}
+`;

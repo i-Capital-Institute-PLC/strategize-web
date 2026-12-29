@@ -4,6 +4,7 @@ import { useMutation } from "@apollo/client";
 import {
   CREATE_EMPLOYEE,
   UPDATE_EMPLOYEE,
+  UPDATE_MY_PROFILE,
   REMOVE_EMPLOYEE,
 } from "@/lib/graphql/mutations/employees";
 
@@ -54,6 +55,11 @@ export const useEmployeeMutations = () => {
     },
   });
 
+  const [
+    updateMyProfileMutation,
+    { loading: updateMyProfileLoading, error: updateMyProfileError },
+  ] = useMutation(UPDATE_MY_PROFILE);
+
   // ── Public API ──────────────────────────────────────────────────────────────
 
   const createEmployee = async (input: CreateEmployeeInput) => {
@@ -96,15 +102,35 @@ export const useEmployeeMutations = () => {
     }
   };
 
+  const updateMyProfile = async (input: {
+    fullName?: string;
+    email?: string;
+    phoneNumber?: string;
+    title?: string;
+  }) => {
+    try {
+      const { data } = await updateMyProfileMutation({
+        variables: { updateMyProfileInput: input },
+      });
+      return { success: true, employee: data?.updateMyProfile };
+    } catch (error) {
+      empLogger.error("Update my profile error:", error);
+      return { success: false, error };
+    }
+  };
+
   return {
     createEmployee,
     updateEmployee,
+    updateMyProfile,
     removeEmployee,
     createLoading,
     updateLoading,
+    updateMyProfileLoading,
     removeLoading,
     createError,
     updateError,
+    updateMyProfileError,
     removeError,
   };
 };

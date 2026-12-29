@@ -1,8 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useAuthStore } from "@/stores";
 import { useEmployeeMutations } from "@/hooks/employees/useEmployeeMutations";
+import {
+  parseBoolPolicy,
+  useEffectivePolicies,
+} from "@/hooks/useEffectivePolicies";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,13 +40,22 @@ export function resolveProfileDepartmentLabel(
   return user?.department?.name?.trim() || "Not assigned";
 }
 import { getInitials } from "@/lib/user-utils";
-import { Camera, Save, User, X } from "lucide-react";
+import { Camera, Lock, Save, User, X } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ProfileSettings() {
   const user = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
-  const { updateEmployee, updateLoading } = useEmployeeMutations();
+  const { updateMyProfile, updateMyProfileLoading } = useEmployeeMutations();
+  const effectivePolicies = useEffectivePolicies(user?.employeeId);
+
+  const { allowProfileEdit, allowNameChange, allowEmailChange } = useMemo(() => {
+    return {
+      allowProfileEdit: parseBoolPolicy(effectivePolicies, "account.allowProfileEdit", true),
+      allowNameChange: parseBoolPolicy(effectivePolicies, "account.allowNameChange", true),
+      allowEmailChange: parseBoolPolicy(effectivePolicies, "account.allowEmailChange", true),
+    };
+  }, [effectivePolicies]);
 
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState({
@@ -81,10 +94,16 @@ export default function ProfileSettings() {
       return;
     }
 
+    if (!allowProfileEdit) {
+      toast.error("Profile editing is currently disabled by your administrator");
+      setIsEditing(false);
+      return;
+    }
+
     // Check if anything changed
     const hasChanges =
-      formData.fullName !== user.fullName ||
-      formData.email !== user.email ||
+      (allowNameChange && formData.fullName !== user.fullName) ||
+      (allowEmailChange && formData.email !== user.email) ||
       formData.phone !== user.phoneNumber ||
       formData.title !== user.title;
 
@@ -95,10 +114,9 @@ export default function ProfileSettings() {
     }
 
     try {
-      const result = await updateEmployee({
-        employeeId: user.employeeId,
-        fullName: formData.fullName || undefined,
-        email: formData.email || undefined,
+      const result = await updateMyProfile({
+        fullName: allowNameChange ? formData.fullName || undefined : undefined,
+        email: allowEmailChange ? formData.email || undefined : undefined,
         phoneNumber: formData.phone || undefined,
         title: formData.title || undefined,
       });
@@ -115,7 +133,11 @@ export default function ProfileSettings() {
         toast.success("Profile updated successfully");
         setIsEditing(false);
       } else {
-        toast.error("Failed to update profile");
+        const msg =
+          result.error instanceof Error
+            ? result.error.message
+            : "Failed to update profile";
+        toast.error(msg);
       }
     } catch {
       toast.error("Failed to update profile. Please try again.");
@@ -162,6 +184,22 @@ export default function ProfileSettings() {
         </div>
 
         {/* Form Fields */}
+        {(!allowProfileEdit || !allowNameChange || !allowEmailChange) && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 p-3 text-xs text-amber-800 dark:text-amber-300">
+            <Lock className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>
+              {!allowProfileEdit
+                ? "Profile editing is disabled by organization policy."
+                : [
+                    !allowNameChange ? "Full name" : null,
+                    !allowEmailChange ? "Email address" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" and ") +
+                  " cannot be changed due to organization policy."}
+            </span>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
           <div className="space-y-2">
             <Label htmlFor="fullName">Full Name</Label>
@@ -171,7 +209,7 @@ export default function ProfileSettings() {
               onChange={(e) =>
                 setFormData({ ...formData, fullName: e.target.value })
               }
-              disabled={!isEditing}
+              disabled={!isEditing || !allowNameChange || !allowProfileEdit}
               className="disabled:bg-gray-50 dark:disabled:bg-gray-800"
             />
           </div>
@@ -183,7 +221,7 @@ export default function ProfileSettings() {
               onChange={(e) =>
                 setFormData({ ...formData, title: e.target.value })
               }
-              disabled={!isEditing}
+              disabled={!isEditing || !allowProfileEdit}
               className="disabled:bg-gray-50 dark:disabled:bg-gray-800"
               placeholder="Not set"
             />
@@ -197,7 +235,7 @@ export default function ProfileSettings() {
               onChange={(e) =>
                 setFormData({ ...formData, email: e.target.value })
               }
-              disabled={!isEditing}
+              disabled={!isEditing || !allowEmailChange || !allowProfileEdit}
               className="disabled:bg-gray-50 dark:disabled:bg-gray-800"
             />
           </div>
@@ -210,7 +248,7 @@ export default function ProfileSettings() {
               onChange={(e) =>
                 setFormData({ ...formData, phone: e.target.value })
               }
-              disabled={!isEditing}
+              disabled={!isEditing || !allowProfileEdit}
               className="disabled:bg-gray-50 dark:disabled:bg-gray-800"
               placeholder="Not set"
             />
@@ -245,14 +283,14 @@ export default function ProfileSettings() {
               <Button
                 variant="outline"
                 onClick={handleCancel}
-                disabled={updateLoading}
+                disabled={updateMyProfileLoading}
                 className="w-full sm:w-auto"
               >
                 <X className="h-4 w-4 sm:mr-2" />
                 <span className="hidden sm:inline">Cancel</span>
               </Button>
-              <Button onClick={handleSave} disabled={updateLoading} className="w-full sm:w-auto">
-                {updateLoading ? (
+              <Button onClick={handleSave} disabled={updateMyProfileLoading} className="w-full sm:w-auto">
+                {updateMyProfileLoading ? (
                   <>
                     <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent sm:mr-2" />
                     <span className="hidden sm:inline">Saving...</span>
@@ -267,7 +305,13 @@ export default function ProfileSettings() {
               </Button>
             </>
           ) : (
-            <Button onClick={() => setIsEditing(true)} className="w-full sm:w-auto">Edit Profile</Button>
+            <Button
+              onClick={() => setIsEditing(true)}
+              disabled={!allowProfileEdit}
+              className="w-full sm:w-auto"
+            >
+              {allowProfileEdit ? "Edit Profile" : "Profile Editing Locked"}
+            </Button>
           )}
         </div>
       </CardContent>

@@ -4,6 +4,7 @@ import { ApolloWrapper } from "@/components/ApolloWrapper";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { SessionTimeoutWarning } from "@/components/auth/SessionTimeoutWarning";
 import { Toaster } from "@/components/ui/sonner";
+import { BrandingApplier } from "@/components/BrandingApplier";
 import DebugInfoPanel from "@/components/debug/DebugInfoPanel";
 
 import "./globals.css";
@@ -61,6 +62,7 @@ export default function RootLayout({
       </head>
       <body className="antialiased" suppressHydrationWarning>
         <ApolloWrapper>
+          <BrandingApplier />
           <ThemeProvider>
             <AuthProvider>
               {children}

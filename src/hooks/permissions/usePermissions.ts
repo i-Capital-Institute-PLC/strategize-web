@@ -28,6 +28,7 @@ import { useQuery } from "@apollo/client";
 import { useAuthStore } from "@/stores";
 import { GET_DIVISIONS } from "@/lib/graphql/queries/divisions";
 import { GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
+import { GET_EFFECTIVE_USER_PERMISSIONS } from "@/lib/graphql/queries/adminPolicy";
 import type { Permission } from "@/lib/rbac/permissions";
 import type { UserScope } from "@/lib/rbac/scopes";
 import type {
@@ -171,6 +172,14 @@ export function usePermissions(): UsePermissionsResult {
     }
   );
 
+  // Fetch dynamic RBAC effective permissions + user overrides from DB
+  const { data: dynamicPermData } = useQuery(GET_EFFECTIVE_USER_PERMISSIONS, {
+    variables: { userId: user?.employeeId },
+    skip: !user?.employeeId,
+    fetchPolicy: "cache-and-network",
+    nextFetchPolicy: "cache-first",
+  });
+
   // Build user scope
   const scope = useMemo(() => {
     if (!user) return null;
@@ -181,32 +190,62 @@ export function usePermissions(): UsePermissionsResult {
     return buildUserScope(user, divisions, departments);
   }, [user, divisionsData, departmentsData]);
 
-  // Get all permissions for the role
-  const permissions = useMemo(() => {
-    if (!role) return [];
-    return getRolePermissions(role);
-  }, [role]);
+  // Combine static role fallback with DB assigned roles + granted/denied overrides
+  const { permissions, permissionSet } = useMemo(() => {
+    if (!role) {
+      return { permissions: [] as Permission[], permissionSet: new Set<string>() };
+    }
+    const base = new Set<string>(getRolePermissions(role));
+    const resolved = dynamicPermData?.effectiveUserPermissions;
+    if (resolved) {
+      for (const perm of resolved.effectivePermissions ?? []) {
+        base.add(perm);
+      }
+      for (const perm of resolved.grantedOverrides ?? []) {
+        base.add(perm);
+      }
+      for (const perm of resolved.deniedOverrides ?? []) {
+        base.delete(perm);
+      }
+    }
+    return {
+      permissions: Array.from(base) as Permission[],
+      permissionSet: base,
+    };
+  }, [role, dynamicPermData]);
 
   // Permission check functions
   const can = useCallback(
     (permission: Permission): boolean => {
+      if (!role) return false;
+      if (permissionSet.size > 0) {
+        return permissionSet.has(permission);
+      }
       return hasPermission(role, permission);
     },
-    [role]
+    [role, permissionSet]
   );
 
   const canAny = useCallback(
     (perms: Permission[]): boolean => {
+      if (!role) return false;
+      if (permissionSet.size > 0) {
+        return perms.some((p) => permissionSet.has(p));
+      }
       return hasAnyPermission(role, perms);
     },
-    [role]
+    [role, permissionSet]
   );
 
   const canAll = useCallback(
     (perms: Permission[]): boolean => {
+      if (!role) return false;
+      if (permissionSet.size > 0) {
+        return perms.every((p) => permissionSet.has(p));
+      }
       return hasAllPermissions(role, perms);
     },
-    [role]
+    [role, permissionSet]
   );
 
   // Quick guards
@@ -228,12 +267,19 @@ export function usePermissions(): UsePermissionsResult {
     [role]
   );
 
-  // Navigation checks
+  // Navigation checks (honors dynamic DB overrides when explicitly granted/denied)
   const checkCanAccessRoute = useCallback(
     (route: string): boolean => {
+      if (!role) return false;
+      if (route.startsWith("/dashboard/admin") && permissionSet.has("nav:admin")) {
+        return true;
+      }
+      if (route.startsWith("/dashboard/admin") && dynamicPermData?.effectiveUserPermissions?.deniedOverrides?.includes("nav:admin")) {
+        return false;
+      }
       return canAccessRoute(role, route);
     },
-    [role]
+    [role, permissionSet, dynamicPermData]
   );
 
   const accessibleNavItems = useMemo(() => {

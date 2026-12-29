@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useAuth } from "@/hooks/auth/useAuth";
+import { useAuthStore } from "@/stores";
+import {
+  parseBoolPolicy,
+  useEffectivePolicies,
+} from "@/hooks/useEffectivePolicies";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,12 +17,19 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Shield, Eye, EyeOff, Key, Clock, AlertTriangle } from "lucide-react";
+import { Shield, Eye, EyeOff, Key, Clock, AlertTriangle, Lock } from "lucide-react";
 import { toast } from "sonner";
 
 export default function SecuritySettings() {
   const { changePassword } = useAuth();
+  const user = useAuthStore((state) => state.user);
   const [loading, setLoading] = useState(false);
+  const effectivePolicies = useEffectivePolicies(user?.employeeId);
+
+  const allowPasswordChange = useMemo(() => {
+    if (user?.isFirstLogin || user?.mustChangePassword) return true;
+    return parseBoolPolicy(effectivePolicies, "account.allowPasswordChange", true);
+  }, [effectivePolicies, user?.isFirstLogin, user?.mustChangePassword]);
 
   const [showOldPassword, setShowOldPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -109,6 +121,19 @@ export default function SecuritySettings() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {!allowPasswordChange && (
+            <div className="flex items-start gap-3 mobile-card bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-lg">
+              <Lock className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <div className="mobile-text text-red-800 dark:text-red-300">
+                <p className="font-medium">Password Changes Disabled</p>
+                <p>
+                  Your administrator has temporarily restricted self-service
+                  password changes by policy.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Security Notice */}
           <div className="flex items-start gap-3 mobile-card bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg">
             <AlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
@@ -296,6 +321,7 @@ export default function SecuritySettings() {
             <Button
               onClick={handleChangePassword}
               disabled={
+                !allowPasswordChange ||
                 loading ||
                 !passwordForm.oldPassword ||
                 !passwordForm.newPassword ||
