@@ -75,6 +75,41 @@ export default function Employee360SummaryTable() {
   const [summaries, setSummaries] = useState<EmployeeSummary[]>([]);
   const [calculating, setCalculating] = useState(false);
 
+  const columns = useMemo(
+    () => [
+      { id: "fullName", accessor: (s: EmployeeSummary) => s.fullName },
+      { id: "title", accessor: (s: EmployeeSummary) => s.title },
+      {
+        id: "organizationalUnit",
+        accessor: (s: EmployeeSummary) => s.organizationalUnit,
+      },
+      { id: "selfScore", accessor: (s: EmployeeSummary) => s.selfWeighted },
+      { id: "peerScore", accessor: (s: EmployeeSummary) => s.peerWeighted },
+      {
+        id: "supervisorScore",
+        accessor: (s: EmployeeSummary) => s.supervisorWeighted,
+      },
+      {
+        id: "subordinateScore",
+        accessor: (s: EmployeeSummary) => s.subordinateWeighted,
+      },
+      { id: "total360Score", accessor: (s: EmployeeSummary) => s.total360Score },
+      {
+        id: "status",
+        accessor: (s: EmployeeSummary) => getSummaryStatus(s),
+        filterFn: (s: EmployeeSummary, value: string) =>
+          getSummaryStatus(s) === value,
+      },
+    ],
+    [],
+  );
+
+  const { processedRows, getHeaderProps } = useTableColumnControls({
+    rows: summaries,
+    columns,
+    initialSort: { key: "total360Score", direction: "desc" },
+  });
+
   useEffect(() => {
     if (activeCycle?.evaluationCycleId && employeesData?.employees?.items) {
       calculateAllSummaries();
@@ -118,7 +153,7 @@ export default function Employee360SummaryTable() {
           evaluationCycleId: activeCycle?.evaluationCycleId,
           evaluateeUserId: employee.employeeId,
         },
-        fetchPolicy: "cache-first",
+        fetchPolicy: "network-only",
       });
 
       const assessments = assessmentsData?.competencyAssessments?.items || [];
@@ -143,7 +178,7 @@ export default function Employee360SummaryTable() {
             page: 1,
             limit: 1000,
           },
-          fetchPolicy: "cache-first",
+          fetchPolicy: "network-only",
         });
 
         const responses = data?.assessmentResponses?.items || [];
@@ -316,41 +351,6 @@ export default function Employee360SummaryTable() {
     if (percentage >= 60) return "text-amber-600 font-semibold";
     return "text-red-600 font-semibold";
   };
-
-  const columns = useMemo(
-    () => [
-      { id: "fullName", accessor: (s: EmployeeSummary) => s.fullName },
-      { id: "title", accessor: (s: EmployeeSummary) => s.title },
-      {
-        id: "organizationalUnit",
-        accessor: (s: EmployeeSummary) => s.organizationalUnit,
-      },
-      { id: "selfScore", accessor: (s: EmployeeSummary) => s.selfWeighted },
-      { id: "peerScore", accessor: (s: EmployeeSummary) => s.peerWeighted },
-      {
-        id: "supervisorScore",
-        accessor: (s: EmployeeSummary) => s.supervisorWeighted,
-      },
-      {
-        id: "subordinateScore",
-        accessor: (s: EmployeeSummary) => s.subordinateWeighted,
-      },
-      { id: "total360Score", accessor: (s: EmployeeSummary) => s.total360Score },
-      {
-        id: "status",
-        accessor: (s: EmployeeSummary) => getSummaryStatus(s),
-        filterFn: (s: EmployeeSummary, value: string) =>
-          getSummaryStatus(s) === value,
-      },
-    ],
-    [],
-  );
-
-  const { processedRows, getHeaderProps } = useTableColumnControls({
-    rows: summaries,
-    columns,
-    initialSort: { key: "total360Score", direction: "desc" },
-  });
 
   return (
     <div className="space-y-4">

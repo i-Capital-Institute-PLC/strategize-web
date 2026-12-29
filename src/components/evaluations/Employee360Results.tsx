@@ -75,7 +75,7 @@ export default function Employee360Results() {
         evaluateeUserId: targetEmployeeId,
       },
       skip: !activeCycle?.evaluationCycleId || !targetEmployeeId,
-      fetchPolicy: "cache-first",
+      fetchPolicy: "network-only",
     }
   );
 
@@ -141,7 +141,7 @@ export default function Employee360Results() {
             page: 1,
             limit: 1000
           },
-          fetchPolicy: "cache-first",
+          fetchPolicy: "network-only",
         });
 
         const responses = data?.assessmentResponses?.items || [];

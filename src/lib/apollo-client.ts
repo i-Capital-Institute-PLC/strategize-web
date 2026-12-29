@@ -184,6 +184,11 @@ const apolloClient = new ApolloClient({
       CheckinoutScheduleWeekCoverage: {
         keyFields: ["scheduleWeekCoverageId"],
       },
+      CoreCompetency: { keyFields: ["coreCompetencyId"] },
+      Competency: { keyFields: ["competencyId"] },
+      CompetencyIndicator: { keyFields: ["competencyIndicatorId"] },
+      EvaluationCycle: { keyFields: ["evaluationCycleId"] },
+      CompetencyAssessment: { keyFields: ["competencyAssessmentId"] },
       ...paginatedResultPolicies,
       // KPI with all nested relationships properly merged
       Kpi: {

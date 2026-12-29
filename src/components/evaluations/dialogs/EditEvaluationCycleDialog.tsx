@@ -1,6 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useMemo, useState, useEffect } from 'react';
+import { useQuery } from '@apollo/client';
+import { getOrganizationId } from '@/lib/constants/organization';
+import { GET_STRATEGIC_PERIODS } from '@/lib/graphql/queries/strategicPeriods';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,9 +29,29 @@ export default function EditEvaluationCycleDialog({
   const [description, setDescription] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [strategicPeriodId, setStrategicPeriodId] = useState('');
   const [status, setStatus] = useState<EvaluationCycleStatus>(EvaluationCycleStatus.UPCOMING);
   const [totalEvaluationWeight, setTotalEvaluationWeight] = useState('25');
   const [loading, setLoading] = useState(false);
+
+  const organizationId = getOrganizationId();
+  const { data: periodsData, loading: periodsLoading } = useQuery(
+    GET_STRATEGIC_PERIODS,
+    {
+      variables: { page: 1, limit: 1000, organizationId },
+      skip: !open || !organizationId,
+      fetchPolicy: 'cache-and-network',
+    },
+  );
+
+  const periods = useMemo(() => {
+    const items = [...(periodsData?.strategicPeriods?.items || [])];
+    return items.sort((a: any, b: any) => {
+      if (a.status === 'ACTIVE' && b.status !== 'ACTIVE') return -1;
+      if (b.status === 'ACTIVE' && a.status !== 'ACTIVE') return 1;
+      return String(b.startDate || '').localeCompare(String(a.startDate || ''));
+    });
+  }, [periodsData]);
 
   const { updateCycle } = useEvaluationCycleMutations();
 
@@ -38,6 +61,7 @@ export default function EditEvaluationCycleDialog({
       setDescription(cycle.description || '');
       setStartDate(cycle.startDate || '');
       setEndDate(cycle.endDate || '');
+      setStrategicPeriodId(cycle.strategicPeriod?.strategicPeriodId || '');
       setStatus(cycle.status || EvaluationCycleStatus.UPCOMING);
       setTotalEvaluationWeight(cycle.totalEvaluationWeight?.toString() || '25');
     }
@@ -74,6 +98,10 @@ export default function EditEvaluationCycleDialog({
         endDate,
         totalEvaluationWeight: parseFloat(totalEvaluationWeight),
       };
+
+      if (strategicPeriodId) {
+        updateData.strategicPeriodId = strategicPeriodId;
+      }
 
       // Only include status if it has changed
       if (status !== cycle.status) {
@@ -119,6 +147,37 @@ export default function EditEvaluationCycleDialog({
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="edit-strategicPeriodId">Strategic Period</Label>
+            <Select
+              value={strategicPeriodId}
+              onValueChange={setStrategicPeriodId}
+              disabled={periodsLoading}
+            >
+              <SelectTrigger id="edit-strategicPeriodId">
+                <SelectValue
+                  placeholder={
+                    periodsLoading
+                      ? 'Loading strategic periods...'
+                      : 'Select strategic period'
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {periods.map((period: any) => (
+                  <SelectItem
+                    key={period.strategicPeriodId}
+                    value={period.strategicPeriodId}
+                  >
+                    {period.name}
+                    {period.periodType ? ` (${period.periodType})` : ''}
+                    {period.status === 'ACTIVE' ? ' · Active' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

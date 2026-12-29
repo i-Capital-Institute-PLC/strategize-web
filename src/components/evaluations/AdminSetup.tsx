@@ -117,27 +117,23 @@ export default function AdminSetup() {
     useCompetencyMutations(organizationId);
   const { bulkUpdateWeights } = useEvaluationWeightMutations();
 
-  // Group competencies by core competency
-  const groupedCompetencies = competencies?.reduce((acc: any, comp: any) => {
+  // Seed groups in core competency creation order (queue/FIFO), then attach competencies
+  const groupedCompetencies: Record<string, { core: any; items: any[] }> = {};
+  coreCompetencies?.forEach((coreComp: any) => {
+    groupedCompetencies[coreComp.coreCompetencyId] = {
+      core: coreComp,
+      items: [],
+    };
+  });
+  competencies?.forEach((comp: any) => {
     const coreId = comp.coreCompetency?.coreCompetencyId || "uncategorized";
-    if (!acc[coreId]) {
-      acc[coreId] = {
+    if (!groupedCompetencies[coreId]) {
+      groupedCompetencies[coreId] = {
         core: comp.coreCompetency,
         items: [],
       };
     }
-    acc[coreId].items.push(comp);
-    return acc;
-  }, {});
-
-  // Add core competencies that don't have any competencies yet
-  coreCompetencies?.forEach((coreComp: any) => {
-    if (!groupedCompetencies[coreComp.coreCompetencyId]) {
-      groupedCompetencies[coreComp.coreCompetencyId] = {
-        core: coreComp,
-        items: [],
-      };
-    }
+    groupedCompetencies[coreId].items.push(comp);
   });
 
   const handleDeleteCompetency = async (

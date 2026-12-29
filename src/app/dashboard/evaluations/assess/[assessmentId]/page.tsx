@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Save, Send } from "lucide-react";
+import { ArrowLeft, Lock, Save, Send } from "lucide-react";
 import {
   useCompetencyAssessment,
   useCompetencyAssessmentMutations,
@@ -38,6 +38,7 @@ function CompetencyIndicators({
   onRatingChange,
   onCommentChange,
   onIndicatorCountChange,
+  isLocked,
 }: any) {
   const { indicators, loading } = useCompetencyIndicators(competencyId, 1, 100);
 
@@ -120,17 +121,21 @@ function CompetencyIndicators({
                       <button
                         key={rating}
                         type="button"
-                        onClick={() =>
+                        disabled={isLocked}
+                        onClick={() => {
+                          if (isLocked) return;
                           onRatingChange(
                             indicator.competencyIndicatorId,
                             rating,
-                          )
-                        }
+                          );
+                        }}
                         className={`w-12 h-12 rounded-lg border-2 font-semibold transition-all ${
                           response.rating === rating
                             ? "border-indigo-600 bg-indigo-600 text-white"
-                            : "border-gray-300 hover:border-indigo-400 text-gray-700"
-                        }`}
+                            : isLocked
+                              ? "border-gray-200 bg-gray-50 text-gray-400"
+                              : "border-gray-300 hover:border-indigo-400 text-gray-700"
+                        } ${isLocked ? "cursor-not-allowed opacity-80" : ""}`}
                       >
                         {rating}
                       </button>
@@ -150,13 +155,18 @@ function CompetencyIndicators({
                   <Textarea
                     id={`comment-${indicator.competencyIndicatorId}`}
                     value={response.comment}
+                    disabled={isLocked}
                     onChange={(e) =>
                       onCommentChange(
                         indicator.competencyIndicatorId,
                         e.target.value,
                       )
                     }
-                    placeholder="Add specific examples or feedback..."
+                    placeholder={
+                      isLocked
+                        ? "No comment provided."
+                        : "Add specific examples or feedback..."
+                    }
                     rows={2}
                   />
                 </div>
@@ -190,7 +200,8 @@ export default function AssessmentFormPage() {
 
   const evaluateePosition = positions.find(
     (p) =>
-      p.title.toLowerCase() === assessment?.evaluatee?.title?.toLowerCase(),
+      p.title?.trim().toLowerCase() ===
+      assessment?.evaluatee?.title?.trim().toLowerCase(),
   );
 
   // 2. Fetch competencies for that position
@@ -204,17 +215,26 @@ export default function AssessmentFormPage() {
   const { competencies: allCompetencies, loading: allCompLoading } =
     useCompetencies(1, 100, "", organizationId);
 
-  // Determine which competencies to show
+  // Determine which competencies to show:
+  // 1) Snapshot saved on the assessment when evaluators were assigned
+  // 2) Position assignments fallback (for older assessments)
+  // 3) All active organization competencies fallback
   const activeCompetencies = React.useMemo(() => {
-    // If position has assigned competencies, use those
+    const selectedIds: string[] | null | undefined =
+      assessment?.selectedCompetencyIds;
+    if (Array.isArray(selectedIds) && selectedIds.length > 0) {
+      const idSet = new Set(selectedIds);
+      return allCompetencies.filter(
+        (c: any) => c.isActive && idSet.has(c.competencyId),
+      );
+    }
     if (assignments && assignments.length > 0) {
       return assignments
         .map((a: any) => a.competency)
         .filter((c: any) => c.isActive);
     }
-    // Fallback to all organization competencies
     return allCompetencies.filter((c: any) => c.isActive);
-  }, [assignments, allCompetencies]);
+  }, [assessment?.selectedCompetencyIds, assignments, allCompetencies]);
 
   // Get existing responses
   const { data: responsesData, loading: responsesLoading } = useQuery(
@@ -279,7 +299,12 @@ export default function AssessmentFormPage() {
     [],
   );
 
+  const isLocked =
+    assessment?.status === EvaluationStatus.SUBMITTED ||
+    assessment?.status === EvaluationStatus.COMPLETED;
+
   const handleRatingChange = (indicatorId: string, rating: number) => {
+    if (isLocked) return;
     setResponses((prev) => ({
       ...prev,
       [indicatorId]: {
@@ -290,6 +315,7 @@ export default function AssessmentFormPage() {
   };
 
   const handleCommentChange = (indicatorId: string, comment: string) => {
+    if (isLocked) return;
     setResponses((prev) => ({
       ...prev,
       [indicatorId]: {
@@ -300,6 +326,7 @@ export default function AssessmentFormPage() {
   };
 
   const handleSaveProgress = async () => {
+    if (isLocked) return;
     setSaving(true);
     try {
       // Save all responses
@@ -334,6 +361,7 @@ export default function AssessmentFormPage() {
   };
 
   const handleSubmit = async () => {
+    if (isLocked) return;
     // Validate all indicators are rated
     const unratedCount =
       totalIndicators -
@@ -430,6 +458,19 @@ export default function AssessmentFormPage() {
       </div>
 
       {/* Assessment Info */}
+      {isLocked && (
+        <div className="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+          <Lock className="h-4 w-4 shrink-0 text-green-600" />
+          <span>
+            This assessment has been submitted
+            {assessment.submittedAt
+              ? ` on ${new Date(assessment.submittedAt).toLocaleString()}`
+              : ""}{" "}
+            and is now read-only.
+          </span>
+        </div>
+      )}
+
       <Card>
         <CardHeader>
           <div className="flex items-start justify-between">
@@ -479,6 +520,7 @@ export default function AssessmentFormPage() {
             onRatingChange={handleRatingChange}
             onCommentChange={handleCommentChange}
             onIndicatorCountChange={handleIndicatorCountChange}
+            isLocked={isLocked}
           />
         ))}
 
@@ -505,8 +547,13 @@ export default function AssessmentFormPage() {
         <CardContent>
           <Textarea
             value={overallComment}
+            disabled={isLocked}
             onChange={(e) => setOverallComment(e.target.value)}
-            placeholder="Provide overall feedback and summary..."
+            placeholder={
+              isLocked
+                ? "No overall comment provided."
+                : "Provide overall feedback and summary..."
+            }
             rows={4}
           />
         </CardContent>
@@ -514,23 +561,36 @@ export default function AssessmentFormPage() {
 
       {/* Actions */}
       <div className="flex items-center justify-between pb-8">
-        <Button
-          variant="outline"
-          onClick={handleSaveProgress}
-          disabled={saving}
-          className="gap-2"
-        >
-          <Save className="h-4 w-4" />
-          Save Progress
-        </Button>
-        <Button
-          onClick={handleSubmit}
-          disabled={saving || completedCount < totalIndicators}
-          className="gap-2 bg-indigo-600 hover:bg-indigo-700"
-        >
-          <Send className="h-4 w-4" />
-          {saving ? "Submitting..." : "Submit Assessment"}
-        </Button>
+        {isLocked ? (
+          <Button
+            variant="outline"
+            onClick={() => router.push("/dashboard/evaluations?tab=my-evaluations")}
+            className="gap-2 ml-auto"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to My Evaluations
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant="outline"
+              onClick={handleSaveProgress}
+              disabled={saving}
+              className="gap-2"
+            >
+              <Save className="h-4 w-4" />
+              Save Progress
+            </Button>
+            <Button
+              onClick={handleSubmit}
+              disabled={saving || completedCount < totalIndicators}
+              className="gap-2 bg-indigo-600 hover:bg-indigo-700"
+            >
+              <Send className="h-4 w-4" />
+              {saving ? "Submitting..." : "Submit Assessment"}
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );

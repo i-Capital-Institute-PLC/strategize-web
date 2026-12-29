@@ -136,127 +136,100 @@ export const usePositionCompetencies = (
 };
 
 export const useCompetencyMutations = (organizationId?: string) => {
+  void organizationId;
+
   const [createCoreCompetency] = useMutation(CREATE_CORE_COMPETENCY, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
-    refetchQueries: organizationId
-      ? [
-          {
-            query: GET_CORE_COMPETENCIES,
-            variables: { page: 1, limit: 50, organizationId },
-          },
-        ]
-      : [],
+    refetchQueries: ["GetCoreCompetencies"],
     awaitRefetchQueries: true,
   });
 
   const [updateCoreCompetency] = useMutation(UPDATE_CORE_COMPETENCY, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
-    refetchQueries: organizationId
-      ? [
-          {
-            query: GET_CORE_COMPETENCIES,
-            variables: { page: 1, limit: 50, organizationId },
-          },
-        ]
-      : [],
+    refetchQueries: ["GetCoreCompetencies", "GetCompetencies"],
     awaitRefetchQueries: true,
   });
 
   const [removeCoreCompetency] = useMutation(REMOVE_CORE_COMPETENCY, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
-    refetchQueries: organizationId
-      ? [
-          {
-            query: GET_CORE_COMPETENCIES,
-            variables: { page: 1, limit: 50, organizationId },
-          },
-        ]
-      : [],
+    refetchQueries: ["GetCoreCompetencies", "GetCompetencies"],
     awaitRefetchQueries: true,
     update(cache, { data }) {
-      if (data?.removeCoreCompetency) {
-        cache.evict({
-          id: cache.identify({
-            __typename: "CoreCompetency",
-            coreCompetencyId: data.removeCoreCompetency.coreCompetencyId,
-          }),
-        });
-        cache.gc();
+      const removedId = data?.removeCoreCompetency?.coreCompetencyId;
+      if (!removedId) return;
+      const cacheId = cache.identify({
+        __typename: "CoreCompetency",
+        coreCompetencyId: removedId,
+      });
+      if (cacheId) {
+        cache.evict({ id: cacheId });
       }
+      cache.evict({ fieldName: "coreCompetencies" });
+      cache.evict({ fieldName: "competencies" });
+      cache.gc();
     },
   });
 
   const [createCompetency] = useMutation(CREATE_COMPETENCY, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
-    refetchQueries: organizationId
-      ? [
-          {
-            query: GET_COMPETENCIES,
-            variables: { page: 1, limit: 100, search: "", organizationId },
-          },
-        ]
-      : [],
+    refetchQueries: ["GetCompetencies", "GetCoreCompetencies"],
     awaitRefetchQueries: true,
   });
 
   const [updateCompetency] = useMutation(UPDATE_COMPETENCY, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
-    refetchQueries: organizationId
-      ? [
-          {
-            query: GET_COMPETENCIES,
-            variables: { page: 1, limit: 100, search: "", organizationId },
-          },
-        ]
-      : [],
+    refetchQueries: ["GetCompetencies"],
     awaitRefetchQueries: true,
   });
 
   const [removeCompetency] = useMutation(REMOVE_COMPETENCY, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
-    refetchQueries: organizationId
-      ? [
-          {
-            query: GET_COMPETENCIES,
-            variables: { page: 1, limit: 100, search: "", organizationId },
-          },
-        ]
-      : [],
+    refetchQueries: ["GetCompetencies", "GetCoreCompetencies"],
     awaitRefetchQueries: true,
     update(cache, { data }) {
-      if (data?.removeCompetency) {
-        cache.evict({
-          id: cache.identify({
-            __typename: "Competency",
-            competencyId: data.removeCompetency.competencyId,
-          }),
-        });
-        cache.gc();
+      const removedId = data?.removeCompetency?.competencyId;
+      if (!removedId) return;
+      const cacheId = cache.identify({
+        __typename: "Competency",
+        competencyId: removedId,
+      });
+      if (cacheId) {
+        cache.evict({ id: cacheId });
       }
+      cache.evict({ fieldName: "competencies" });
+      cache.gc();
     },
   });
 
   const [createIndicator] = useMutation(CREATE_COMPETENCY_INDICATOR, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
+    refetchQueries: ["GetCompetencyIndicators"],
+    awaitRefetchQueries: true,
   });
 
   const [updateIndicator] = useMutation(UPDATE_COMPETENCY_INDICATOR, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
+    refetchQueries: ["GetCompetencyIndicators"],
+    awaitRefetchQueries: true,
   });
 
   const [removeIndicator] = useMutation(REMOVE_COMPETENCY_INDICATOR, {
     onError: (error) => toast.error(`Failed: ${error.message}`),
+    refetchQueries: ["GetCompetencyIndicators"],
+    awaitRefetchQueries: true,
     update(cache, { data }) {
-      if (data?.removeCompetencyIndicator) {
-        cache.evict({
-          id: cache.identify({
-            __typename: "CompetencyIndicator",
-            competencyIndicatorId:
-              data.removeCompetencyIndicator.competencyIndicatorId,
-          }),
-        });
-        cache.gc();
+      const removedId =
+        data?.removeCompetencyIndicator?.competencyIndicatorId;
+      if (!removedId) return;
+      const cacheId = cache.identify({
+        __typename: "CompetencyIndicator",
+        competencyIndicatorId: removedId,
+      });
+      if (cacheId) {
+        cache.evict({ id: cacheId });
       }
+      cache.evict({ fieldName: "competencyIndicators" });
+      cache.gc();
     },
   });
 

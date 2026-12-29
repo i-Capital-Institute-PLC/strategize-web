@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@apollo/client";
 import { getOrganizationId } from "@/lib/constants/organization";
+import { GET_STRATEGIC_PERIODS } from "@/lib/graphql/queries/strategicPeriods";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +15,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useEvaluationCycleMutations } from "@/hooks/evaluations/useEvaluationCycles";
 import { EvaluationCycleStatus } from "@/types/evaluation";
 
@@ -33,10 +42,43 @@ export default function CreateEvaluationCycleDialog({
   const [description, setDescription] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [strategicPeriodId, setStrategicPeriodId] = useState("");
   const [totalEvaluationWeight, setTotalEvaluationWeight] = useState("25");
   const [loading, setLoading] = useState(false);
 
+  const organizationId = getOrganizationId();
+  const { data: periodsData, loading: periodsLoading } = useQuery(
+    GET_STRATEGIC_PERIODS,
+    {
+      variables: { page: 1, limit: 1000, organizationId },
+      skip: !open || !organizationId,
+      fetchPolicy: "cache-and-network",
+    },
+  );
+
+  const periods = useMemo(() => {
+    const items = [...(periodsData?.strategicPeriods?.items || [])];
+    return items.sort((a: any, b: any) => {
+      if (a.status === "ACTIVE" && b.status !== "ACTIVE") return -1;
+      if (b.status === "ACTIVE" && a.status !== "ACTIVE") return 1;
+      return String(b.startDate || "").localeCompare(String(a.startDate || ""));
+    });
+  }, [periodsData]);
+
   const { createCycle } = useEvaluationCycleMutations();
+
+  const handlePeriodChange = (value: string) => {
+    setStrategicPeriodId(value);
+    const selected = periods.find((p: any) => p.strategicPeriodId === value);
+    if (selected) {
+      if (!startDate && selected.startDate) {
+        setStartDate(String(selected.startDate).slice(0, 10));
+      }
+      if (!endDate && selected.endDate) {
+        setEndDate(String(selected.endDate).slice(0, 10));
+      }
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,7 +90,7 @@ export default function CreateEvaluationCycleDialog({
       return;
     }
 
-    if (!name || !startDate || !endDate) {
+    if (!name || !strategicPeriodId || !startDate || !endDate) {
       toast.error("Please fill in all required fields");
       return;
     }
@@ -70,10 +112,11 @@ export default function CreateEvaluationCycleDialog({
       await createCycle({
         name,
         description,
+        strategicPeriodId,
         startDate,
         endDate,
         status: EvaluationCycleStatus.ACTIVE,
-        organizationId: getOrganizationId(),
+        organizationId,
         totalEvaluationWeight: parseFloat(totalEvaluationWeight),
       });
 
@@ -92,6 +135,7 @@ export default function CreateEvaluationCycleDialog({
     setDescription("");
     setStartDate("");
     setEndDate("");
+    setStrategicPeriodId("");
     setTotalEvaluationWeight("25");
   };
 
@@ -125,6 +169,42 @@ export default function CreateEvaluationCycleDialog({
               placeholder="Brief description of this evaluation cycle"
               rows={3}
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="strategicPeriodId">
+              Strategic Period <span className="text-red-500">*</span>
+            </Label>
+            <Select
+              value={strategicPeriodId}
+              onValueChange={handlePeriodChange}
+              disabled={periodsLoading}
+            >
+              <SelectTrigger id="strategicPeriodId">
+                <SelectValue
+                  placeholder={
+                    periodsLoading
+                      ? "Loading strategic periods..."
+                      : "Select strategic period"
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {periods.map((period: any) => (
+                  <SelectItem
+                    key={period.strategicPeriodId}
+                    value={period.strategicPeriodId}
+                  >
+                    {period.name}
+                    {period.periodType ? ` (${period.periodType})` : ""}
+                    {period.status === "ACTIVE" ? " · Active" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-gray-500">
+              Links this 360° cycle to a planning period for Unified Performance reporting.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
