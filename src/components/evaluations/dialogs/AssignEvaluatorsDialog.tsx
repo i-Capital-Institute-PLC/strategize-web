@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +21,17 @@ import { CREATE_COMPETENCY_ASSESSMENT } from "@/lib/graphql/mutations/evaluation
 import {
   GET_COMPETENCY_ASSESSMENTS,
   GET_COMPETENCY_ASSESSMENT_EVALUATOR_OPTIONS,
+  GET_EVALUATION_WEIGHTS_FOR_CYCLE,
 } from "@/lib/graphql/queries/evaluations";
+import { getOrganizationId } from "@/lib/constants/organization";
+import {
+  useCoreCompetencies,
+  useCompetencies,
+} from "@/hooks/competencies/useCompetencies";
+import {
+  usePositions,
+  useCompetencyPositionAssignments,
+} from "@/hooks/positions/usePositions";
 import { EvaluationRelationType } from "@/types/evaluation";
 import { toast } from "sonner";
 
@@ -96,29 +106,246 @@ export default function AssignEvaluatorsDialog({
   const peerOptions = evaluatorOptions?.peers || [];
   const subordinateOptions = evaluatorOptions?.subordinates || [];
 
-  // Initialize assignments when employees load
+  const organizationId = getOrganizationId();
+  const { coreCompetencies } = useCoreCompetencies(1, 50, organizationId);
+  const { competencies: allCompetencies } = useCompetencies(
+    1,
+    100,
+    "",
+    organizationId,
+  );
+  const activeCompetencies = useMemo(
+    () => (allCompetencies || []).filter((c: any) => c.isActive !== false),
+    [allCompetencies],
+  );
+
+  const { positions } = usePositions({
+    organizationId,
+    limit: 1000,
+  });
+
+  const matchedPosition = useMemo(() => {
+    const title = selectedEmployee?.title?.trim().toLowerCase();
+    if (!title) return null;
+    return (
+      (positions || []).find(
+        (p: any) => p.title?.trim().toLowerCase() === title,
+      ) ?? null
+    );
+  }, [positions, selectedEmployee?.title]);
+
+  const { assignments: positionAssignments, loading: positionAssignmentsLoading } =
+    useCompetencyPositionAssignments({
+      positionId: matchedPosition?.positionId,
+      limit: 100,
+    });
+
+  // Per-evaluatee selected competency IDs snapshot
+  const [selectedCompetenciesByEmployee, setSelectedCompetenciesByEmployee] =
+    useState<Record<string, string[]>>({});
+  const [competencySourceByEmployee, setCompetencySourceByEmployee] = useState<
+    Record<string, "position" | "all">
+  >({});
+
+  // Pre-fill competency selection from Position (or all active) when HR opens an employee
   useEffect(() => {
-    if (employees.length > 0 && Object.keys(assignments).length === 0) {
+    if (!open || !selectedEmployeeId || activeCompetencies.length === 0) return;
+    if (matchedPosition && positionAssignmentsLoading) return;
+    if (selectedCompetenciesByEmployee[selectedEmployeeId]) return;
+
+    const assignedIds = (positionAssignments || [])
+      .map((a: any) => a.competency)
+      .filter((c: any) => c && c.isActive !== false)
+      .map((c: any) => c.competencyId);
+
+    const hasPositionDefaults = assignedIds.length > 0;
+    const preselectedIds = hasPositionDefaults
+      ? assignedIds
+      : activeCompetencies.map((c: any) => c.competencyId);
+
+    setSelectedCompetenciesByEmployee((prev) =>
+      prev[selectedEmployeeId]
+        ? prev
+        : { ...prev, [selectedEmployeeId]: preselectedIds },
+    );
+    setCompetencySourceByEmployee((prev) =>
+      prev[selectedEmployeeId]
+        ? prev
+        : {
+            ...prev,
+            [selectedEmployeeId]: hasPositionDefaults ? "position" : "all",
+          },
+    );
+  }, [
+    open,
+    selectedEmployeeId,
+    activeCompetencies,
+    matchedPosition,
+    positionAssignments,
+    positionAssignmentsLoading,
+    selectedCompetenciesByEmployee,
+  ]);
+
+  const groupedCompetencies = useMemo(() => {
+    const groups: Record<string, { core: any; items: any[] }> = {};
+    (coreCompetencies || []).forEach((core: any) => {
+      groups[core.coreCompetencyId] = { core, items: [] };
+    });
+    activeCompetencies.forEach((comp: any) => {
+      const coreId = comp.coreCompetency?.coreCompetencyId || "uncategorized";
+      if (!groups[coreId]) {
+        groups[coreId] = {
+          core: comp.coreCompetency || {
+            coreCompetencyId: coreId,
+            name: "Other Competencies",
+          },
+          items: [],
+        };
+      }
+      groups[coreId].items.push(comp);
+    });
+    return Object.values(groups).filter((g) => g.items.length > 0);
+  }, [coreCompetencies, activeCompetencies]);
+
+  const toggleCompetencyForSelected = (competencyId: string) => {
+    if (!selectedEmployeeId) return;
+    setSelectedCompetenciesByEmployee((prev) => {
+      const current = prev[selectedEmployeeId] || [];
+      const exists = current.includes(competencyId);
+      return {
+        ...prev,
+        [selectedEmployeeId]: exists
+          ? current.filter((id) => id !== competencyId)
+          : [...current, competencyId],
+      };
+    });
+  };
+
+  const toggleCoreGroupForSelected = (itemIds: string[]) => {
+    if (!selectedEmployeeId) return;
+    setSelectedCompetenciesByEmployee((prev) => {
+      const current = prev[selectedEmployeeId] || [];
+      const allSelected = itemIds.every((id) => current.includes(id));
+      const next = allSelected
+        ? current.filter((id) => !itemIds.includes(id))
+        : Array.from(new Set([...current, ...itemIds]));
+      return { ...prev, [selectedEmployeeId]: next };
+    });
+  };
+
+  const currentSelectedCompetencyIds = selectedEmployeeId
+    ? selectedCompetenciesByEmployee[selectedEmployeeId] || []
+    : [];
+
+  const { data: cycleWeightsData, loading: cycleWeightsLoading } = useQuery(
+    GET_EVALUATION_WEIGHTS_FOR_CYCLE,
+    {
+      variables: { evaluationCycleId },
+      skip: !open || !evaluationCycleId,
+      fetchPolicy: "network-only",
+    },
+  );
+
+  const cycleWeightDefaults = useMemo(() => {
+    const configs = cycleWeightsData?.getEvaluationWeightsForCycle?.configs || [];
+    if (configs.length === 0) {
+      const equal = totalEvaluationWeight / 4;
+      return {
+        self: equal,
+        selfEnabled: true,
+        supervisor: equal,
+        peer: equal,
+        subordinate: equal,
+      };
+    }
+
+    const byType = new Map<string, { weightPercent: number; isEnabled: boolean }>();
+    for (const cfg of configs) {
+      byType.set(String(cfg.relationType).toUpperCase(), {
+        weightPercent: Number(cfg.weightPercent) || 0,
+        isEnabled: cfg.isEnabled !== false,
+      });
+    }
+
+    const getWeight = (type: EvaluationRelationType) => {
+      const entry = byType.get(type);
+      if (!entry || !entry.isEnabled) return 0;
+      return entry.weightPercent;
+    };
+
+    return {
+      self: getWeight(EvaluationRelationType.SELF),
+      selfEnabled: byType.get(EvaluationRelationType.SELF)?.isEnabled ?? false,
+      supervisor: getWeight(EvaluationRelationType.SUPERVISOR),
+      peer: getWeight(EvaluationRelationType.PEER),
+      subordinate: getWeight(EvaluationRelationType.SUBORDINATE),
+    };
+  }, [cycleWeightsData, totalEvaluationWeight]);
+
+  const initializedCycleRef = useRef<string | null>(null);
+
+  // Reset initialized state when closing or switching cycles so fresh saved weights load
+  useEffect(() => {
+    if (!open) {
+      initializedCycleRef.current = null;
+      setAssignments({});
+      setSelectedCompetenciesByEmployee({});
+      setCompetencySourceByEmployee({});
+      setSelectedEmployeeId(null);
+      setStep("select");
+    }
+  }, [open, evaluationCycleId]);
+
+  // Initialize assignments once employees AND cycle weights are loaded
+  useEffect(() => {
+    if (!open || !evaluationCycleId || cycleWeightsLoading) return;
+    if (employees.length === 0) return;
+
+    const alreadyInitialized = initializedCycleRef.current === evaluationCycleId;
+    setAssignments((prev) => {
+      if (alreadyInitialized) {
+        // Keep user edits; only add newly searched employees with cycle defaults
+        let added = false;
+        const next = { ...prev };
+        employees.forEach((emp: any) => {
+          if (!next[emp.employeeId]) {
+            next[emp.employeeId] = {
+              employee: emp,
+              assignSelf: cycleWeightDefaults.selfEnabled,
+              selfWeight: cycleWeightDefaults.self,
+              assignSupervisor: false,
+              supervisorEvaluatorId: null,
+              supervisorWeight: cycleWeightDefaults.supervisor,
+              peers: [],
+              peerWeight: cycleWeightDefaults.peer,
+              subordinates: [],
+              subordinateWeight: cycleWeightDefaults.subordinate,
+            };
+            added = true;
+          }
+        });
+        return added ? next : prev;
+      }
+
       const initialAssignments: Record<string, EmployeeAssignment> = {};
-      const defaultWeight = totalEvaluationWeight / 4; // Equal distribution by default
-      
       employees.forEach((emp: any) => {
         initialAssignments[emp.employeeId] = {
           employee: emp,
-          assignSelf: true,
-          selfWeight: defaultWeight,
+          assignSelf: cycleWeightDefaults.selfEnabled,
+          selfWeight: cycleWeightDefaults.self,
           assignSupervisor: false,
           supervisorEvaluatorId: null,
-          supervisorWeight: defaultWeight,
+          supervisorWeight: cycleWeightDefaults.supervisor,
           peers: [],
-          peerWeight: defaultWeight,
+          peerWeight: cycleWeightDefaults.peer,
           subordinates: [],
-          subordinateWeight: defaultWeight,
+          subordinateWeight: cycleWeightDefaults.subordinate,
         };
       });
-      setAssignments(initialAssignments);
-    }
-  }, [employees, assignments, totalEvaluationWeight]);
+      initializedCycleRef.current = evaluationCycleId;
+      return initialAssignments;
+    });
+  }, [open, evaluationCycleId, cycleWeightsLoading, employees, cycleWeightDefaults]);
 
   const handleToggleSelf = (employeeId: string) => {
     setAssignments((prev) => ({
@@ -271,6 +498,16 @@ export default function AssignEvaluatorsDialog({
       return;
     }
 
+    if (
+      evaluateeId &&
+      activeCompetencies.length > 0 &&
+      (selectedCompetenciesByEmployee[evaluateeId]?.length || 0) === 0
+    ) {
+      toast.error("Select at least one competency to evaluate");
+      setSaving(false);
+      return;
+    }
+
     let successCount = 0;
     let errorCount = 0;
 
@@ -336,6 +573,10 @@ export default function AssignEvaluatorsDialog({
         }
 
         // Create all assessments for this employee
+        const selectedCompetencyIds =
+          selectedCompetenciesByEmployee[id] ??
+          activeCompetencies.map((c: any) => c.competencyId);
+
         for (const assessment of assessmentsToCreate) {
           try {
             await createAssessment({
@@ -346,6 +587,9 @@ export default function AssignEvaluatorsDialog({
                   evaluationCycleId,
                   relationType: assessment.relationType,
                   weightPercent: assessment.weightPercent,
+                  ...(selectedCompetencyIds.length > 0
+                    ? { selectedCompetencyIds }
+                    : {}),
                 },
               },
             });
@@ -471,10 +715,6 @@ export default function AssignEvaluatorsDialog({
               ) : (
                 <div className="divide-y">
                   {employees.map((employee: any) => {
-                    const assignmentCount = getEmployeeAssignmentCount(
-                      employee.employeeId,
-                    );
-
                     return (
                       <div
                         key={employee.employeeId}
@@ -501,21 +741,6 @@ export default function AssignEvaluatorsDialog({
                             </div>
                           </div>
                           <div className="flex items-center gap-4">
-                            <div className="flex flex-col items-end gap-1">
-                              <Badge variant="outline" className="gap-1">
-                                <Users className="h-3 w-3" />
-                                {assignmentCount} evaluators
-                              </Badge>
-                              {assignmentCount > 0 ? (
-                                <span className="text-[10px] text-green-600 font-medium">
-                                  Configured
-                                </span>
-                              ) : (
-                                <span className="text-[10px] text-amber-600 font-medium">
-                                  Not configured
-                                </span>
-                              )}
-                            </div>
                             <Button
                               size="sm"
                               variant="ghost"
@@ -859,6 +1084,104 @@ export default function AssignEvaluatorsDialog({
                   )}
                 </div>
 
+                {/* Competencies to Evaluate */}
+                {selectedEmployeeId && groupedCompetencies.length > 0 && (
+                  <div className="p-4 border rounded-lg space-y-3 bg-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-sm text-gray-900">
+                          Competencies to Evaluate
+                        </p>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          {competencySourceByEmployee[selectedEmployeeId] ===
+                            "position" && matchedPosition
+                            ? `Auto-filled from Position: ${matchedPosition.title}. You can customize for this employee.`
+                            : "All active competencies pre-selected — uncheck any that don't apply."}
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="shrink-0">
+                        {currentSelectedCompetencyIds.length} /{" "}
+                        {activeCompetencies.length}
+                      </Badge>
+                    </div>
+
+                    <div className="space-y-3">
+                      {groupedCompetencies.map((group) => {
+                        const groupIds = group.items.map(
+                          (item: any) => item.competencyId,
+                        );
+                        const selectedInGroup = groupIds.filter((id: string) =>
+                          currentSelectedCompetencyIds.includes(id),
+                        ).length;
+                        const allInGroupSelected =
+                          selectedInGroup === groupIds.length;
+
+                        return (
+                          <div
+                            key={group.core?.coreCompetencyId}
+                            className="rounded-md border border-gray-200 p-3 space-y-2"
+                          >
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2">
+                                <Checkbox
+                                  id={`core-${group.core?.coreCompetencyId}`}
+                                  checked={allInGroupSelected}
+                                  onCheckedChange={() =>
+                                    toggleCoreGroupForSelected(groupIds)
+                                  }
+                                />
+                                <label
+                                  htmlFor={`core-${group.core?.coreCompetencyId}`}
+                                  className="text-sm font-medium text-indigo-700 cursor-pointer"
+                                >
+                                  {group.core?.name}
+                                </label>
+                              </div>
+                              <span className="text-xs text-gray-500">
+                                {selectedInGroup}/{groupIds.length}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-6">
+                              {group.items.map((comp: any) => (
+                                <div
+                                  key={comp.competencyId}
+                                  className="flex items-center gap-2"
+                                >
+                                  <Checkbox
+                                    id={`comp-${comp.competencyId}`}
+                                    checked={currentSelectedCompetencyIds.includes(
+                                      comp.competencyId,
+                                    )}
+                                    onCheckedChange={() =>
+                                      toggleCompetencyForSelected(
+                                        comp.competencyId,
+                                      )
+                                    }
+                                  />
+                                  <label
+                                    htmlFor={`comp-${comp.competencyId}`}
+                                    className="text-xs text-gray-700 cursor-pointer"
+                                  >
+                                    {comp.name}
+                                  </label>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {currentSelectedCompetencyIds.length === 0 && (
+                      <p className="text-xs text-red-600 flex items-center gap-1">
+                        <AlertCircle className="h-3.5 w-3.5" />
+                        Select at least one competency to evaluate
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Weight Summary */}
                 {selectedEmployeeId && (
                   <div className="mt-6 p-4 border rounded-lg bg-white">
@@ -928,7 +1251,14 @@ export default function AssignEvaluatorsDialog({
                 </Button>
                 <Button
                   className="bg-indigo-600 hover:bg-indigo-700"
-                  disabled={saving || (selectedEmployeeId ? !isWeightValid(selectedEmployeeId) : false)}
+                  disabled={
+                    saving ||
+                    (selectedEmployeeId
+                      ? !isWeightValid(selectedEmployeeId) ||
+                        (activeCompetencies.length > 0 &&
+                          currentSelectedCompetencyIds.length === 0)
+                      : false)
+                  }
                   onClick={() => handleBulkAssign(selectedEmployeeId || "")}
                 >
                   {saving ? "Saving..." : "Save & Confirm"}

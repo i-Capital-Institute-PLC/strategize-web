@@ -13,6 +13,10 @@ export const CREATE_EVALUATION_CYCLE = gql`
       endDate
       status
       totalEvaluationWeight
+      strategicPeriod {
+        strategicPeriodId
+        name
+      }
       createdAt
     }
   }
@@ -28,6 +32,10 @@ export const UPDATE_EVALUATION_CYCLE = gql`
       endDate
       status
       totalEvaluationWeight
+      strategicPeriod {
+        strategicPeriodId
+        name
+      }
       updatedAt
     }
   }
@@ -52,6 +60,7 @@ export const CREATE_COMPETENCY_ASSESSMENT = gql`
       status
       relationType
       weightPercent
+      selectedCompetencyIds
       evaluatee {
         employeeId
         fullName

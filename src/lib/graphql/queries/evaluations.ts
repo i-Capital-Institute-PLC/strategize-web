@@ -94,6 +94,7 @@ export const GET_COMPETENCY_ASSESSMENTS = gql`
         status
         relationType
         weightPercent
+        selectedCompetencyIds
         overallComment
         submittedAt
         evaluatee {
@@ -131,6 +132,7 @@ export const GET_COMPETENCY_ASSESSMENT = gql`
       competencyAssessmentId
       status
       relationType
+      selectedCompetencyIds
       overallComment
       submittedAt
       evaluatee {

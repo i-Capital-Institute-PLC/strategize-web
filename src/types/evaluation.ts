@@ -179,6 +179,8 @@ export interface UpdateEvaluationCycleInput {
   startDate?: string;
   endDate?: string;
   status?: EvaluationCycleStatus;
+  strategicPeriodId?: string;
+  totalEvaluationWeight?: number;
 }
 
 export interface CreateCompetencyAssessmentInput {
