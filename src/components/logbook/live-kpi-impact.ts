@@ -266,7 +266,10 @@ export function computeLiveKpiImpact({
       )
     : undefined;
 
-  const baselineQuarter = toFiniteNumber(activeResult?.finalActual) ?? 0;
+  const usableActiveResult = isUsableResult(activeResult)
+    ? activeResult
+    : undefined;
+  const baselineQuarter = toFiniteNumber(usableActiveResult?.finalActual) ?? 0;
 
   // Baseline annual: average usable applicable quarters for rate/AVERAGE KPIs, sum otherwise.
   const usableResults = quarterResults.filter(
@@ -349,21 +352,21 @@ export function computeLiveKpiImpact({
       const multiplier = kpi.unitType === "RATIO" ? 1 : 100;
       projectedDirect = ((priorNumeratorSum + enteredNumerator) / resolvedBasis) * multiplier;
     } else if (!isFormulaKpi) {
-      const priorDirect = toFiniteNumber(activeResult?.directActual);
+      const priorDirect = toFiniteNumber(usableActiveResult?.directActual);
       const priorSum =
         entryValues.length > 0
           ? entryValues.reduce((acc, v) => acc + v, 0)
-          : (priorDirect ?? (activeResult ? baselineQuarter : 0));
+          : (priorDirect ?? (usableActiveResult ? baselineQuarter : 0));
       const priorCount =
         entryValues.length > 0
           ? entryValues.length
-          : priorDirect !== null || activeResult != null
+          : priorDirect !== null || usableActiveResult != null
             ? 1
             : 0;
       projectedDirect = (priorSum + enteredValue) / (priorCount + 1);
     } else {
-      const priorDirect = toFiniteNumber(activeResult?.directActual);
-      const hasPrior = priorDirect !== null || activeResult != null;
+      const priorDirect = toFiniteNumber(usableActiveResult?.directActual);
+      const hasPrior = priorDirect !== null || usableActiveResult != null;
       const base = priorDirect ?? baselineQuarter;
       projectedDirect = hasPrior ? (base + enteredValue) / 2 : enteredValue;
     }

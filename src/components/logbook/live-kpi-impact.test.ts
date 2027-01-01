@@ -267,4 +267,39 @@ describe("computeLiveKpiImpact", () => {
     });
     expect(combined!.combinedQuarterRate).toBeCloseTo(37.7694, 3);
   });
+
+  it("ignores NOT_CALCULABLE placeholder result rows when projecting the first rate entry", () => {
+    const kpi = {
+      kpiId: "kpi-rate-empty",
+      unitType: "PERCENT",
+      measurementUnit: "percentage",
+      quarterlyAggregationMethod: "AVERAGE",
+      kpiMode: "DIRECT",
+      assigneeType: "PERSONNEL",
+      quarterPlans: [
+        { kpiQuarterPlanId: "q1", quarterNumber: 1, isApplicable: true },
+        { kpiQuarterPlanId: "q2", quarterNumber: 2, isApplicable: true },
+        { kpiQuarterPlanId: "q3", quarterNumber: 3, isApplicable: true },
+        { kpiQuarterPlanId: "q4", quarterNumber: 4, isApplicable: true },
+      ],
+      quarterResults: [
+        { quarterPlanId: "q1", calculationStatus: "CALCULATED", directActual: 100, finalActual: 100 },
+        { quarterPlanId: "q2", calculationStatus: "NOT_CALCULABLE", directActual: 0, finalActual: 0 },
+      ],
+    };
+
+    const result = computeLiveKpiImpact({
+      kpi,
+      activeQuarterPlan: kpi.quarterPlans[1],
+      quarterNumber: 2,
+      quarterTarget: 100,
+      annualTarget: 100,
+      approvedQuarterEntries: [],
+      enteredValue: 100,
+    });
+
+    expect(result.baselineQuarter).toBe(0);
+    expect(result.projectedQuarter).toBe(100);
+    expect(result.projectedAnnual).toBe(50);
+  });
 });
