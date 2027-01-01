@@ -172,18 +172,27 @@ export const useAnalytics = (
     skip: !contextReady,
   });
 
-  // Only fetch global KPIs when no unit is selected (for admin analytics)
-  // When a unit is selected or for non-global-admin roles, we count KPIs from the objectives data
+  // Fetch global KPIs for admins, or direct personal KPIs for NORMAL users so
+  // Portfolio overview matches Executive pulse even if a KPI lacks a Personal Objective.
+  const canFetchDirectKpis =
+    (canAccessGlobalData && !selectedUnit) ||
+    (userRole === "NORMAL" && Boolean(userId) && !includeHistorical);
   const {
     data: kpisData,
     loading: kpisLoading,
     error: kpisError,
   } = useQuery<{ kpis: PaginatedKpis }>(GET_KPIS, {
-    variables: { page: 1, limit: 1000, organizationId, ...corporateVars },
-    fetchPolicy: "cache-first",
-    nextFetchPolicy: "cache-first",
+    variables: {
+      page: 1,
+      limit: 1000,
+      organizationId,
+      ...(userRole === "NORMAL" && userId ? { assigneeId: userId } : {}),
+      ...corporateVars,
+    },
+    fetchPolicy: portfolioFetchPolicy,
+    nextFetchPolicy: portfolioFetchPolicy,
     notifyOnNetworkStatusChange: true,
-    skip: !contextReady || !canAccessGlobalData || !!selectedUnit, // Skip when a specific unit is selected or not global admin
+    skip: !contextReady || !canFetchDirectKpis,
   });
 
   const {
@@ -329,7 +338,8 @@ export const useAnalytics = (
 
     const objectivesCount = filteredObjectivesByTimeline.length;
 
-    // Calculate KPIs count from the filtered objectives
+    // Calculate KPIs count from the filtered objectives (and for NORMAL users,
+    // use the direct KPI count if higher so Portfolio overview never disagrees with Executive pulse).
     let kpisCount = 0;
     filteredObjectivesByTimeline.forEach(obj => {
       if (obj.kpis) {
@@ -337,6 +347,14 @@ export const useAnalytics = (
         kpisCount += obj.kpis.length;
       }
     });
+    if (userRole === "NORMAL" && !includeHistorical) {
+      const directPersonalKpisCount = (kpisData?.kpis?.items || []).filter(
+        (k: any) => !k.isDeleted && k.assigneeId === userId,
+      ).length;
+      if (directPersonalKpisCount > kpisCount) {
+        kpisCount = directPersonalKpisCount;
+      }
+    }
 
     // Calculate growth rates (use filtered data if available)
     const divisionsGrowth = canAccessGlobalData

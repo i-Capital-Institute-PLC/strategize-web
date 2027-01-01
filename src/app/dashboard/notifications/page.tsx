@@ -666,7 +666,19 @@ export default function NotificationsPage() {
 
                         {category === "requests" && (
                           <>
-                            {isApprover ? (
+                            {notification.relatedEntityType?.toLowerCase() ===
+                            "departureclearancerequest" ? (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  router.push("/dashboard/departments");
+                                }}
+                                className="inline-flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
+                              >
+                                <span>Review Request</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </button>
+                            ) : isApprover ? (
                               <div className="flex items-center gap-2.5">
                                 <button
                                   onClick={(e) =>
@@ -699,7 +711,10 @@ export default function NotificationsPage() {
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   router.push(
-                                    "/dashboard/approvals/my-submissions",
+                                    user?.role === "MANAGER" ||
+                                      user?.role === "DIRECTOR"
+                                      ? "/dashboard/approvals/my-submissions"
+                                      : "/dashboard/reports?tab=submissions",
                                   );
                                 }}
                                 className="inline-flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold px-3 py-2 rounded-xl transition-colors"

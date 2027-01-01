@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import { useReportsPath } from "@/hooks/auth/useViewerRole";
+import { useAuthStore } from "@/stores";
+import {
+  useEffectivePolicies,
+  parseStringArrayPolicy,
+} from "@/hooks/useEffectivePolicies";
 import type { ReactNode } from "react";
 import {
   Activity,
@@ -1036,6 +1041,21 @@ export default function ExecutivePerformanceDashboard({
   scopeLabel,
 }: ExecutivePerformanceDashboardProps) {
   const reportsPath = useReportsPath();
+  const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const effectivePolicies = useEffectivePolicies(employeeId);
+  const visibleWidgetsList = parseStringArrayPolicy(
+    effectivePolicies,
+    "dashboard.visibleWidgets",
+  );
+  const visibleWidgets = visibleWidgetsList ? new Set(visibleWidgetsList) : null;
+  const showWidget = (key: string) => !visibleWidgets || visibleWidgets.has(key);
+
+  const showExecutivePulse = showWidget("executive_pulse");
+  const showQuarterlyCurve = showWidget("quarterly_curve");
+  const showDivisionsDepartments = showWidget("divisions_departments");
+  const showContributors = showWidget("contributors");
+  const showSupportNetwork = showWidget("support_network");
+
   const directAchievement = summaryAchievement(primaryReport.summary);
   const hasDirectResult =
     primaryReport.summary.finalCount + primaryReport.summary.provisionalCount >
@@ -1066,6 +1086,7 @@ export default function ExecutivePerformanceDashboard({
         scopeLabel={scopeLabel}
       />
 
+      {showExecutivePulse && (
       <div className="space-y-3.5">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -1127,15 +1148,18 @@ export default function ExecutivePerformanceDashboard({
             progress={coverage}
             accent="#06b6d4"
           />
-          <PulseCard
-            eyebrow="Support network"
-            value={`${readiness?.totalAssignments ?? 0}`}
-            detail={`${readiness?.ready ?? 0} ready · ${readiness?.noLocalKpi ?? 0} need KPIs`}
-            icon={<ShieldCheck className="h-5 w-5" />}
-            accent="#10b981"
-          />
+          {showSupportNetwork && (
+            <PulseCard
+              eyebrow="Support network"
+              value={`${readiness?.totalAssignments ?? 0}`}
+              detail={`${readiness?.ready ?? 0} ready · ${readiness?.noLocalKpi ?? 0} need KPIs`}
+              icon={<ShieldCheck className="h-5 w-5" />}
+              accent="#10b981"
+            />
+          )}
         </div>
       </div>
+      )}
 
       <Tabs
         defaultValue="overview"
@@ -1158,6 +1182,7 @@ export default function ExecutivePerformanceDashboard({
             >
               <Target className="h-4 w-4" /> Scorecards
             </TabsTrigger>
+            {showDivisionsDepartments && (
             <TabsTrigger
               value="units"
               className="flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm dark:data-[state=active]:bg-zinc-800 dark:data-[state=active]:text-indigo-400 sm:text-sm"
@@ -1166,18 +1191,23 @@ export default function ExecutivePerformanceDashboard({
               <span className="sm:hidden">Units</span>
               <span className="hidden sm:inline">Divisions & departments</span>
             </TabsTrigger>
+            )}
+            {showContributors && (
             <TabsTrigger
               value="contributors"
               className="flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm dark:data-[state=active]:bg-zinc-800 dark:data-[state=active]:text-indigo-400 sm:text-sm"
             >
               <Network className="h-4 w-4" /> Contributors
             </TabsTrigger>
+            )}
+            {showSupportNetwork && (
             <TabsTrigger
               value="support"
               className="flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm dark:data-[state=active]:bg-zinc-800 dark:data-[state=active]:text-indigo-400 sm:text-sm"
             >
               <ShieldCheck className="h-4 w-4" /> Support
             </TabsTrigger>
+            )}
           </TabsList>
         </div>
 
@@ -1189,9 +1219,11 @@ export default function ExecutivePerformanceDashboard({
               selectedQuarterPeriod={selectedQuarterPeriod}
             />
           )}
-          <div className="border-t border-slate-100 pt-6 dark:border-zinc-800">
-            <QuarterExecutionCurve report={primaryReport} />
-          </div>
+          {showQuarterlyCurve && (
+            <div className="border-t border-slate-100 pt-6 dark:border-zinc-800">
+              <QuarterExecutionCurve report={primaryReport} />
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="scorecards" className="min-w-0 p-4 sm:p-6">
@@ -1201,6 +1233,7 @@ export default function ExecutivePerformanceDashboard({
           />
         </TabsContent>
 
+        {showDivisionsDepartments && (
         <TabsContent value="units" className="min-w-0 p-4 sm:p-6">
           {selectedQuarter ? (
             <OrganizationAchievement
@@ -1214,7 +1247,9 @@ export default function ExecutivePerformanceDashboard({
             </p>
           )}
         </TabsContent>
+        )}
 
+        {showContributors && (
         <TabsContent value="contributors" className="min-w-0 p-4 sm:p-6">
           {selectedQuarter ? (
             <CorporateContributors
@@ -1228,7 +1263,9 @@ export default function ExecutivePerformanceDashboard({
             </p>
           )}
         </TabsContent>
+        )}
 
+        {showSupportNetwork && (
         <TabsContent value="support" className="min-w-0 p-4 sm:p-6">
           {supportReport ? (
             <SupportImpactSection
@@ -1241,6 +1278,7 @@ export default function ExecutivePerformanceDashboard({
             </p>
           )}
         </TabsContent>
+        )}
       </Tabs>
 
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 px-5 py-3.5 text-xs text-slate-600 dark:border-white/[0.08] dark:bg-zinc-900/60 dark:text-zinc-400 sm:flex-row sm:items-center sm:justify-between">

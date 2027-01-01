@@ -19,6 +19,10 @@ import { useAuthStore } from "@/stores";
 import { usePendingApprovalsBadge } from "@/providers/PendingApprovalsProvider";
 import { useFlaggedKpiCount } from "@/hooks/kpis/useFlaggedKpiCount";
 import { usePendingTaskCollaborationCount } from "@/hooks/tasks/usePendingTaskCollaborationCount";
+import {
+  useEffectivePolicies,
+  parseStringArrayPolicy,
+} from "@/hooks/useEffectivePolicies";
 import { useQuery } from "@apollo/client";
 import {
   GET_EVIDENCE_APPROVAL_INBOX,
@@ -31,6 +35,10 @@ interface NavLink {
   href: string;
   icon: React.ReactNode;
   permission: Permission;
+  /** Optional portal module policy key (`portal.visibleModules`) */
+  moduleKey?: string;
+  /** Optional dashboard widget policy key (`dashboard.visibleWidgets`) */
+  widgetKey?: string;
   /** Shown only for division/department managers (not corporate admins) */
   managerOnly?: boolean;
   /** Shown only for specific roles */
@@ -134,6 +142,7 @@ const navCategories: NavCategory[] = [
         label: "Objectives",
         href: "/dashboard/objectives",
         permission: "nav:objectives",
+        moduleKey: "objectives",
         icon: (
           <Image
             src="/images/dashboard/sidebar/objective.png"
@@ -148,6 +157,7 @@ const navCategories: NavCategory[] = [
         label: "Initiatives",
         href: "/dashboard/initiatives",
         permission: "nav:objectives",
+        moduleKey: "initiatives",
         icon: (
           <svg
             width="16"
@@ -378,6 +388,7 @@ const navCategories: NavCategory[] = [
         label: "Check-In/Out",
         href: "/dashboard/checkin",
         permission: "nav:checkin",
+        moduleKey: "checkin",
         icon: (
           <svg
             width="16"
@@ -398,6 +409,7 @@ const navCategories: NavCategory[] = [
         label: "Task Requests",
         href: "/dashboard/task-requests",
         permission: "nav:dashboard", // Changed from nav:checkin - everyone should see collaboration requests
+        moduleKey: "checkin",
         icon: (
           <svg
             width="16"
@@ -426,6 +438,7 @@ const navCategories: NavCategory[] = [
         label: "Task Completion",
         href: "/dashboard/task-completion",
         permission: "nav:checkin",
+        widgetKey: "task_completion",
         icon: (
           <svg
             width="16"
@@ -447,6 +460,7 @@ const navCategories: NavCategory[] = [
         label: "Logbook",
         href: "/dashboard/logbook",
         permission: "nav:logbook",
+        moduleKey: "logbook",
         icon: (
           <svg
             width="16"
@@ -467,6 +481,7 @@ const navCategories: NavCategory[] = [
         label: "Evidence Requests",
         href: "/dashboard/evidence-requests",
         permission: "nav:dashboard",
+        moduleKey: "logbook",
         evidenceApproverOnly: true,
         icon: (
           <svg width="16" height="16" viewBox="0 0 20 20" fill="none" className="text-current">
@@ -479,6 +494,7 @@ const navCategories: NavCategory[] = [
         label: "Evaluate",
         href: "/dashboard/evaluations",
         permission: "nav:dashboard",
+        moduleKey: "evaluations",
         icon: (
           <svg
             width="16"
@@ -500,6 +516,7 @@ const navCategories: NavCategory[] = [
         label: "KPI Scorecard",
         href: "/dashboard/kpi-scorecard",
         permission: "nav:dashboard",
+        moduleKey: "kpis",
         icon: (
           <svg
             width="16"
@@ -522,6 +539,7 @@ const navCategories: NavCategory[] = [
         label: "KPI Weight Achievement",
         href: "/dashboard/kpi-weight",
         permission: "nav:dashboard",
+        moduleKey: "kpis",
         icon: (
           <svg
             width="16"
@@ -567,6 +585,7 @@ const navCategories: NavCategory[] = [
         label: "Flagged KPIs",
         href: "/dashboard/flagged-kpis",
         permission: "nav:dashboard",
+        moduleKey: "kpis",
         icon: (
           <svg
             width="16"
@@ -616,6 +635,7 @@ const navCategories: NavCategory[] = [
         label: "Quarterly Performance",
         href: "/dashboard/reports?tab=quarterly",
         permission: "nav:reports",
+        moduleKey: "reports",
         icon: (
           <Image
             src="/images/dashboard/sidebar/reports.png"
@@ -630,6 +650,7 @@ const navCategories: NavCategory[] = [
         label: "Performance Reports",
         href: "/dashboard/reports?tab=performance",
         permission: "nav:reports",
+        moduleKey: "reports",
         icon: (
           <Image
             src="/images/dashboard/sidebar/reports.png"
@@ -644,6 +665,7 @@ const navCategories: NavCategory[] = [
         label: "Semi-Annual Report",
         href: "/dashboard/semi-annual-report",
         permission: "nav:reports",
+        moduleKey: "reports",
         rolesOnly: ["SUPER_ADMIN", "HR", "SMEAL"],
         icon: (
           <svg
@@ -671,6 +693,7 @@ const navCategories: NavCategory[] = [
         label: "My Submissions",
         href: "/dashboard/reports?tab=submissions",
         permission: "nav:reports",
+        moduleKey: "reports",
         icon: (
           <Image
             src="/images/dashboard/sidebar/approvals.png"
@@ -685,6 +708,7 @@ const navCategories: NavCategory[] = [
         label: "Approve Requests",
         href: "/dashboard/approvals",
         permission: "nav:approvals",
+        moduleKey: "approvals",
         icon: (
           <Image
             src="/images/dashboard/sidebar/approvals.png"
@@ -826,6 +850,8 @@ function CollapsibleCategory({
   userRole,
   isSmealManagerPortal,
   isEvidenceApprover,
+  visibleModules,
+  visibleWidgets,
   openSidebar,
 }: {
   category: NavCategory;
@@ -838,18 +864,22 @@ function CollapsibleCategory({
   userRole?: string;
   isSmealManagerPortal: boolean;
   isEvidenceApprover: boolean;
+  visibleModules: Set<string> | null;
+  visibleWidgets: Set<string> | null;
   openSidebar: () => void;
 }) {
   const searchParams = new URLSearchParams(currentSearch);
   const isManagerRole = userRole === "DIRECTOR" || userRole === "MANAGER";
 
-  // Filter links based on permissions
+  // Filter links based on permissions & admin visibility policies
   const filteredLinks = category.links
     .filter((link) => {
       if (userRole === 'CEO' && !canCeoAccessRoute(link.href)) return false;
       if (userRole === 'DCEO' && !canDceoAccessRoute(link.href)) return false;
       if (isSmealManagerPortal && !canSmealManagerAccessRoute(link.href)) return false;
       if (!can(link.permission)) return false;
+      if (link.moduleKey && visibleModules && !visibleModules.has(link.moduleKey)) return false;
+      if (link.widgetKey && visibleWidgets && !visibleWidgets.has(link.widgetKey)) return false;
       if (link.managerOnly && !isManagerRole) return false;
       if (link.rolesOnly && !link.rolesOnly.includes(userRole || "")) return false;
       if (link.evidenceApproverOnly && !isEvidenceApprover && userRole !== "CEO" && userRole !== "DCEO") return false;
@@ -971,6 +1001,18 @@ export default function Sidebar({
   const openSidebar = useUIStore((state) => state.openSidebar);
   const { can } = usePermissions();
   const userRole = useAuthStore((state) => state.user?.role);
+  const employeeId = useAuthStore((state) => state.user?.employeeId);
+  const effectivePolicies = useEffectivePolicies(employeeId);
+  const visibleModulesList = parseStringArrayPolicy(
+    effectivePolicies,
+    "portal.visibleModules",
+  );
+  const visibleWidgetsList = parseStringArrayPolicy(
+    effectivePolicies,
+    "dashboard.visibleWidgets",
+  );
+  const visibleModules = visibleModulesList ? new Set(visibleModulesList) : null;
+  const visibleWidgets = visibleWidgetsList ? new Set(visibleWidgetsList) : null;
   const canViewCorporatePerformance = useAuthStore(
     (state) => state.user?.canViewCorporatePerformance === true,
   );
@@ -1067,6 +1109,8 @@ export default function Sidebar({
             userRole={userRole}
             isSmealManagerPortal={isSmealManagerPortal}
             isEvidenceApprover={isEvidenceApprover}
+            visibleModules={visibleModules}
+            visibleWidgets={visibleWidgets}
             openSidebar={openSidebar}
           />
         ))}

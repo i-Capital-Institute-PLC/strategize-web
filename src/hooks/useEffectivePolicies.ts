@@ -29,6 +29,24 @@ export function parseBoolPolicy(
   }
 }
 
+/**
+ * Parses an effective STRING_ARRAY policy. Returns `null` when the policy is
+ * not loaded or missing so callers keep default (visible) behavior.
+ */
+export function parseStringArrayPolicy(
+  items: EffectivePolicyItem[] | undefined,
+  key: string,
+): string[] | null {
+  const item = items?.find((p) => p.policyKey === key);
+  if (!item) return null;
+  try {
+    const parsed = JSON.parse(item.valueJson);
+    return Array.isArray(parsed) ? parsed.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useEffectivePolicies(employeeId?: string, kpiId?: string) {
   const apolloCtx = useContext(getApolloContext());
   const client = apolloCtx?.client;

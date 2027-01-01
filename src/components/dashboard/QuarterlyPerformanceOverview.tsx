@@ -168,10 +168,19 @@ export default function QuarterlyPerformanceOverview({
       },
     },
     skip,
-    // Corporate results are organization-wide; keep them out of the shared
-    // cache so they never show up on a granted employee's own dashboard.
-    fetchPolicy: corporateView ? "no-cache" : "cache-first",
-    nextFetchPolicy: corporateView ? "no-cache" : "cache-first",
+    // Corporate results stay out of the shared cache; history views always
+    // revalidate against the network so persisted localStorage cache cannot
+    // serve stale pre-transfer/post-transfer aggregates.
+    fetchPolicy: corporateView
+      ? "no-cache"
+      : isHistoryMode
+        ? "network-only"
+        : "cache-first",
+    nextFetchPolicy: corporateView
+      ? "no-cache"
+      : isHistoryMode
+        ? "network-only"
+        : "cache-first",
     notifyOnNetworkStatusChange: true,
   });
 
@@ -184,8 +193,16 @@ export default function QuarterlyPerformanceOverview({
   }>(GET_KPI_QUARTER_PERFORMANCE_REPORT, {
     variables: { filters: sharedDirectFilters },
     skip,
-    fetchPolicy: corporateView ? "no-cache" : "cache-first",
-    nextFetchPolicy: corporateView ? "no-cache" : "cache-first",
+    fetchPolicy: corporateView
+      ? "no-cache"
+      : isHistoryMode
+        ? "network-only"
+        : "cache-first",
+    nextFetchPolicy: corporateView
+      ? "no-cache"
+      : isHistoryMode
+        ? "network-only"
+        : "cache-first",
     notifyOnNetworkStatusChange: true,
   });
 

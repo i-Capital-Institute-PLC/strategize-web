@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { GET_EVIDENCE_APPROVAL_INBOX } from "@/lib/graphql/queries/logbook";
 import { REVIEW_LOGBOOK_EVIDENCE } from "@/lib/graphql/mutations/logbook";
 import { invalidateLogbookScorecardCaches } from "@/lib/graphql/cache-invalidation";
+import { useAuthStore } from "@/stores";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -51,6 +52,7 @@ interface EvidenceRequest {
 }
 
 export default function EvidenceRequestsPage() {
+  const user = useAuthStore((state) => state.user);
   const [status, setStatus] = useState<ReviewStatus>("PENDING");
   const [rejectionReasons, setRejectionReasons] = useState<Record<string, string>>({});
   const { data, loading, error, refetch } = useQuery(
@@ -239,36 +241,47 @@ export default function EvidenceRequestsPage() {
                 />
               </div>
 
-              {request.status === "PENDING" && (
-                <div className="mt-5 space-y-3 border-t pt-4">
-                  <Textarea
-                    placeholder="Correction reason (required only when rejecting)"
-                    value={rejectionReasons[request.logbookEvidenceApprovalId] || ""}
-                    onChange={(event) =>
-                      setRejectionReasons((current) => ({
-                        ...current,
-                        [request.logbookEvidenceApprovalId]: event.target.value,
-                      }))
-                    }
-                  />
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      variant="outline"
-                      disabled={reviewing}
-                      onClick={() => void decide(request, "REJECTED")}
-                      className="text-red-700"
-                    >
-                      <XCircle className="mr-2 h-4 w-4" /> Reject evidence
-                    </Button>
-                    <Button
-                      disabled={reviewing}
-                      onClick={() => void decide(request, "APPROVED")}
-                    >
-                      <CheckCircle2 className="mr-2 h-4 w-4" /> Approve evidence
-                    </Button>
+              {request.status === "PENDING" &&
+                (user?.role === "CEO" ||
+                user?.role === "SUPER_ADMIN" ||
+                request.assignedApprover?.employeeId === user?.employeeId ? (
+                  <div className="mt-5 space-y-3 border-t pt-4">
+                    <Textarea
+                      placeholder="Correction reason (required only when rejecting)"
+                      value={rejectionReasons[request.logbookEvidenceApprovalId] || ""}
+                      onChange={(event) =>
+                        setRejectionReasons((current) => ({
+                          ...current,
+                          [request.logbookEvidenceApprovalId]: event.target.value,
+                        }))
+                      }
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        disabled={reviewing}
+                        onClick={() => void decide(request, "REJECTED")}
+                        className="text-red-700"
+                      >
+                        <XCircle className="mr-2 h-4 w-4" /> Reject evidence
+                      </Button>
+                      <Button
+                        disabled={reviewing}
+                        onClick={() => void decide(request, "APPROVED")}
+                      >
+                        <CheckCircle2 className="mr-2 h-4 w-4" /> Approve evidence
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+                    Read-only — awaiting evidence verification by{" "}
+                    <span className="font-semibold">
+                      {request.assignedApprover?.fullName || "the assigned reviewer"}
+                    </span>{" "}
+                    before your final approval.
+                  </div>
+                ))}
 
               {request.status === "REJECTED" && request.rejectionReason && (
                 <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
