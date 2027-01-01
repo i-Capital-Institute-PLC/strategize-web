@@ -56,6 +56,7 @@ export function canAssignDownstream(
 export function isDivisionLevelObjective(
   objective: ObjectiveCascadeContext,
 ): boolean {
+  if (objective.assigneeType === "PERSONNEL") return false;
   if (objective.assigneeType === "DIVISION") return true;
   return objective.type === "DIVISION" && !!objective.parentId;
 }
@@ -64,6 +65,7 @@ export function isDivisionLevelObjective(
 export function isDepartmentLevelObjective(
   objective: ObjectiveCascadeContext,
 ): boolean {
+  if (objective.assigneeType === "PERSONNEL") return false;
   if (objective.assigneeType === "DEPARTMENT") return true;
   return objective.type === "DEPARTMENT" && !!objective.parentId;
 }
@@ -72,6 +74,9 @@ export function isDepartmentLevelObjective(
 export function getAssignDownstreamLabel(
   objective: ObjectiveCascadeContext,
 ): string {
+  if (objective.assigneeType === "PERSONNEL") {
+    return "Assign Downstream";
+  }
   if (isTopLevelCorporateObjective(objective)) {
     return "Assign to Division/Department";
   }

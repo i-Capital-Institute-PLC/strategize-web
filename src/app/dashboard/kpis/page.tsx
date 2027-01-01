@@ -104,9 +104,9 @@ export default function KpisPage() {
     await refetch();
   };
 
-  // Filter by type client-side (backend doesn't support type filter yet)
+  // Filter by type client-side (case-insensitive to match uppercase GraphQL enum values)
   const filteredKpis = typeFilter
-    ? kpis.filter((k) => k.kpiType === typeFilter)
+    ? kpis.filter((k) => (k.kpiType || "").toLowerCase() === typeFilter.toLowerCase())
     : kpis;
 
   const isOffboarded = user?.status === "DISABLED";
@@ -177,13 +177,13 @@ export default function KpisPage() {
         <div className="bg-white dark:bg-[#18181b] rounded-xl border border-gray-200 dark:border-gray-800 p-4">
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Individual</p>
           <p className="text-2xl font-bold text-blue-600">
-            {kpis.filter((k) => k.kpiType === "individual").length}
+            {kpis.filter((k) => (k.kpiType || "").toLowerCase() === "individual").length}
           </p>
         </div>
         <div className="bg-white dark:bg-[#18181b] rounded-xl border border-gray-200 dark:border-gray-800 p-4">
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Shared</p>
           <p className="text-2xl font-bold text-purple-600">
-            {kpis.filter((k) => k.kpiType === "shared").length}
+            {kpis.filter((k) => (k.kpiType || "").toLowerCase() === "shared").length}
           </p>
         </div>
       </div>

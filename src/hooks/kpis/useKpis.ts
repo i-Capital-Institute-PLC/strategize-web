@@ -80,6 +80,8 @@ export interface Kpi {
   basisUnitType?: string | null;
   quarterPlans?: Array<{
     quarterNumber: number;
+    originalTarget?: string | number | null;
+    effectiveTarget?: string | number | null;
     directBasisTarget?: string | null;
   }>;
   weightingBasisKpi?: { kpiId: string; name: string; unitType?: string } | null;

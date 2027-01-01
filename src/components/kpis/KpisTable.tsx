@@ -74,6 +74,81 @@ const measurementUnitLabel: Record<string, string> = {
   custom: "Custom",
 };
 
+const formatKpiTarget = (kpi: Kpi): { valueText: string; unitText: string } => {
+  const rawValue = kpi.assignedTargetValue ?? kpi.targetValue;
+  const num = rawValue != null ? Number(rawValue) : null;
+  const hasNum = num != null && Number.isFinite(num);
+  const unitType = (kpi.unitType || "").toUpperCase();
+  const measurement = (kpi.measurementUnit || "").toLowerCase();
+
+  if (unitType === "PERCENT" || measurement === "percentage") {
+    return {
+      valueText: hasNum
+        ? num.toLocaleString(undefined, { maximumFractionDigits: 3 })
+        : String(rawValue ?? "—"),
+      unitText: "%",
+    };
+  }
+  if (unitType === "CURRENCY" || measurement === "currency") {
+    return {
+      valueText: hasNum
+        ? num.toLocaleString(undefined, { maximumFractionDigits: 2 })
+        : String(rawValue ?? "—"),
+      unitText: "ETB",
+    };
+  }
+  if (unitType === "RATIO") {
+    return {
+      valueText: hasNum
+        ? num.toLocaleString(undefined, { maximumFractionDigits: 2 })
+        : String(rawValue ?? "—"),
+      unitText: "Ratio",
+    };
+  }
+  if (unitType === "HOUR" || measurement === "hour") {
+    return {
+      valueText: hasNum
+        ? num.toLocaleString(undefined, { maximumFractionDigits: 2 })
+        : String(rawValue ?? "—"),
+      unitText: "hrs",
+    };
+  }
+  if (measurement === "boolean") {
+    return { valueText: String(rawValue ?? "—"), unitText: "Yes/No" };
+  }
+  if (measurement === "rating") {
+    return { valueText: String(rawValue ?? "—"), unitText: "★" };
+  }
+  return {
+    valueText: hasNum
+      ? num.toLocaleString(undefined, { maximumFractionDigits: 2 })
+      : String(rawValue ?? "—"),
+    unitText: measurement && measurement !== "number" ? (kpi.measurementUnit || "") : "",
+  };
+};
+
+const getSweptQuarters = (kpi: Kpi): number[] => {
+  return (kpi.quarterPlans ?? [])
+    .filter(
+      (p) =>
+        Number(p.originalTarget ?? 0) > 0 &&
+        Number(p.effectiveTarget ?? 0) <= 0,
+    )
+    .map((p) => Number(p.quarterNumber))
+    .sort((a, b) => a - b);
+};
+
+const formatQuarterList = (quarters: number[]): string => {
+  if (quarters.length === 0) return "";
+  if (quarters.length === 1) return `Q${quarters[0]}`;
+  const isContiguous = quarters.every(
+    (q, idx) => idx === 0 || q === quarters[idx - 1] + 1,
+  );
+  return isContiguous
+    ? `Q${quarters[0]}–Q${quarters[quarters.length - 1]}`
+    : quarters.map((q) => `Q${q}`).join(", ");
+};
+
 const frequencyLabel: Record<string, string> = {
   weekly: "Weekly",
   monthly: "Monthly",
@@ -129,8 +204,9 @@ export default function KpisTable({
       { id: "name", accessor: (kpi: Kpi) => kpi.name },
       {
         id: "kpiType",
-        accessor: (kpi: Kpi) => kpi.kpiType,
-        filterFn: (kpi: Kpi, value: string) => kpi.kpiType === value,
+        accessor: (kpi: Kpi) => (kpi.kpiType || "").toLowerCase(),
+        filterFn: (kpi: Kpi, value: string) =>
+          (kpi.kpiType || "").toLowerCase() === value.toLowerCase(),
       },
       {
         id: "kpiMode",
@@ -285,9 +361,19 @@ export default function KpisTable({
               </TableRow>
             ) : (
             processedRows.map((kpi) => {
-              const typeConf = kpiTypeConfig[kpi.kpiType] ?? { label: kpi.kpiType, className: "bg-gray-100 text-gray-600" };
+              const normalizedType = (kpi.kpiType || "").toLowerCase();
+              const typeConf = kpiTypeConfig[normalizedType] ?? {
+                label: kpi.kpiType,
+                className: "bg-gray-100 text-gray-600",
+              };
               const statusConf = kpi.status ? (statusConfig[kpi.status] ?? { label: kpi.status, className: "bg-gray-100 text-gray-600" }) : null;
-              const unitLabel = measurementUnitLabel[kpi.measurementUnit] ?? kpi.measurementUnit;
+              const formattedTarget = formatKpiTarget(kpi);
+              const sweptQuarters = getSweptQuarters(kpi);
+              const allPlansSwept =
+                (kpi.quarterPlans?.length ?? 0) > 0 &&
+                (kpi.quarterPlans ?? []).every(
+                  (p) => Number(p.effectiveTarget ?? 0) <= 0,
+                );
 
               return (
                 <TableRow
@@ -353,12 +439,21 @@ export default function KpisTable({
                     <div className="flex items-center gap-1">
                       <TrendingUp className="w-3.5 h-3.5 text-green-500 flex-shrink-0" />
                       <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                        {kpi.assignedTargetValue ?? kpi.targetValue}
-                        <span className="text-gray-400 font-normal ml-1">{unitLabel}</span>
+                        {formattedTarget.valueText}
+                        {formattedTarget.unitText && (
+                          <span className="text-gray-400 font-normal ml-1">
+                            {formattedTarget.unitText}
+                          </span>
+                        )}
                       </span>
                     </div>
                     {kpi.weight != null && (
                       <p className="text-xs text-gray-400 mt-0.5">Weight: {kpi.weight}%</p>
+                    )}
+                    {sweptQuarters.length > 0 && (
+                      <span className="inline-flex items-center mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 text-[10px] font-semibold">
+                        Swept to Pool ({formatQuarterList(sweptQuarters)})
+                      </span>
                     )}
                   </TableCell>
 
@@ -413,14 +508,23 @@ export default function KpisTable({
                             {canAssignKpiRow(kpi) && (
                               <DropdownMenuItem
                                 onClick={(e) => {
-                                  if (isOffboarded) return;
+                                  if (isOffboarded || allPlansSwept) return;
                                   e.stopPropagation();
                                   setAssignKpi(kpi);
                                 }}
-                                disabled={isOffboarded || !selectedPeriod || (kpi as any).kpiMode === "DIRECT"}
+                                disabled={
+                                  isOffboarded ||
+                                  !selectedPeriod ||
+                                  (kpi as any).kpiMode === "DIRECT" ||
+                                  allPlansSwept
+                                }
                               >
                                 <UserPlus className="mr-2 h-4 w-4" />
-                                {(kpi as any).kpiMode === "DIRECT" ? "Assign (DIRECT mode)" : "Assign"}
+                                {(kpi as any).kpiMode === "DIRECT"
+                                  ? "Assign (DIRECT mode)"
+                                  : allPlansSwept
+                                    ? "Assign (Swept to Pool)"
+                                    : "Assign"}
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuItem
