@@ -78,6 +78,17 @@ export const REALLOCATE_DIVISION_POOL_TO_DEPT = gql`
   }
 `;
 
+export const REALLOCATE_ALL_DIVISION_POOL_TO_DEPT = gql`
+  mutation ReallocateAllDivisionPoolToDepartment($input: ReallocateAllDivisionPoolInput!) {
+    reallocateAllDivisionPoolToDepartment(input: $input) {
+      success
+      message
+      distributedAmount
+      transactionsCount
+    }
+  }
+`;
+
 export const REQUEST_DEPARTURE_CLEARANCE = gql`
   mutation RequestDepartureClearance($input: RequestDepartureClearanceInput!) {
     requestDepartureClearance(input: $input) {

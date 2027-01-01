@@ -1,10 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useQuery } from "@apollo/client";
+import { useMutation, useQuery } from "@apollo/client";
 import { useAuthStore } from "@/stores";
 import { isSmealManagerPortalSession } from "@/lib/auth-utils";
-import { GET_DEPARTURE_CLEARANCE_REQUESTS } from "@/lib/graphql/queries/target-rebalancing";
+import {
+  DISMISS_TRANSFER_BANNER,
+  GET_DEPARTURE_CLEARANCE_REQUESTS,
+} from "@/lib/graphql/queries/target-rebalancing";
 import { ShieldAlert, ArrowRightLeft, X, History, Building2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
@@ -56,8 +59,9 @@ export default function EmployeeLifecycleBanner() {
       status: "APPROVED" as any,
     },
     skip: !canReadDepartureRequests,
-    fetchPolicy: "cache-first",
+    fetchPolicy: "cache-and-network",
   });
+  const [dismissTransferBanner] = useMutation(DISMISS_TRANSFER_BANNER);
 
   const requests: any[] = canReadDepartureRequests ? (data?.departureClearanceRequests ?? []) : [];
   const myApprovedRequest = user?.employeeId
@@ -89,19 +93,30 @@ export default function EmployeeLifecycleBanner() {
   if (!user) return null;
 
   const isDismissed = Boolean(
-    activeStorageKey &&
-      (dismissedKey === activeStorageKey ||
-        isTransferBannerDismissedInStorage(user.employeeId, transferRequestId)),
+    myApprovedRequest?.bannerDismissedAt ||
+      (activeStorageKey &&
+        (dismissedKey === activeStorageKey ||
+          isTransferBannerDismissedInStorage(
+            user.employeeId,
+            transferRequestId,
+          ))),
   );
   if (isDismissed) return null;
 
   const isOffboarded = user.status === "DISABLED";
   const userDept = user.departments?.[0]?.name;
 
+  const isRoleTransition =
+    myApprovedRequest?.requestType === "ROLE_TRANSITION" ||
+    Boolean(myApprovedRequest?.reason?.startsWith("[ROLE_TRANSITION:"));
+
   const isTransfer =
-    myApprovedRequest?.requestType === "TRANSFER" ||
-    (myApprovedRequest?.reason &&
-      myApprovedRequest.reason.includes("[INTERNAL_TRANSFER"));
+    !isRoleTransition &&
+    (myApprovedRequest?.requestType === "TRANSFER" ||
+      (myApprovedRequest?.reason &&
+        myApprovedRequest.reason.includes("[INTERNAL_TRANSFER")));
+
+  if (isRoleTransition && !isOffboarded) return null;
 
   // 1. Offboarded / Departed Account Banner
   if (isOffboarded) {
@@ -182,6 +197,15 @@ export default function EmployeeLifecycleBanner() {
                 transferRequestId,
               );
               setDismissedKey(activeStorageKey);
+              if (transferRequestId) {
+                void dismissTransferBanner({
+                  variables: {
+                    departureClearanceRequestId: transferRequestId,
+                  },
+                }).catch(() => {
+                  // Local storage dismissal still hides the banner in this browser
+                });
+              }
             }}
             className="rounded-lg p-1 text-indigo-400 hover:bg-indigo-100 hover:text-indigo-600 dark:hover:bg-indigo-900 dark:hover:text-indigo-200 transition-colors"
             aria-label="Dismiss banner"

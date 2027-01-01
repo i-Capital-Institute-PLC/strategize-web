@@ -60,6 +60,14 @@ export const GET_TARGET_ADJUSTMENT_LEDGER = gql`
         kpiId
         name
       }
+      department {
+        departmentId
+        name
+      }
+      destinationDepartment {
+        departmentId
+        name
+      }
     }
   }
 `;
@@ -153,6 +161,7 @@ export const GET_DEPARTURE_CLEARANCE_REQUESTS = gql`
       reviewedAt
       rejectionReason
       sweptAmount
+      bannerDismissedAt
       createdAt
       updatedAt
       employee {
@@ -189,6 +198,17 @@ export const GET_MY_TRANSFER_HISTORY = gql`
       toDepartmentName
       transferredAt
       historyScope
+    }
+  }
+`;
+
+export const DISMISS_TRANSFER_BANNER = gql`
+  mutation DismissTransferBanner($departureClearanceRequestId: String!) {
+    dismissTransferBanner(
+      departureClearanceRequestId: $departureClearanceRequestId
+    ) {
+      departureClearanceRequestId
+      bannerDismissedAt
     }
   }
 `;

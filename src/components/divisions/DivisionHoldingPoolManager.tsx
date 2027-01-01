@@ -9,6 +9,7 @@ import {
 } from "@/lib/graphql/queries/target-rebalancing";
 import {
   REALLOCATE_DIVISION_POOL_TO_DEPT,
+  REALLOCATE_ALL_DIVISION_POOL_TO_DEPT,
   REQUEST_DEPARTURE_CLEARANCE,
   APPROVE_DEPARTURE_CLEARANCE,
   REJECT_DEPARTURE_CLEARANCE,
@@ -83,7 +84,11 @@ export default function DivisionHoldingPoolManager({
 
   // Dialog States
   const [reallocateOpen, setReallocateOpen] = useState(false);
+  const [bulkReallocateOpen, setBulkReallocateOpen] = useState(false);
   const [departManagerOpen, setDepartManagerOpen] = useState(false);
+  const [bulkDestDeptId, setBulkDestDeptId] = useState("");
+  const [bulkQuarter, setBulkQuarter] = useState<string>("ALL");
+  const [bulkReason, setBulkReason] = useState("");
 
   // Form states
   const [selectedKpiId, setSelectedKpiId] = useState("");
@@ -155,6 +160,31 @@ export default function DivisionHoldingPoolManager({
       },
       onError: (err) => {
         toast.error(err.message || "Could not allocate targets to department.");
+      },
+    },
+  );
+
+  const [reallocateAllToDept, { loading: bulkReallocateLoading }] = useMutation(
+    REALLOCATE_ALL_DIVISION_POOL_TO_DEPT,
+    {
+      onCompleted: (data) => {
+        if (data?.reallocateAllDivisionPoolToDepartment?.success) {
+          toast.success(
+            data.reallocateAllDivisionPoolToDepartment.message ||
+              "All remaining division pool targets allocated.",
+          );
+          setBulkReallocateOpen(false);
+          setBulkDestDeptId("");
+          setBulkQuarter("ALL");
+          setBulkReason("");
+          refetchPool();
+          refetchLedger();
+        } else {
+          toast.error("Could not bulk-allocate targets.");
+        }
+      },
+      onError: (err) => {
+        toast.error(err.message || "Could not bulk-allocate targets.");
       },
     },
   );
@@ -412,6 +442,27 @@ export default function DivisionHoldingPoolManager({
     });
   };
 
+  const handleBulkReallocateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bulkDestDeptId || !annualStrategicPeriodId) {
+      toast.error("Please select a destination department.");
+      return;
+    }
+    await reallocateAllToDept({
+      variables: {
+        input: {
+          divisionId,
+          destinationDepartmentId: bulkDestDeptId,
+          annualStrategicPeriodId,
+          ...(bulkQuarter !== "ALL" ? { quarterNumber: Number(bulkQuarter) } : {}),
+          reason:
+            bulkReason.trim() ||
+            "Bulk reallocation from Division Holding Pool to department",
+        },
+      },
+    });
+  };
+
   return (
     <div className="flex flex-col gap-6">
       {/* Top Banner & Action Controls */}
@@ -456,6 +507,22 @@ export default function DivisionHoldingPoolManager({
               >
                 <ArrowUpRight className="w-3.5 h-3.5" />
                 Distribute Quota
+              </Button>
+
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={poolKpis.length === 0}
+                onClick={() => {
+                  if (departments.length > 0 && !bulkDestDeptId) {
+                    setBulkDestDeptId(departments[0].id);
+                  }
+                  setBulkReallocateOpen(true);
+                }}
+                className="gap-1.5 text-xs text-emerald-700 border-emerald-300 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Reallocate All
               </Button>
 
               <Button
@@ -1004,6 +1071,80 @@ export default function DivisionHoldingPoolManager({
                 className="bg-emerald-600 hover:bg-emerald-700 text-white"
               >
                 {reallocateLoading ? "Allocating..." : "Distribute Targets"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* DIALOG: BULK REALLOCATE ALL */}
+      <Dialog open={bulkReallocateOpen} onOpenChange={setBulkReallocateOpen}>
+        <DialogContent className="sm:max-w-[460px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-5 w-5" />
+              Reallocate All Remaining Pool Targets
+            </DialogTitle>
+            <DialogDescription>
+              Allocate every remaining target balance in the {divisionName} Holding Pool to one department in a single action and notify its manager.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleBulkReallocateSubmit} className="space-y-4 py-2">
+            <div>
+              <Label className="text-xs font-semibold">Destination Department</Label>
+              <Select value={bulkDestDeptId} onValueChange={setBulkDestDeptId}>
+                <SelectTrigger className="mt-1 text-xs">
+                  <SelectValue placeholder="Select Department..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {departments.map((dept) => (
+                    <SelectItem key={dept.id} value={dept.id} className="text-xs">
+                      {dept.departmentName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs font-semibold">Quarter Scope</Label>
+              <Select value={bulkQuarter} onValueChange={setBulkQuarter}>
+                <SelectTrigger className="mt-1 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL" className="text-xs">All Quarters (Q1–Q4)</SelectItem>
+                  <SelectItem value="1" className="text-xs">Q1 Only</SelectItem>
+                  <SelectItem value="2" className="text-xs">Q2 Only</SelectItem>
+                  <SelectItem value="3" className="text-xs">Q3 Only</SelectItem>
+                  <SelectItem value="4" className="text-xs">Q4 Only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs font-semibold">Reason (optional)</Label>
+              <Input
+                value={bulkReason}
+                onChange={(e) => setBulkReason(e.target.value)}
+                placeholder="e.g. Handing remaining swept targets to new CRS Manager"
+                className="mt-1 text-xs"
+              />
+            </div>
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setBulkReallocateOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={bulkReallocateLoading || !bulkDestDeptId}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                {bulkReallocateLoading ? "Allocating..." : "Reallocate All"}
               </Button>
             </DialogFooter>
           </form>

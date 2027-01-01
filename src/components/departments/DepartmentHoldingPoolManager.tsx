@@ -415,7 +415,7 @@ export default function DepartmentHoldingPoolManager({
       });
       if (res.data?.requestDepartureClearance) {
         toast.success(
-          "Departure clearance request submitted! In-app notification sent to HR (Kaleb Kassahun) for approval."
+          "Departure clearance request submitted! In-app notification sent to HR for approval."
         );
         setDepartureOpen(false);
         setDepartingEmpId("");
@@ -427,8 +427,12 @@ export default function DepartmentHoldingPoolManager({
     }
   };
 
-  // Handle HR Approval (Releases unachieved targets to holding pool / executes transfer)
-  const handleApproveDeparture = async (requestId: string, employeeName: string, isTransfer?: boolean) => {
+  // Handle HR Approval (Releases unachieved targets to holding pool / executes transfer / executes role transition)
+  const handleApproveDeparture = async (
+    requestId: string,
+    employeeName: string,
+    kind: "TRANSFER" | "ROLE_TRANSITION" | "DEPARTURE" = "DEPARTURE",
+  ) => {
     try {
       const res = await approveDeparture({
         variables: {
@@ -440,7 +444,12 @@ export default function DepartmentHoldingPoolManager({
       if (res.data?.approveDepartureClearance?.success) {
         const swept = res.data.approveDepartureClearance.sweptAmount;
         const amountStr = swept > 0 ? ` (${formatCurrency(swept)})` : "";
-        if (isTransfer) {
+        if (kind === "ROLE_TRANSITION") {
+          toast.success(
+            res.data.approveDepartureClearance.message ||
+              `Promotion/demotion approved for ${employeeName}!`,
+          );
+        } else if (kind === "TRANSFER") {
           toast.success(
             `Transfer approved for ${employeeName}! Employee transferred to destination department, unworked targets${amountStr} swept to holding pool, and all parties notified.`
           );
@@ -899,13 +908,22 @@ export default function DepartmentHoldingPoolManager({
 
           <div className="space-y-2.5">
             {pendingClearances.map((req: any) => {
+              const isRoleTransition =
+                req.requestType === "ROLE_TRANSITION" ||
+                req.reason?.startsWith("[ROLE_TRANSITION:");
               const isTransfer =
-                req.requestType === "TRANSFER" ||
-                req.reason?.startsWith("[INTERNAL_TRANSFER:");
+                !isRoleTransition &&
+                (req.requestType === "TRANSFER" ||
+                  req.reason?.startsWith("[INTERNAL_TRANSFER:"));
               const cleanReason = (req.reason || "").replace(
-                /\[INTERNAL_TRANSFER:[^\]]+\]\s*/,
+                /\[(?:INTERNAL_TRANSFER|TARGET_ROLE|ROLE_TRANSITION):[^\]]+\]\s*/gi,
                 ""
               );
+              const reqKind: "TRANSFER" | "ROLE_TRANSITION" | "DEPARTURE" = isRoleTransition
+                ? "ROLE_TRANSITION"
+                : isTransfer
+                  ? "TRANSFER"
+                  : "DEPARTURE";
               const destName =
                 req.destinationDepartment?.name ||
                 allDepartments.find(
@@ -926,7 +944,14 @@ export default function DepartmentHoldingPoolManager({
                       {req.employee?.title && (
                         <span className="text-xs text-slate-500">({req.employee.title})</span>
                       )}
-                      {isTransfer ? (
+                      {isRoleTransition ? (
+                        <Badge
+                          variant="outline"
+                          className="border-indigo-400 text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-[10px] font-semibold"
+                        >
+                          Promotion / Demotion
+                        </Badge>
+                      ) : isTransfer ? (
                         <Badge
                           variant="outline"
                           className="border-sky-400 text-sky-700 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/40 text-[10px] font-semibold"
@@ -943,7 +968,7 @@ export default function DepartmentHoldingPoolManager({
                       )}
                     </div>
                     <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1">
-                      {isTransfer ? "Effective Date" : "Last Working Day"}:{" "}
+                      {isTransfer || isRoleTransition ? "Effective Date" : "Last Working Day"}:{" "}
                       <strong className="text-slate-800 dark:text-zinc-200">
                         {req.effectiveDate}
                       </strong>{" "}
@@ -953,7 +978,7 @@ export default function DepartmentHoldingPoolManager({
                       </strong>
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5 italic">
-                      Reason: "{cleanReason || (isTransfer ? "Department Transfer" : "Departure")}"
+                      Reason: "{cleanReason || (isRoleTransition ? "Role Transition" : isTransfer ? "Department Transfer" : "Departure")}"
                     </p>
                   </div>
 
@@ -967,7 +992,7 @@ export default function DepartmentHoldingPoolManager({
                             handleApproveDeparture(
                               req.departureClearanceRequestId,
                               req.employee?.fullName || "Employee",
-                              isTransfer
+                              reqKind
                             )
                           }
                           className="rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-xs"
@@ -975,6 +1000,8 @@ export default function DepartmentHoldingPoolManager({
                           <UserCheck className="h-3.5 w-3.5" />
                           {approvingDeparture
                             ? "Approving..."
+                            : isRoleTransition
+                            ? "Approve Role Change"
                             : isTransfer
                             ? "Approve Transfer"
                             : "Approve Departure"}
@@ -1281,7 +1308,13 @@ export default function DepartmentHoldingPoolManager({
                     </td>
                   </tr>
                 ) : (
-                  ledger.map((item: any) => (
+                  ledger.map((item: any) => {
+                    const isTransferLog = item.transactionType === "INTERNAL_TRANSFER";
+                    const transferRoute =
+                      item.department?.name && item.destinationDepartment?.name
+                        ? `${item.department.name} → ${item.destinationDepartment.name}`
+                        : "Employee Transfer";
+                    return (
                     <tr key={item.targetAdjustmentLedgerId} className="hover:bg-slate-50/50 dark:hover:bg-zinc-800/40">
                       <td className="py-3 px-4 whitespace-nowrap text-slate-500">
                         {format(new Date(item.createdAt), "MMM d, yyyy HH:mm")}
@@ -1293,26 +1326,42 @@ export default function DepartmentHoldingPoolManager({
                       </td>
                       <td className="py-3 px-4">
                         <span className="font-semibold text-slate-800 dark:text-zinc-200">
-                          {item.kpi?.name || "Department Goal"}
+                          {isTransferLog ? transferRoute : item.kpi?.name || "Department Goal"}
                         </span>{" "}
                         · Q{item.quarterNumber}
                       </td>
                       <td className="py-3 px-4 font-bold tabular-nums text-slate-900 dark:text-zinc-100">
-                        {Number(item.amount) > 0 ? `+${item.amount}` : item.amount}
+                        {isTransferLog ? (
+                          <span className="font-medium text-slate-600 dark:text-zinc-300">
+                            Total swept: {Number(item.amount || 0)}
+                          </span>
+                        ) : Number(item.amount) > 0 ? (
+                          `+${item.amount}`
+                        ) : (
+                          item.amount
+                        )}
                       </td>
                       <td className="py-3 px-4">
-                        {item.sourceEmployee && (
-                          <span className="text-rose-600 dark:text-rose-400">
-                            From: {item.sourceEmployee.fullName}
+                        {isTransferLog ? (
+                          <span className="text-slate-700 dark:text-zinc-300">
+                            {item.sourceEmployee?.fullName || "Employee"}
                           </span>
+                        ) : (
+                          <>
+                            {item.sourceEmployee && (
+                              <span className="text-rose-600 dark:text-rose-400">
+                                From: {item.sourceEmployee.fullName}
+                              </span>
+                            )}
+                            {item.sourceEmployee && item.destinationEmployee && " → "}
+                            {item.destinationEmployee && (
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                To: {item.destinationEmployee.fullName}
+                              </span>
+                            )}
+                            {!item.sourceEmployee && !item.destinationEmployee && "Department Pool"}
+                          </>
                         )}
-                        {item.sourceEmployee && item.destinationEmployee && " → "}
-                        {item.destinationEmployee && (
-                          <span className="text-emerald-600 dark:text-emerald-400">
-                            To: {item.destinationEmployee.fullName}
-                          </span>
-                        )}
-                        {!item.sourceEmployee && !item.destinationEmployee && "Department Pool"}
                       </td>
                       <td className="py-3 px-4 text-slate-600 dark:text-zinc-400">
                         {item.approvedBy?.fullName || "Manager"}
@@ -1321,7 +1370,8 @@ export default function DepartmentHoldingPoolManager({
                         {item.reason}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1356,13 +1406,22 @@ export default function DepartmentHoldingPoolManager({
                   </tr>
                 ) : (
                   clearances.map((req: any) => {
+                    const isRoleTransition =
+                      req.requestType === "ROLE_TRANSITION" ||
+                      req.reason?.startsWith("[ROLE_TRANSITION:");
                     const isTransfer =
-                      req.requestType === "TRANSFER" ||
-                      req.reason?.startsWith("[INTERNAL_TRANSFER:");
+                      !isRoleTransition &&
+                      (req.requestType === "TRANSFER" ||
+                        req.reason?.startsWith("[INTERNAL_TRANSFER:"));
                     const cleanReason = (req.reason || "").replace(
-                      /\[INTERNAL_TRANSFER:[^\]]+\]\s*/,
+                      /\[(?:INTERNAL_TRANSFER|TARGET_ROLE|ROLE_TRANSITION):[^\]]+\]\s*/gi,
                       ""
                     );
+                    const reqKind: "TRANSFER" | "ROLE_TRANSITION" | "DEPARTURE" = isRoleTransition
+                      ? "ROLE_TRANSITION"
+                      : isTransfer
+                        ? "TRANSFER"
+                        : "DEPARTURE";
                     const destName =
                       req.destinationDepartment?.name ||
                       allDepartments.find(
@@ -1383,7 +1442,14 @@ export default function DepartmentHoldingPoolManager({
                             <span className="font-semibold text-slate-900 dark:text-zinc-100">
                               {req.employee?.fullName || "Employee"}
                             </span>
-                            {isTransfer ? (
+                            {isRoleTransition ? (
+                              <Badge
+                                variant="outline"
+                                className="border-indigo-300 bg-indigo-50 text-[10px] font-bold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
+                              >
+                                Promotion / Demotion
+                              </Badge>
+                            ) : isTransfer ? (
                               <Badge
                                 variant="outline"
                                 className="border-sky-300 bg-sky-50 text-[10px] font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300"
@@ -1474,7 +1540,7 @@ export default function DepartmentHoldingPoolManager({
                                   handleApproveDeparture(
                                     req.departureClearanceRequestId,
                                     req.employee?.fullName || "Employee",
-                                    isTransfer
+                                    reqKind
                                   )
                                 }
                                 className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
@@ -1498,7 +1564,8 @@ export default function DepartmentHoldingPoolManager({
                             <span className="text-[11px] text-slate-400 italic">Pending Review</span>
                           ) : req.status === "APPROVED" ? (
                             <span className="text-[11px] text-emerald-600 font-semibold flex items-center justify-end gap-1">
-                              <CheckCircle2 className="h-3.5 w-3.5" /> {isTransfer ? "Transferred" : "Swept"}
+                              <CheckCircle2 className="h-3.5 w-3.5" />{" "}
+                              {isRoleTransition ? "Approved" : isTransfer ? "Transferred" : "Swept"}
                             </span>
                           ) : (
                             <span className="text-[11px] text-rose-600 font-semibold flex items-center justify-end gap-1">
@@ -1564,7 +1631,7 @@ export default function DepartmentHoldingPoolManager({
             </div>
 
             <div className="rounded-xl p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 text-xs text-amber-800 dark:text-amber-300">
-              <strong>HR Approval Workflow:</strong> Submitting this sends an in-app approval notification to HR (Kaleb Kassahun). Target quotas remain with the employee until HR approves.
+              <strong>HR Approval Workflow:</strong> Submitting this sends an in-app approval notification to HR. Target quotas remain with the employee until HR approves.
             </div>
           </div>
 
@@ -1588,15 +1655,21 @@ export default function DepartmentHoldingPoolManager({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {selectedClearanceToReject?.requestType === "TRANSFER" ||
-              selectedClearanceToReject?.reason?.startsWith("[INTERNAL_TRANSFER:")
+              {selectedClearanceToReject?.requestType === "ROLE_TRANSITION" ||
+              selectedClearanceToReject?.reason?.startsWith("[ROLE_TRANSITION:")
+                ? "Reject Promotion / Demotion Request"
+                : selectedClearanceToReject?.requestType === "TRANSFER" ||
+                  selectedClearanceToReject?.reason?.startsWith("[INTERNAL_TRANSFER:")
                 ? "Reject Transfer Request"
                 : "Reject Departure Clearance"}
             </DialogTitle>
             <DialogDescription>
               Please enter the reason for rejecting the{" "}
-              {selectedClearanceToReject?.requestType === "TRANSFER" ||
-              selectedClearanceToReject?.reason?.startsWith("[INTERNAL_TRANSFER:")
+              {selectedClearanceToReject?.requestType === "ROLE_TRANSITION" ||
+              selectedClearanceToReject?.reason?.startsWith("[ROLE_TRANSITION:")
+                ? "promotion / demotion request"
+                : selectedClearanceToReject?.requestType === "TRANSFER" ||
+                  selectedClearanceToReject?.reason?.startsWith("[INTERNAL_TRANSFER:")
                 ? "transfer request"
                 : "departure clearance"}{" "}
               for <strong>{selectedClearanceToReject?.employee?.fullName}</strong>.

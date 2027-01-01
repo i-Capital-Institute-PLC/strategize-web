@@ -41,7 +41,7 @@ import { Employee, EmployeeRole } from "@/types/graphql";
 import { GET_KPI_ASSIGNMENTS_EMPLOYEE, GET_KPIS } from "@/lib/graphql/queries/kpis";
 import { GET_DEPARTMENT_HOLDING_POOL } from "@/lib/graphql/queries/target-rebalancing";
 import { GET_DEPARTMENTS } from "@/lib/graphql/queries/departments";
-import { PROCESS_ROLE_TRANSITION } from "@/lib/graphql/mutations/target-rebalancing";
+import { REQUEST_DEPARTURE_CLEARANCE } from "@/lib/graphql/mutations/target-rebalancing";
 import { GET_STRATEGIC_PERIODS } from "@/lib/graphql/queries/strategicPeriods";
 
 interface PromoteEmployeeDialogProps {
@@ -368,8 +368,10 @@ export default function PromoteEmployeeDialog({
     };
   }, [existingKpis, closedOldKpiIds, newKpis]);
 
-  // Mutation
-  const [processTransition, { loading: submitting }] = useMutation(PROCESS_ROLE_TRANSITION);
+  // Mutation — routes through HR approval queue (DepartureClearanceRequest)
+  const [requestRoleTransition, { loading: submitting }] = useMutation(
+    REQUEST_DEPARTURE_CLEARANCE,
+  );
 
   const handleSubmit = async () => {
     if (!newTitle.trim()) {
@@ -400,29 +402,44 @@ export default function PromoteEmployeeDialog({
         weight: Number(k.weight || 0),
       }));
 
-      const res = await processTransition({
+      const payload = {
+        employeeId: employee.employeeId,
+        departmentId: selectedDeptId,
+        annualStrategicPeriodId: effectiveAnnualPeriodId!,
+        transitionType: transitionType,
+        newTitle: newTitle.trim(),
+        newRole: newRole !== employee.role ? (newRole as EmployeeRole) : undefined,
+        effectiveQuarter: Number(effectiveQuarter),
+        closeOldKpiIds: Array.from(closedOldKpiIds),
+        newKpiAllocations: allocations,
+        reason:
+          reason.trim() ||
+          `${transitionType === "PROMOTION" ? "Promoted" : "Demoted / Reassigned"} to ${newTitle.trim()} effective Q${effectiveQuarter}.`,
+      };
+
+      const utf8Bytes = new TextEncoder().encode(JSON.stringify(payload));
+      let binary = "";
+      utf8Bytes.forEach((b) => {
+        binary += String.fromCharCode(b);
+      });
+      const encodedPayload = btoa(binary);
+      const effectiveDate = new Date().toISOString().slice(0, 10);
+
+      const res = await requestRoleTransition({
         variables: {
           input: {
             employeeId: employee.employeeId,
             departmentId: selectedDeptId,
             annualStrategicPeriodId: effectiveAnnualPeriodId!,
-            transitionType: transitionType,
-            newTitle: newTitle.trim(),
-            newRole: newRole !== employee.role ? (newRole as EmployeeRole) : undefined,
-            effectiveQuarter: Number(effectiveQuarter),
-            closeOldKpiIds: Array.from(closedOldKpiIds),
-            newKpiAllocations: allocations,
-            reason:
-              reason.trim() ||
-              `${transitionType === "PROMOTION" ? "Promoted" : "Demoted / Reassigned"} to ${newTitle.trim()} effective Q${effectiveQuarter}.`,
+            effectiveDate,
+            reason: `[ROLE_TRANSITION:payload=${encodedPayload}] ${payload.reason}`,
           },
         },
       });
 
-      if (res.data?.processRoleTransition?.success) {
+      if (res.data?.requestDepartureClearance) {
         toast.success(
-          res.data.processRoleTransition.message ||
-            `${transitionType === "PROMOTION" ? "Promoted" : "Demoted"} ${employee.fullName} to ${newTitle} successfully.`,
+          `${transitionType === "PROMOTION" ? "Promotion" : "Demotion"} request submitted! Notification sent to HR for approval.`,
         );
         setOpen(false);
         onSuccess?.();
@@ -430,7 +447,7 @@ export default function PromoteEmployeeDialog({
     } catch (err: any) {
       toast.error(
         err.message ||
-          `Failed to process ${transitionType === "PROMOTION" ? "promotion" : "demotion"}.`,
+          `Failed to submit ${transitionType === "PROMOTION" ? "promotion" : "demotion"} request.`,
       );
     }
   };
@@ -908,6 +925,10 @@ export default function PromoteEmployeeDialog({
               onChange={(e) => setReason(e.target.value)}
             />
           </div>
+
+          <div className="rounded-xl p-3 bg-sky-50 dark:bg-sky-950/20 border border-sky-200 dark:border-sky-900/40 text-xs text-sky-800 dark:text-sky-300">
+            <strong>HR Approval Workflow:</strong> Submitting this sends an in-app approval notification to HR. The employee&apos;s role, title, and KPI targets only change after HR approves.
+          </div>
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">
@@ -929,12 +950,10 @@ export default function PromoteEmployeeDialog({
               <TrendingDown className="h-4 w-4" />
             )}
             {submitting
-              ? transitionType === "PROMOTION"
-                ? "Processing Promotion..."
-                : "Processing Demotion..."
+              ? "Submitting..."
               : transitionType === "PROMOTION"
-              ? "Complete Promotion"
-              : "Complete Demotion"}
+              ? "Submit Promotion for HR Approval"
+              : "Submit Demotion for HR Approval"}
           </Button>
         </DialogFooter>
       </DialogContent>
